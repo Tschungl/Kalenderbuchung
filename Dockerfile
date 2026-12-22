@@ -22,10 +22,12 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/prisma ./prisma
-COPY --from=build /app/node_modules/prisma ./node_modules/prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+# Prisma-CLI mit allen Abhängigkeiten (z.B. "effect") getrennt installieren, nur für die Migrationen
+RUN npm install --prefix /opt/prisma --no-save --no-audit --no-fund prisma@6.19.3 \
+    && chown -R app:app /opt/prisma
 USER app
 EXPOSE 3000
 # Datenbank-Migrationen beim Start anwenden, dann App starten
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && node server.js"]
+CMD ["sh", "-c", "node /opt/prisma/node_modules/prisma/build/index.js migrate deploy && node server.js"]
