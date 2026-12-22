@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { dateFormat } from "@/lib/format";
 
 /**
  * E-Mail-Versand über SMTP. Ohne SMTP_HOST wird nur geloggt,
@@ -6,6 +7,7 @@ import nodemailer from "nodemailer";
  */
 const transporter = process.env.SMTP_HOST
   ? nodemailer.createTransport({
+      pool: true, // Verbindung für mehrere Mails wiederverwenden
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT ?? 587),
       secure: Number(process.env.SMTP_PORT) === 465,
@@ -22,7 +24,7 @@ export async function sendMail(to: string, subject: string, text: string) {
 }
 
 export function formatDateTime(date: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("de-DE", {
+  return dateFormat("de-DE", {
     timeZone,
     weekday: "long",
     day: "2-digit",

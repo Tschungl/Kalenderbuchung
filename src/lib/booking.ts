@@ -3,6 +3,8 @@ import { t } from "@/lib/salutation";
 import { db } from "@/lib/db";
 import { pickRoundRobinHost } from "@/lib/availability";
 import { cancelCalendarEvent, createCalendarEvent } from "@/lib/calendar";
+import { runAfterResponse } from "@/lib/background";
+import { forgetBusy } from "@/lib/busyCache";
 import { planConference, type ConferencePlan } from "@/lib/conference";
 import { deleteZoomMeeting } from "@/lib/zoom";
 import { formatDateTime, sendMail } from "@/lib/mail";
@@ -42,6 +44,17 @@ export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string)
   return out;
 }
 
+/** Mails und Webhooks: laufen nach der Antwort oder werden vom Aufrufer gesammelt ausgeführt. */
+type Effects = (() => Promise<unknown>)[];
+
+async function finish(own: Effects, collect?: Effects) {
+  if (collect) collect.push(...own);
+  else
+    await runAfterResponse(async () => {
+      for (const effect of own) await effect();
+    });
+}
+
 export async function createBooking(
   et: LoadedEventType,
   req: BookingRequest,
@@ -51,6 +64,8 @@ export async function createBooking(
     /** Höheres Gäste-Limit, z.B. für Personen aus den KI-Vorabfragen */
     maxGuests?: number;
     intakeAnswers?: { questionId: string; question: string; answer: string }[];
+    /** Nebenarbeiten nicht selbst starten, sondern hier ablegen */
+    effects?: Effects;
   } = {},
 ) {
   // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
@@ -62,9 +77,13 @@ export async function createBooking(
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
-  const slots = await getSlotsForEventType(et, req.start, end, opts);
+  const slots = await getSlotsForEventType(et, req.start, end, { rules: opts.rules });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
-  if (!slot) throw new BookingError("Dieser Termin ist leider nicht mehr frei.", 409);
+  if (!slot) {
+    // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
+    for (const h of et.hosts) forgetBusy(h.userId);
+    throw new BookingError("Dieser Termin ist leider nicht mehr frei.", 409);
+  }
 
   // Gastgeber bestimmen
   let organizerId: string;
@@ -92,9 +111,21 @@ export async function createBooking(
   const coHosts = et.hosts.filter((h) => coHostIds.includes(h.userId)).map((h) => h.user);
 
   // Doppelbuchung im selben Moment verhindern
+  const busyHostIds = [organizerId, ...coHostIds];
   const booking = await db.$transaction(async (tx) => {
+    // Sperre pro Gastgeber (feste Reihenfolge gegen Deadlocks): gleichzeitige Buchungen laufen nacheinander
+    for (const id of [...busyHostIds].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     const clash = await tx.booking.findFirst({
-      where: { hostId: organizerId, status: "CONFIRMED", startTime: { lt: end }, endTime: { gt: req.start } },
+      where: {
+        status: "CONFIRMED",
+        startTime: { lt: end },
+        endTime: { gt: req.start },
+        OR: [
+          { hostId: { in: busyHostIds } },
+          { eventType: { mode: "COLLECTIVE", hosts: { some: { userId: { in: busyHostIds } } } } },
+        ],
+      },
+      select: { id: true },
     });
     if (clash) throw new BookingError("Dieser Termin wurde gerade vergeben.", 409);
     return tx.booking.create({
@@ -163,56 +194,61 @@ export async function createBooking(
     throw new BookingError("Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.", 502);
   }
 
+  for (const id of busyHostIds) forgetBusy(id);
+
   const when = formatDateTime(req.start, req.timeZone);
   const tx = t(et.organization.salutation);
-  await sendMail(
-    req.email,
-    `${opts.rescheduledFromId ? "Verschoben" : "Bestätigt"}: ${et.title} am ${when}`,
-    [
-      tx.hello(req.name),
-      ``,
-      tx.confirmed(et.title, organizer.name ?? et.organization.name, !!opts.rescheduledFromId),
-      `Wann: ${when}`,
-      booking.meetingUrl ? `Video: ${booking.meetingUrl}` : et.locationValue ? `Ort: ${et.locationValue}` : "",
-      ``,
-      `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
-    ].join("\n"),
-  ).catch((err) => console.error("[booking] Bestätigungsmail fehlgeschlagen", err));
-
-  // Mitgebuchte Kollegen bekommen zusätzlich zur Kalendereinladung eine eigene Mail
   const hostName = organizer.name ?? et.organization.name;
-  for (const g of guests) {
-    const gWhen = formatDateTime(req.start, req.timeZone);
-    await sendMail(
-      g.email,
-      `${opts.rescheduledFromId ? "Verschoben" : "Einladung"}: ${et.title} am ${gWhen}`,
-      [
-        tx.hello(g.name),
-        ``,
-        tx.guestInvited(req.name, et.title, hostName, !!opts.rescheduledFromId),
-        `Wann: ${gWhen}`,
-        booking.meetingUrl ? `Video: ${booking.meetingUrl}` : et.locationValue ? `Ort: ${et.locationValue}` : "",
-        ``,
-        tx.guestCalendarNote(req.name),
-      ].join("\n"),
-    ).catch((err) => console.error("[booking] Gast-Mail fehlgeschlagen", err));
-  }
-
-  await emitWebhook(et.organizationId, "booking.created", {
-    ...bookingPayload({
-      ...booking,
-      attendees: [
-        { name: req.name, email: req.email, isGuest: false },
-        ...guests.map((g) => ({ name: g.name ?? g.email, email: g.email, isGuest: true })),
-      ],
-    }),
-    eventTypeSlug: et.slug,
-  });
+  const place = booking.meetingUrl ? `Video: ${booking.meetingUrl}` : et.locationValue ? `Ort: ${et.locationValue}` : "";
+  const mails = () =>
+    Promise.all([
+      sendMail(
+        req.email,
+        `${opts.rescheduledFromId ? "Verschoben" : "Bestätigt"}: ${et.title} am ${when}`,
+        [
+          tx.hello(req.name),
+          ``,
+          tx.confirmed(et.title, hostName, !!opts.rescheduledFromId),
+          `Wann: ${when}`,
+          place,
+          ``,
+          `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
+        ].join("\n"),
+      ).catch((err) => console.error("[booking] Bestätigungsmail fehlgeschlagen", err)),
+      // Mitgebuchte Kollegen bekommen zusätzlich zur Kalendereinladung eine eigene Mail
+      ...guests.map((g) =>
+        sendMail(
+          g.email,
+          `${opts.rescheduledFromId ? "Verschoben" : "Einladung"}: ${et.title} am ${when}`,
+          [
+            tx.hello(g.name),
+            ``,
+            tx.guestInvited(req.name, et.title, hostName, !!opts.rescheduledFromId),
+            `Wann: ${when}`,
+            place,
+            ``,
+            tx.guestCalendarNote(req.name),
+          ].join("\n"),
+        ).catch((err) => console.error("[booking] Gast-Mail fehlgeschlagen", err)),
+      ),
+    ]);
+  const webhook = () =>
+    emitWebhook(et.organizationId, "booking.created", {
+      ...bookingPayload({
+        ...booking,
+        attendees: [
+          { name: req.name, email: req.email, isGuest: false },
+          ...guests.map((g) => ({ name: g.name ?? g.email, email: g.email, isGuest: true })),
+        ],
+      }),
+      eventTypeSlug: et.slug,
+    });
+  await finish([mails, webhook], opts.effects);
 
   return booking;
 }
 
-export async function cancelBooking(manageToken: string) {
+export async function cancelBooking(manageToken: string, opts: { effects?: Effects } = {}) {
   const booking = await db.booking.findUnique({ where: { manageToken }, include: { eventType: true, attendees: true } });
   if (!booking) throw new BookingError("Buchung nicht gefunden.", 404);
   if (booking.status === "CANCELLED") return booking;
@@ -223,7 +259,11 @@ export async function cancelBooking(manageToken: string) {
   }
   if (booking.zoomMeetingId) await removeZoomMeeting(booking.hostId, booking.zoomMeetingId);
   const cancelled = await db.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED" } });
-  await emitWebhook(booking.organizationId, "booking.cancelled", bookingPayload({ ...cancelled, attendees: booking.attendees }));
+  forgetBusy(booking.hostId);
+  await finish(
+    [() => emitWebhook(booking.organizationId, "booking.cancelled", bookingPayload({ ...cancelled, attendees: booking.attendees }))],
+    opts.effects,
+  );
   return cancelled;
 }
 
@@ -242,6 +282,8 @@ export async function rescheduleBooking(manageToken: string, newStart: Date) {
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
   if (!main) throw new BookingError("Buchung ohne Teilnehmer.", 400);
 
+  // Reihenfolge der Webhooks bleibt: angelegt, abgesagt, verschoben
+  const effects: Effects = [];
   const created = await createBooking(
     et,
     {
@@ -255,15 +297,22 @@ export async function rescheduleBooking(manageToken: string, newStart: Date) {
       notes: old.notes ?? undefined,
     },
     {
+      effects,
       rescheduledFromId: old.id,
       intakeAnswers: (old.intakeAnswers as { questionId: string; question: string; answer: string }[] | null) ?? undefined,
     },
   );
-  await cancelBooking(manageToken);
-  await emitWebhook(old.organizationId, "booking.rescheduled", {
-    from: { id: old.id, start: old.startTime.toISOString() },
-    to: { id: created.id, start: created.startTime.toISOString() },
-  });
+  try {
+    await cancelBooking(manageToken, { effects });
+    effects.push(() =>
+      emitWebhook(old.organizationId, "booking.rescheduled", {
+        from: { id: old.id, start: old.startTime.toISOString() },
+        to: { id: created.id, start: created.startTime.toISOString() },
+      }),
+    );
+  } finally {
+    await finish(effects);
+  }
   return created;
 }
 

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { UserError, formAction } from "@/lib/formAction";
 import { appUrl } from "@/lib/booking";
 import { sendMail } from "@/lib/mail";
 import { CURRENT_ORG_COOKIE, slugify, uniqueOrgSlug } from "@/lib/org";
@@ -14,14 +15,14 @@ import { auth } from "@/auth";
 const INVITE_DAYS = 7;
 const RoleSchema = z.enum(["OWNER", "ADMIN", "MEMBER"]);
 
-export async function inviteMember(formData: FormData) {
+export const inviteMember = formAction(async (formData: FormData) => {
   const { org, user, membership } = await requireManager();
   const email = z.string().trim().toLowerCase().email().parse(formData.get("email"));
   const role = RoleSchema.parse(formData.get("role") ?? "MEMBER");
-  if (role === "OWNER" && membership.role !== "OWNER") throw new Error("Nur Inhaber können Inhaber einladen.");
+  if (role === "OWNER" && membership.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber einladen.");
 
   const alreadyMember = await db.membership.findFirst({ where: { organizationId: org.id, user: { email } } });
-  if (alreadyMember) throw new Error(`${email} ist bereits Mitglied.`);
+  if (alreadyMember) throw new UserError(`${email} ist bereits Mitglied.`);
 
   // Offene Einladung an dieselbe Adresse ersetzen
   await db.invitation.deleteMany({ where: { organizationId: org.id, email, acceptedAt: null } });
@@ -49,40 +50,43 @@ export async function inviteMember(formData: FormData) {
     ].join("\n"),
   );
   revalidatePath("/dashboard/team");
-}
+  return "Einladung verschickt";
+});
 
-export async function revokeInvitation(invitationId: string) {
+export const revokeInvitation = formAction(async (invitationId: string, _formData: FormData) => {
   const { org } = await requireManager();
   await db.invitation.deleteMany({ where: { id: invitationId, organizationId: org.id, acceptedAt: null } });
   revalidatePath("/dashboard/team");
-}
+  return "Einladung zurückgezogen";
+});
 
 async function ownerCount(orgId: string) {
   return db.membership.count({ where: { organizationId: orgId, role: "OWNER" } });
 }
 
-export async function changeRole(membershipId: string, formData: FormData) {
+export const changeRole = formAction(async (membershipId: string, formData: FormData) => {
   const { org, membership: me } = await requireManager();
   const role = RoleSchema.parse(formData.get("role"));
   const target = await db.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
-  if (!target) throw new Error("Nicht gefunden");
+  if (!target) throw new UserError("Nicht gefunden");
   if ((target.role === "OWNER" || role === "OWNER") && me.role !== "OWNER") {
-    throw new Error("Nur Inhaber können Inhaber-Rollen ändern.");
+    throw new UserError("Nur Inhaber können Inhaber-Rollen ändern.");
   }
   if (target.role === "OWNER" && role !== "OWNER" && (await ownerCount(org.id)) <= 1) {
-    throw new Error("Die Organisation braucht mindestens einen Inhaber.");
+    throw new UserError("Die Organisation braucht mindestens einen Inhaber.");
   }
   await db.membership.update({ where: { id: target.id }, data: { role } });
   revalidatePath("/dashboard/team");
-}
+  return "Rolle geändert";
+});
 
-export async function removeMember(membershipId: string) {
+export const removeMember = formAction(async (membershipId: string, _formData: FormData) => {
   const { org, membership: me } = await requireManager();
   const target = await db.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
-  if (!target) throw new Error("Nicht gefunden");
-  if (target.role === "OWNER" && me.role !== "OWNER") throw new Error("Nur Inhaber können Inhaber entfernen.");
+  if (!target) throw new UserError("Nicht gefunden");
+  if (target.role === "OWNER" && me.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber entfernen.");
   if (target.role === "OWNER" && (await ownerCount(org.id)) <= 1) {
-    throw new Error("Der letzte Inhaber kann nicht entfernt werden.");
+    throw new UserError("Der letzte Inhaber kann nicht entfernt werden.");
   }
   await db.$transaction([
     // Aus allen Meeting-Typen dieser Organisation austragen
@@ -91,14 +95,15 @@ export async function removeMember(membershipId: string) {
   ]);
   revalidatePath("/dashboard/team");
   if (target.userId === me.userId) redirect("/dashboard");
-}
+  return "Mitglied entfernt";
+});
 
 export async function switchOrganization(orgId: string) {
   const { user } = await requireMember();
   const m = await db.membership.findUnique({
     where: { userId_organizationId: { userId: user.id, organizationId: orgId } },
   });
-  if (!m) throw new Error("Kein Mitglied dieser Organisation");
+  if (!m) throw new UserError("Kein Mitglied dieser Organisation");
   (await cookies()).set(CURRENT_ORG_COOKIE, orgId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 });
   redirect("/dashboard");
 }
@@ -108,7 +113,7 @@ const OrgSettings = z.object({
   slug: z.string().trim().min(2).max(40),
 });
 
-export async function updateOrganization(formData: FormData) {
+export const updateOrganization = formAction(async (formData: FormData) => {
   const { org } = await requireManager();
   const data = OrgSettings.parse(Object.fromEntries(formData));
   let slug = slugify(data.slug);
@@ -118,10 +123,10 @@ export async function updateOrganization(formData: FormData) {
     data: { name: data.name, slug },
   });
   revalidatePath("/dashboard", "layout");
-}
+});
 
 /** Eigene neue Organisation anlegen (z.B. zweite Firma oder nach Austritt). */
-export async function createOrganization(formData: FormData) {
+export const createOrganization = formAction(async (formData: FormData) => {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
   const name = z.string().trim().min(1).max(120).parse(formData.get("name"));
@@ -134,4 +139,4 @@ export async function createOrganization(formData: FormData) {
   });
   (await cookies()).set(CURRENT_ORG_COOKIE, org.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 });
   redirect("/dashboard");
-}
+});

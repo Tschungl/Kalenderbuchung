@@ -1,8 +1,13 @@
+import { Avatar } from "@/components/ui/Avatar";
+import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { db } from "@/lib/db";
 import { canManage, requireMember } from "@/lib/session";
 import { changeRole, inviteMember, removeMember, revokeInvitation } from "./actions";
 
 const ROLE_LABEL = { OWNER: "Inhaber", ADMIN: "Admin", MEMBER: "Mitglied" } as const;
+
+export const metadata = { title: "Team" };
 
 export default async function TeamPage() {
   const { org, membership: me } = await requireMember();
@@ -30,10 +35,10 @@ export default async function TeamPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold">Team</h1>
+      <h1 className="page-title">Team</h1>
 
       {manager && (
-        <form action={inviteMember} className="card flex flex-wrap items-end gap-3">
+        <ActionForm action={inviteMember} resetOnSuccess className="card flex flex-wrap items-end gap-3">
           <div className="min-w-64 flex-1">
             <label className="label" htmlFor="email">Mitglied einladen</label>
             <input className="input" id="email" name="email" type="email" placeholder="name@firma.de" required />
@@ -46,11 +51,11 @@ export default async function TeamPage() {
               {me.role === "OWNER" && <option value="OWNER">Inhaber</option>}
             </select>
           </div>
-          <button className="btn">Einladung senden</button>
-        </form>
+          <SubmitButton busy="Wird verschickt…">Einladung senden</SubmitButton>
+        </ActionForm>
       )}
 
-      <div className="card divide-y divide-slate-100 p-0">
+      <div className="card divide-y divide-line p-0">
         {members.map((m) => {
           const cal = m.user.accounts.find(
             (a) => !!a.refresh_token && (a.provider === "google" ? !!a.scope?.includes("calendar") : !!a.scope?.toLowerCase().includes("calendars")),
@@ -58,33 +63,39 @@ export default async function TeamPage() {
           const calendarOk = !!cal;
           return (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-              <div>
-                <p className="font-medium">{m.user.name ?? m.user.email}</p>
-                <p className="text-sm text-slate-500">
+              <Avatar name={m.user.name ?? m.user.email ?? "?"} className="h-10 w-10 text-sm" />
+              <div className="min-w-56 flex-1">
+                <p className="font-semibold">{m.user.name ?? m.user.email}</p>
+                <p className="text-sm text-muted">
                   {m.user.email} · {m.user.hostOf.length} Meeting-Typen ·{" "}
                   {calendarOk ? (
-                    <span className="text-green-700">{cal.provider === "google" ? "Google Kalender" : "Outlook"} verbunden</span>
+                    <span className="text-good">{cal.provider === "google" ? "Google Kalender" : "Outlook"} verbunden</span>
                   ) : (
-                    <span className="text-amber-700">Kalender nicht verbunden (neu anmelden)</span>
+                    <span className="text-warn">Kalender nicht verbunden (neu anmelden)</span>
                   )}
                 </p>
               </div>
               {manager ? (
                 <div className="flex items-center gap-2">
-                  <form action={changeRole.bind(null, m.id)} className="flex items-center gap-2">
-                    <select className="input py-1" name="role" defaultValue={m.role}>
+                  <ActionForm action={changeRole.bind(null, m.id)} className="flex flex-wrap items-center gap-2">
+                    <select className="input w-auto" aria-label="Rolle" name="role" defaultValue={m.role}>
                       <option value="MEMBER">Mitglied</option>
                       <option value="ADMIN">Admin</option>
                       <option value="OWNER">Inhaber</option>
                     </select>
-                    <button className="btn-secondary py-1">Ändern</button>
-                  </form>
-                  <form action={removeMember.bind(null, m.id)}>
-                    <button className="text-sm text-red-600 hover:underline">Entfernen</button>
-                  </form>
+                    <SubmitButton className="btn-secondary">Rolle ändern</SubmitButton>
+                  </ActionForm>
+                  <ConfirmButton
+                    action={removeMember.bind(null, m.id)}
+                    label="Entfernen"
+                    className="btn-secondary text-bad"
+                    title={`${m.user.name ?? m.user.email} entfernen?`}
+                    text="Die Person verliert den Zugang und wird aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
+                    confirmLabel="Mitglied entfernen"
+                  />
                 </div>
               ) : (
-                <span className="text-sm text-slate-500">{ROLE_LABEL[m.role]}</span>
+                <span className="text-sm text-muted">{ROLE_LABEL[m.role]}</span>
               )}
             </div>
           );
@@ -94,15 +105,15 @@ export default async function TeamPage() {
       {invitations.length > 0 && (
         <div className="space-y-3">
           <h2 className="font-semibold">Offene Einladungen</h2>
-          <div className="card divide-y divide-slate-100 p-0">
+          <div className="card divide-y divide-line p-0">
             {invitations.map((inv) => (
               <div key={inv.id} className="flex items-center justify-between px-6 py-3 text-sm">
                 <span>
                   {inv.email} · {ROLE_LABEL[inv.role]} · gültig bis {inv.expiresAt.toLocaleDateString("de-DE")}
                 </span>
-                <form action={revokeInvitation.bind(null, inv.id)}>
-                  <button className="text-red-600 hover:underline">Zurückziehen</button>
-                </form>
+                <ActionForm action={revokeInvitation.bind(null, inv.id)}>
+                  <SubmitButton className="btn-secondary btn-sm">Zurückziehen</SubmitButton>
+                </ActionForm>
               </div>
             ))}
           </div>

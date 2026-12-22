@@ -5,6 +5,7 @@
  * und später auch vom KI-Verhandlungs-Agenten genutzt werden können.
  */
 import { fromZonedTime } from "date-fns-tz";
+import { dateFormat } from "@/lib/format";
 
 export type Interval = { start: Date; end: Date };
 export type TimeRange = { start: string; end: string }; // "HH:mm"
@@ -65,12 +66,7 @@ function isoWeekday(date: string): "1" | "2" | "3" | "4" | "5" | "6" | "7" {
 
 function dateInZone(instant: Date, timeZone: string): string {
   // en-CA liefert YYYY-MM-DD
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(instant);
+  return dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(instant);
 }
 
 /** Arbeitszeiten eines Gastgebers als absolute Intervalle im gewünschten Zeitraum. */
@@ -98,65 +94,76 @@ export function workingIntervals(
   return result.sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
-function overlaps(a: Interval, b: Interval): boolean {
-  return a.start < b.end && b.start < a.end;
+type Span = [start: number, end: number];
+
+/** Sortiert und verschmilzt überlappende Intervalle, damit ein Durchlauf genügt. */
+function mergeSpans(intervals: Interval[]): Span[] {
+  const spans = intervals
+    .map((i): Span => [i.start.getTime(), i.end.getTime()])
+    .filter(([start, end]) => end > start)
+    .sort((a, b) => a[0] - b[0]);
+  const merged: Span[] = [];
+  for (const s of spans) {
+    const last = merged[merged.length - 1];
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else merged.push(s);
+  }
+  return merged;
 }
 
-function isHostFree(
-  host: HostAvailabilityInput,
-  working: Interval[],
-  slot: Interval,
-  bufferBeforeMin: number,
-  bufferAfterMin: number,
-): boolean {
-  const insideWorking = working.some((w) => w.start <= slot.start && slot.end <= w.end);
-  if (!insideWorking) return false;
-  const padded: Interval = {
-    start: new Date(slot.start.getTime() - bufferBeforeMin * MIN),
-    end: new Date(slot.end.getTime() + bufferAfterMin * MIN),
+/**
+ * Prüft aufsteigende Startzeiten gegen Arbeits- und Belegt-Zeiten. Der Zeiger auf die
+ * Belegt-Zeiten läuft nur vorwärts, statt für jeden Slot alle Termine neu zu prüfen.
+ */
+function freeChecker(host: HostAvailabilityInput, from: Date, to: Date, bufferBefore: number, bufferAfter: number) {
+  const working = workingIntervals(host, from, to).map((w): Span => [w.start.getTime(), w.end.getTime()]);
+  const busy = mergeSpans(host.busy);
+  let firstWorking = 0;
+  let nextBusy = 0;
+  return (start: number, end: number) => {
+    while (firstWorking < working.length && working[firstWorking][1] <= start) firstWorking++;
+    let inside = false;
+    for (let i = firstWorking; i < working.length && working[i][0] <= start; i++) {
+      if (end <= working[i][1]) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) return false;
+    while (nextBusy < busy.length && busy[nextBusy][1] <= start - bufferBefore) nextBusy++;
+    return nextBusy >= busy.length || busy[nextBusy][0] >= end + bufferAfter;
   };
-  return !host.busy.some((b) => overlaps(b, padded));
 }
 
 /** Berechnet buchbare Slots für einen Meeting-Typ. */
 export function computeSlots(q: SlotQuery): Slot[] {
   const now = q.now ?? new Date();
-  const step = Math.max(5, q.stepMin ?? 15);
-  const duration = q.durationMin;
-  const bufferBefore = q.bufferBeforeMin ?? 0;
-  const bufferAfter = q.bufferAfterMin ?? 0;
+  const stepMs = Math.max(5, q.stepMin ?? 15) * MIN;
+  const durationMs = q.durationMin * MIN;
 
-  const earliest = new Date(
-    Math.max(q.rangeStart.getTime(), now.getTime() + (q.minNoticeMin ?? 0) * MIN),
-  );
-  const latest = new Date(
-    Math.min(q.rangeEnd.getTime(), now.getTime() + (q.maxDaysAhead ?? 60) * DAY),
-  );
+  const earliest = Math.max(q.rangeStart.getTime(), now.getTime() + (q.minNoticeMin ?? 0) * MIN);
+  const latest = Math.min(q.rangeEnd.getTime(), now.getTime() + (q.maxDaysAhead ?? 60) * DAY);
   if (latest <= earliest || q.hosts.length === 0) return [];
 
-  const hosts = q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts;
-  const working = new Map(hosts.map((h) => [h.id, workingIntervals(h, earliest, latest)]));
+  const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => ({
+    id: h.id,
+    required: q.mode === "COLLECTIVE" && h.required !== false,
+    isFree: freeChecker(h, new Date(earliest), new Date(latest), (q.bufferBeforeMin ?? 0) * MIN, (q.bufferAfterMin ?? 0) * MIN),
+  }));
 
-  // Startzeiten am Raster ausrichten (z.B. :00, :15, :30, :45)
-  const stepMs = step * MIN;
-  let t = Math.ceil(earliest.getTime() / stepMs) * stepMs;
   const slots: Slot[] = [];
-
-  for (; t + duration * MIN <= latest.getTime(); t += stepMs) {
-    const slot: Interval = { start: new Date(t), end: new Date(t + duration * MIN) };
-    const free = hosts.filter((h) =>
-      isHostFree(h, working.get(h.id)!, slot, bufferBefore, bufferAfter),
-    );
-
-    if (q.mode === "COLLECTIVE") {
-      const required = hosts.filter((h) => h.required !== false);
-      const allRequiredFree = required.every((r) => free.includes(r));
-      if (allRequiredFree && free.length > 0) {
-        slots.push({ ...slot, hostIds: free.map((h) => h.id) });
+  // Startzeiten am Raster ausrichten (z.B. :00, :15, :30, :45)
+  for (let t = Math.ceil(earliest / stepMs) * stepMs; t + durationMs <= latest; t += stepMs) {
+    const hostIds: string[] = [];
+    let blocked = false;
+    for (const h of hosts) {
+      if (h.isFree(t, t + durationMs)) hostIds.push(h.id);
+      else if (h.required) {
+        blocked = true;
+        break;
       }
-    } else if (free.length > 0) {
-      slots.push({ ...slot, hostIds: free.map((h) => h.id) });
     }
+    if (!blocked && hostIds.length > 0) slots.push({ start: new Date(t), end: new Date(t + durationMs), hostIds });
   }
   return slots;
 }

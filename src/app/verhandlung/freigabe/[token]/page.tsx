@@ -44,7 +44,7 @@ export default async function ApprovalPage({
           <strong>{neg.customerName}</strong> ({neg.customerEmail}) möchte <strong>{neg.eventType.title}</strong> am{" "}
           <strong>{formatDateTime(neg.pendingStart, hostTz)}</strong> buchen.
         </p>
-        {neg.pendingReason && <p className="text-sm text-slate-600">Begründung: {neg.pendingReason}</p>}
+        {neg.pendingReason && <p className="text-sm text-soft">Begründung: {neg.pendingReason}</p>}
         <div className="flex gap-3">
           <form action={decide.bind(null, true)}><button className="btn">Freigeben und buchen</button></form>
           <form action={decide.bind(null, false)}><button className="btn-secondary">Ablehnen</button></form>

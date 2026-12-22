@@ -30,15 +30,18 @@ export function demoBusy(from: Date, to: Date): Interval[] {
 }
 
 export async function providerFor(userId: string): Promise<CalendarProvider> {
-  const accounts = await db.account.findMany({ where: { userId }, select: { provider: true } });
+  return pickProvider(await db.account.findMany({ where: { userId }, select: { provider: true } }));
+}
+
+export function pickProvider(accounts: { provider: string }[]): CalendarProvider {
   if (accounts.some((a) => a.provider === "google")) return "google";
   if (accounts.some((a) => a.provider === MS_PROVIDER)) return "microsoft";
   return "google";
 }
 
-export async function getBusy(userId: string, from: Date, to: Date): Promise<Interval[]> {
+export async function getBusy(userId: string, from: Date, to: Date, provider?: CalendarProvider): Promise<Interval[]> {
   if (demoCalendar()) return demoBusy(from, to);
-  return (await providerFor(userId)) === "microsoft" ? getMicrosoftBusy(userId, from, to) : getGoogleBusy(userId, from, to);
+  return (provider ?? (await providerFor(userId))) === "microsoft" ? getMicrosoftBusy(userId, from, to) : getGoogleBusy(userId, from, to);
 }
 
 export async function createCalendarEvent(input: CreateEventInput) {

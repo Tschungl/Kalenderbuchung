@@ -18,13 +18,13 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <div className="card space-y-4">
         <h1 className="text-2xl font-semibold">Einladung zu {invitation.organization.name}</h1>
         {expired || used ? (
-          <p className="text-slate-600">
+          <p className="text-soft">
             {used ? "Diese Einladung wurde bereits angenommen." : "Diese Einladung ist abgelaufen."} Bitte frag nach
             einer neuen.
           </p>
         ) : !session?.user?.id ? (
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-soft">
               Melde dich an. Dabei wird dein Kalender verbunden, damit Kunden nur freie Zeiten sehen.
             </p>
             <SignInButtons redirectTo={`/invite/${token}`} suffix="anmelden und beitreten" />
@@ -45,7 +45,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             }}
             className="space-y-3"
           >
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-soft">
               Angemeldet als {session.user.email}.
               {session.user.email?.toLowerCase() !== invitation.email && (
                 <> Die Einladung ging an {invitation.email}.</>

@@ -1,105 +1,124 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
+import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Icon } from "@/components/ui/Icon";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
 import { cancelBookingFromDashboard } from "../actions";
 
-type Search = { host?: string; zeit?: string };
+export const metadata = { title: "Buchungen" };
+
+type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string };
+const PAGE = 50;
+const MAX = 500;
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const { org, user, membership } = await requireMember();
-  const { host, zeit = "kommend" } = await searchParams;
+  const { host = "", zeit = "kommend", suche = "", anzahl } = await searchParams;
   const past = zeit === "vergangen";
+  const limit = Math.min(MAX, Math.max(PAGE, Number(anzahl) || PAGE));
+  const query = suche.trim().slice(0, 100);
   const now = new Date();
 
   const where: Prisma.BookingWhereInput = {
     organizationId: org.id,
-    ...(past ? { endTime: { lt: now } } : { endTime: { gte: now } }),
+    endTime: past ? { lt: now } : { gte: now },
     ...(host ? { hostId: host } : {}),
+    ...(query
+      ? {
+          attendees: {
+            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }] },
+          },
+        }
+      : {}),
   };
-  const [bookings, hosts, upcomingCount] = await Promise.all([
+  const [found, hosts] = await Promise.all([
     db.booking.findMany({
       where,
-      include: { attendees: true, eventType: true, host: true },
+      include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
       orderBy: { startTime: past ? "desc" : "asc" },
-      take: 200,
+      take: limit + 1,
     }),
-    db.user.findMany({ where: { memberships: { some: { organizationId: org.id } } }, orderBy: { name: "asc" } }),
-    db.booking.count({ where: { organizationId: org.id, status: "CONFIRMED", startTime: { gte: now } } }),
+    db.user.findMany({
+      where: { memberships: { some: { organizationId: org.id } } },
+      select: { id: true, name: true, email: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
+  const bookings = found.slice(0, limit);
 
-  const link = (p: Search) => {
-    const q = new URLSearchParams({ ...(host ? { host } : {}), zeit, ...p } as Record<string, string>);
-    if (!q.get("host")) q.delete("host");
-    return `/dashboard/bookings?${q}`;
+  const link = (change: Search) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries({ zeit, host, suche: query, ...change })) if (value) params.set(key, value);
+    return `/dashboard/bookings?${params}`;
   };
+  const tab = (active: boolean) =>
+    `rounded-lg px-4 py-2 text-sm font-semibold ${active ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Buchungen</h1>
-        <p className="text-sm text-slate-500">{upcomingCount} kommende Termine im Team</p>
+      <h1 className="page-title">Buchungen</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex rounded-xl bg-line/70 p-1">
+          <Link href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</Link>
+          <Link href={link({ zeit: "vergangen" })} aria-current={past ? "page" : undefined} className={tab(past)}>Vergangen</Link>
+        </div>
+        <form className="flex flex-1 flex-wrap gap-2 sm:justify-end" action="/dashboard/bookings">
+          <input type="hidden" name="zeit" value={zeit} />
+          {hosts.length > 1 && (
+            <select name="host" defaultValue={host} aria-label="Gastgeber" className="input w-auto">
+              <option value="">Alle Gastgeber</option>
+              {hosts.map((h) => (
+                <option key={h.id} value={h.id}>{h.name ?? h.email}</option>
+              ))}
+            </select>
+          )}
+          <input type="search" name="suche" defaultValue={query} placeholder="Name oder E-Mail" aria-label="Kunden suchen" className="input w-48 flex-1 sm:flex-none" />
+          <button className="btn-secondary" aria-label="Filtern und suchen">
+            <Icon name="search" className="h-4 w-4" />
+          </button>
+        </form>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href={link({ zeit: "kommend" })} className={!past ? "btn" : "btn-secondary"}>Kommend</Link>
-        <Link href={link({ zeit: "vergangen" })} className={past ? "btn" : "btn-secondary"}>Vergangen</Link>
-        <span className="mx-2 text-slate-300">|</span>
-        <Link href={link({ host: "" })} className={!host ? "font-semibold" : "text-slate-600 hover:underline"}>
-          Alle Gastgeber
-        </Link>
-        {hosts.map((h) => (
-          <Link
-            key={h.id}
-            href={link({ host: h.id })}
-            className={host === h.id ? "font-semibold" : "text-slate-600 hover:underline"}
-          >
-            {h.name ?? h.email}
-          </Link>
-        ))}
-      </div>
-      <div className="card divide-y divide-slate-100 p-0">
-        {bookings.map((b) => {
-          const mayCancel = b.hostId === user.id || canManage(membership.role);
-          const guests = b.attendees.filter((a) => a.isGuest).length;
-          return (
-            <div key={b.id} className="flex items-center justify-between gap-4 px-6 py-4">
-              <div>
-                <p className="font-medium">
-                  {b.eventType.title} mit {b.attendees.filter((a) => !a.isGuest).map((a) => a.name).join(", ")}
-                </p>
-                <p className="text-sm text-slate-500">
-                  {formatDateTime(b.startTime, user.timeZone)} · Gastgeber: {b.host.name ?? b.host.email}
-                  {guests > 0 && ` · +${guests} Gäste`}
-                </p>
-                {Array.isArray(b.intakeAnswers) && b.intakeAnswers.length > 0 && (
-                  <details className="mt-1 text-sm text-slate-600">
-                    <summary className="cursor-pointer text-slate-500">Vorabfragen</summary>
-                    <ul className="mt-1 list-disc pl-5">
-                      {(b.intakeAnswers as { question: string; answer: string }[]).map((a, i) => (
-                        <li key={i}>
-                          {a.question}: {a.answer}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
-              {b.status === "CANCELLED" ? (
-                <span className="text-sm text-red-600">abgesagt</span>
-              ) : (
-                !past &&
-                mayCancel && (
-                  <form action={cancelBookingFromDashboard.bind(null, b.id)}>
-                    <button className="btn-secondary">Absagen</button>
-                  </form>
-                )
-              )}
-            </div>
-          );
-        })}
-        {bookings.length === 0 && <p className="px-6 py-4 text-slate-500">Keine Buchungen.</p>}
-      </div>
+
+      {groupBookingsByDay(bookings, user.timeZone).map((g) => (
+        <section key={g.day}>
+          <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>
+          <div className="card divide-y divide-line p-0">
+            {g.bookings.map((b) => (
+              <BookingRow
+                key={b.id}
+                booking={b}
+                timeZone={user.timeZone}
+                showHost
+                action={
+                  !past && (b.hostId === user.id || canManage(membership.role)) ? (
+                    <ConfirmButton
+                      action={cancelBookingFromDashboard.bind(null, b.id)}
+                      label="Absagen"
+                      className="btn-secondary btn-sm"
+                      title="Termin absagen?"
+                      text={`${b.eventType.title} mit ${b.attendees.find((a) => !a.isGuest)?.name ?? "dem Kunden"} am ${formatDateTime(b.startTime, user.timeZone)}. Der Termin wird auch aus den Kalendern gelöscht.`}
+                      confirmLabel="Termin absagen"
+                    />
+                  ) : undefined
+                }
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+      {bookings.length === 0 && (
+        <p className="card text-soft">
+          {query || host ? "Dazu wurde nichts gefunden." : past ? "Noch keine vergangenen Termine." : "Zurzeit sind keine Termine gebucht."}
+        </p>
+      )}
+      {found.length > limit && limit < MAX && (
+        <div className="text-center">
+          <Link href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</Link>
+        </div>
+      )}
     </div>
   );
 }
