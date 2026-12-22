@@ -16,7 +16,7 @@ export function CopyField({ value, rows = 3 }: { value: string; rows?: number })
           setTimeout(() => setCopied(false), 1500);
         }}
       >
-        {copied ? "Kopiert ✓" : "Kopieren"}
+        {copied ? "Kopiert" : "Kopieren"}
       </button>
     </div>
   );

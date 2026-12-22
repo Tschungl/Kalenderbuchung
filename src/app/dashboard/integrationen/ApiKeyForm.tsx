@@ -14,11 +14,11 @@ export function ApiKeyForm() {
         </div>
         <button className="btn-secondary" disabled={pending}>Erzeugen</button>
       </form>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-bad">{state.error}</p>}
       {state.key && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+        <div className="rounded-lg border border-sun bg-warn-wash p-3 text-sm">
           <p className="mb-2 font-medium">Jetzt kopieren: Der Schlüssel wird nur dieses eine Mal angezeigt.</p>
-          <code className="block break-all rounded bg-white p-2 text-xs">{state.key}</code>
+          <code className="block break-all rounded bg-surface p-2 text-xs">{state.key}</code>
         </div>
       )}
     </div>

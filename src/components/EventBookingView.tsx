@@ -1,41 +1,44 @@
+import { BookingCard } from "@/components/booking/BookingCard";
 import { LOCATION_LABEL } from "@/lib/conference";
-import { BookingWidget } from "@/components/BookingWidget";
-import { BrandHeader } from "@/components/BrandedPage";
-import type { LoadedEventType } from "@/lib/slots";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
-import { parseRules } from "@/lib/negotiation/rules";
 import { intakeActive, parseIntake } from "@/lib/negotiation/intake";
+import { parseRules } from "@/lib/negotiation/rules";
+import { initialStartTimes, type LoadedEventType } from "@/lib/slots";
 
-/** Inhalt einer Meeting-Typ-Seite; genutzt von der Buchungsseite und der Einbettung. */
-export function EventBookingView({ et, embed, homeHref }: { et: NonNullable<LoadedEventType>; embed?: boolean; homeHref?: string }) {
+/** Inhalt einer Meeting-Typ-Seite; genutzt von Buchungsseite, Einbettung und Verschieben. */
+export function EventBookingView({
+  et,
+  embed,
+  homeHref,
+  reschedule,
+}: {
+  et: NonNullable<LoadedEventType>;
+  embed?: boolean;
+  homeHref?: string;
+  reschedule?: { token: string; currentLabel: string };
+}) {
   const intake = parseIntake(et.intake);
   const org = et.organization;
-  const hostNames = et.hosts.map((h) => h.user.name ?? "").filter(Boolean);
   return (
-    <>
-      {!embed && <BrandHeader org={org} href={homeHref ?? `/${org.slug}`} />}
-      <div className={`card grid gap-8 md:grid-cols-[260px_1fr] ${embed ? "shadow-none" : ""}`}>
-        <aside className="space-y-3 border-slate-100 md:border-r md:pr-6">
-          {embed && <p className="text-sm text-slate-500">{org.name}</p>}
-          <h1 className="text-2xl font-semibold">{et.title}</h1>
-          <p className="text-sm text-slate-600">⏱ {et.durationMin} Minuten</p>
-          <p className="text-sm text-slate-600">📍 {LOCATION_LABEL[et.locationType]}</p>
-          {hostNames.length > 0 && <p className="text-sm text-slate-600">👤 {hostNames.join(", ")}</p>}
-          {et.description && <p className="whitespace-pre-line text-sm text-slate-600">{et.description}</p>}
-        </aside>
-        <BookingWidget
-          org={org.slug}
-          event={et.slug}
-          durationMin={et.durationMin}
-          maxGuests={et.maxGuests}
-          brandColor={org.brandColor}
-          confirmationText={org.confirmationText}
-          embed={embed}
-          negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
-          anrede={org.salutation}
-          intake={negotiationAvailable() && intakeActive(intake) ? { intro: intake.intro } : undefined}
-        />
-      </div>
-    </>
+    <BookingCard
+      org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
+      event={{
+        slug: et.slug,
+        title: et.title,
+        description: et.description,
+        durationMin: et.durationMin,
+        maxGuests: et.maxGuests,
+        maxDaysAhead: et.maxDaysAhead,
+        location: LOCATION_LABEL[et.locationType],
+        hostNames: et.hosts.map((h) => h.user.name ?? "").filter(Boolean),
+      }}
+      initial={initialStartTimes(et)}
+      confirmationText={org.confirmationText}
+      embed={embed}
+      negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
+      anrede={org.salutation}
+      intake={negotiationAvailable() && intakeActive(intake) ? { intro: intake.intro } : undefined}
+      reschedule={reschedule}
+    />
   );
 }

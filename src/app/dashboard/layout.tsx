@@ -1,62 +1,79 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { signOut } from "@/auth";
-import { db } from "@/lib/db";
+import { NavLinks } from "@/components/dashboard/NavLinks";
+import { Avatar } from "@/components/ui/Avatar";
+import { Icon } from "@/components/ui/Icon";
+import { Logo } from "@/components/ui/Logo";
 import { requireMember } from "@/lib/session";
 import { switchOrganization } from "./team/actions";
 
+export const metadata: Metadata = { title: { default: "Dashboard", template: "%s · Kalenderbuchung" }, robots: { index: false } };
+
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, org } = await requireMember();
-  const memberships = await db.membership.findMany({
-    where: { userId: user.id },
-    include: { organization: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const { user, org, memberships } = await requireMember();
+  const orgName = <span className="block min-w-0 truncate font-bold">{org.name}</span>;
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-4">
-          <nav className="flex flex-wrap items-center gap-5 text-sm">
-            {memberships.length > 1 ? (
-              <details className="relative">
-                <summary className="cursor-pointer font-semibold">{org.name} ▾</summary>
-                <div className="absolute z-10 mt-2 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow">
-                  {memberships.map((m) => (
-                    <form key={m.id} action={switchOrganization.bind(null, m.organizationId)}>
-                      <button
-                        className={`w-full rounded px-3 py-2 text-left hover:bg-slate-100 ${m.organizationId === org.id ? "font-semibold" : ""}`}
-                      >
-                        {m.organization.name}
-                      </button>
-                    </form>
-                  ))}
-                </div>
-              </details>
-            ) : (
-              <span className="font-semibold">{org.name}</span>
-            )}
-            <Link href="/dashboard" className="hover:text-blue-600">Meeting-Typen</Link>
-            <Link href="/dashboard/availability" className="hover:text-blue-600">Verfügbarkeit</Link>
-            <Link href="/dashboard/bookings" className="hover:text-blue-600">Buchungen</Link>
-            <Link href="/dashboard/verhandlungen" className="hover:text-blue-600">Verhandlungen</Link>
-            <Link href="/dashboard/statistik" className="hover:text-blue-600">Statistik</Link>
-            <Link href="/dashboard/team" className="hover:text-blue-600">Team</Link>
-            <Link href="/dashboard/integrationen" className="hover:text-blue-600">Integrationen</Link>
-            <Link href="/dashboard/settings" className="hover:text-blue-600">Gestaltung</Link>
-            <Link href={`/${org.slug}`} className="hover:text-blue-600" target="_blank">Buchungsseite ↗</Link>
-          </nav>
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/" });
-            }}
-            className="flex items-center gap-3 text-sm text-slate-500"
-          >
-            {user.email}
-            <button className="btn-secondary">Abmelden</button>
-          </form>
+    <div className="lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+      <header className="border-line bg-surface max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r">
+        <div className="flex items-center gap-3 px-4 pb-3 pt-4 lg:px-5 lg:pt-6">
+          <Logo className="h-8 w-8 shrink-0" />
+          {memberships.length > 1 ? (
+            <details className="relative min-w-0 flex-1">
+              <summary className="flex list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
+                {orgName}
+                <Icon name="down" className="h-4 w-4" />
+              </summary>
+              <div className="absolute left-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface p-1 shadow-xl">
+                {memberships.map((m) => (
+                  <form key={m.id} action={switchOrganization.bind(null, m.organizationId)}>
+                    <button className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-accent-wash">
+                      <span className="truncate">{m.organization.name}</span>
+                      {m.organizationId === org.id && <Icon name="check" className="h-4 w-4" />}
+                    </button>
+                  </form>
+                ))}
+              </div>
+            </details>
+          ) : (
+            <div className="min-w-0 flex-1">{orgName}</div>
+          )}
+          <SignOut className="btn-icon lg:hidden" />
+        </div>
+        <nav aria-label="Hauptmenü" className="overflow-x-auto px-3 pb-3 lg:flex-1 lg:overflow-y-auto lg:py-3">
+          <NavLinks />
+        </nav>
+        <div className="hidden space-y-3 border-t border-line p-4 lg:block">
+          <Link href={`/${org.slug}`} target="_blank" className="btn-secondary w-full">
+            Buchungsseite öffnen
+            <Icon name="external" className="h-4 w-4" />
+          </Link>
+          <div className="flex items-center gap-3">
+            <Avatar name={user.name ?? user.email ?? "?"} />
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="truncate font-semibold">{user.name ?? user.email}</p>
+              <p className="truncate text-xs text-muted">{user.email}</p>
+            </div>
+            <SignOut className="btn-icon h-8 w-8" />
+          </div>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-6 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 lg:py-10">{children}</main>
     </div>
+  );
+}
+
+function SignOut({ className }: { className: string }) {
+  return (
+    <form
+      action={async () => {
+        "use server";
+        await signOut({ redirectTo: "/" });
+      }}
+    >
+      <button className={className} aria-label="Abmelden" title="Abmelden">
+        <Icon name="exit" className="h-5 w-5" />
+      </button>
+    </form>
   );
 }

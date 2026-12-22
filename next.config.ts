@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone", // schlankes Docker-Image
+  poweredByHeader: false,
+  // Besuchte Dashboard-Seiten kurz im Browser behalten; Änderungen im Dashboard leeren diesen Speicher sofort
+  experimental: { staleTimes: { dynamic: 20, static: 30 } },
   async headers() {
     return [
       // Das Einbettungsskript darf von jeder Webseite geladen werden

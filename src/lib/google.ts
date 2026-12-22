@@ -1,4 +1,4 @@
-import { google, type calendar_v3 } from "googleapis";
+import { auth, calendar as googleCalendar, type calendar_v3 } from "@googleapis/calendar";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 
@@ -8,7 +8,7 @@ async function getAuthClient(userId: string) {
   if (!account?.refresh_token && !account?.access_token) {
     throw new Error(`Kein Google-Konto für User ${userId} verbunden`);
   }
-  const client = new google.auth.OAuth2(process.env.AUTH_GOOGLE_ID, process.env.AUTH_GOOGLE_SECRET);
+  const client = new auth.OAuth2(process.env.AUTH_GOOGLE_ID, process.env.AUTH_GOOGLE_SECRET);
   client.setCredentials({
     access_token: account.access_token ?? undefined,
     refresh_token: account.refresh_token ?? undefined,
@@ -28,19 +28,22 @@ async function getAuthClient(userId: string) {
 }
 
 async function calendarFor(userId: string): Promise<calendar_v3.Calendar> {
-  return google.calendar({ version: "v3", auth: await getAuthClient(userId) });
+  return googleCalendar({ version: "v3", auth: await getAuthClient(userId) });
 }
 
 /** Belegt-Zeiten aus dem primären Google-Kalender. */
 export async function getGoogleBusy(userId: string, timeMin: Date, timeMax: Date): Promise<Interval[]> {
   const calendar = await calendarFor(userId);
-  const res = await calendar.freebusy.query({
-    requestBody: {
-      timeMin: timeMin.toISOString(),
-      timeMax: timeMax.toISOString(),
-      items: [{ id: "primary" }],
+  const res = await calendar.freebusy.query(
+    {
+      requestBody: {
+        timeMin: timeMin.toISOString(),
+        timeMax: timeMax.toISOString(),
+        items: [{ id: "primary" }],
+      },
     },
-  });
+    { timeout: 10_000 },
+  );
   const busy = res.data.calendars?.primary?.busy ?? [];
   return busy
     .filter((b) => b.start && b.end)

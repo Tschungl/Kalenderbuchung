@@ -1,3 +1,5 @@
+import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { appHost, verifyRecordName, verifyRecordValue } from "@/lib/domains";
 import { removeCustomDomain, setCustomDomain, verifyCustomDomain } from "@/app/dashboard/settings/actions";
 
@@ -8,8 +10,8 @@ export function DomainSettings({ customDomain, domainToken, domainVerifiedAt, ma
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="text-lg font-semibold">Eigene Domain</h2>
-        <p className="text-sm text-slate-600">
+        <h2 className="section-title">Eigene Domain</h2>
+        <p className="text-sm text-soft">
           Die Buchungsseite unter einer eigenen Adresse anbieten, z.B. <code>termine.firma.de</code>. HTTPS wird automatisch
           eingerichtet.
         </p>
@@ -19,16 +21,16 @@ export function DomainSettings({ customDomain, domainToken, domainVerifiedAt, ma
           <p>
             <span className="font-medium">{customDomain}</span>{" "}
             {domainVerifiedAt ? (
-              <span className="text-green-700">✓ aktiv</span>
+              <span className="text-good">aktiv</span>
             ) : (
-              <span className="text-amber-700">wartet auf DNS-Prüfung</span>
+              <span className="text-warn">wartet auf DNS-Prüfung</span>
             )}
           </p>
           {!domainVerifiedAt && (
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3">
+            <div className="space-y-2 rounded-lg bg-raised p-3">
               <p>Beim Domain-Anbieter zwei Einträge anlegen, dann auf „Prüfen“ klicken:</p>
               <table className="w-full text-left text-xs">
-                <thead className="text-slate-500">
+                <thead className="text-muted">
                   <tr><th className="pr-3">Typ</th><th className="pr-3">Name</th><th>Wert</th></tr>
                 </thead>
                 <tbody className="font-mono">
@@ -41,22 +43,29 @@ export function DomainSettings({ customDomain, domainToken, domainVerifiedAt, ma
           {manager && (
             <div className="flex gap-2">
               {!domainVerifiedAt && (
-                <form action={verifyCustomDomain}><button className="btn-secondary">Prüfen</button></form>
+                <ActionForm action={verifyCustomDomain}><SubmitButton className="btn-secondary" busy="Wird geprüft…">Prüfen</SubmitButton></ActionForm>
               )}
-              <form action={removeCustomDomain}><button className="btn-secondary text-red-600">Entfernen</button></form>
+              <ConfirmButton
+                action={removeCustomDomain}
+                label="Entfernen"
+                className="btn-secondary text-bad"
+                title="Domain entfernen?"
+                text="Links auf diese Adresse funktionieren danach nicht mehr."
+                confirmLabel="Domain entfernen"
+              />
             </div>
           )}
         </div>
       ) : manager ? (
-        <form action={setCustomDomain} className="flex flex-wrap items-end gap-3">
+        <ActionForm action={setCustomDomain} className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 flex-1">
             <label className="label" htmlFor="domain">Domain</label>
             <input className="input" id="domain" name="domain" placeholder="termine.firma.de" required />
           </div>
-          <button className="btn-secondary">Hinzufügen</button>
-        </form>
+          <SubmitButton className="btn-secondary">Hinzufügen</SubmitButton>
+        </ActionForm>
       ) : (
-        <p className="text-sm text-slate-500">Keine eigene Domain eingerichtet.</p>
+        <p className="text-sm text-muted">Keine eigene Domain eingerichtet.</p>
       )}
     </section>
   );

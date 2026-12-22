@@ -1,9 +1,12 @@
+import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { db } from "@/lib/db";
 import { canManage, requireMember } from "@/lib/session";
 import { BrandingEditor } from "@/components/BrandingEditor";
 import { DomainSettings } from "@/components/DomainSettings";
 import { createOrganization, updateOrganization } from "../team/actions";
 import { updateBranding } from "./actions";
+
+export const metadata = { title: "Gestaltung" };
 
 export default async function SettingsPage() {
   const { org, membership } = await requireMember();
@@ -16,10 +19,10 @@ export default async function SettingsPage() {
   });
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold">Gestaltung und Einstellungen</h1>
+      <h1 className="page-title">Gestaltung und Einstellungen</h1>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Buchungsseite gestalten</h2>
+        <h2 className="section-title">Buchungsseite gestalten</h2>
         <BrandingEditor
           initial={{
             brandColor: org.brandColor,
@@ -39,8 +42,8 @@ export default async function SettingsPage() {
         />
       </section>
 
-      <form action={updateOrganization} className="card space-y-4">
-        <h2 className="text-lg font-semibold">Organisation</h2>
+      <ActionForm action={updateOrganization} className="card space-y-4">
+        <h2 className="section-title">Organisation</h2>
         <fieldset disabled={!manager} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -49,15 +52,15 @@ export default async function SettingsPage() {
             </div>
             <div>
               <label className="label" htmlFor="slug">Adresse der Buchungsseite</label>
-              <div className="flex items-center gap-1 text-sm text-slate-500">
+              <div className="flex items-center gap-1 text-sm text-muted">
                 /<input className="input" id="slug" name="slug" defaultValue={org.slug} required />
               </div>
             </div>
           </div>
-          {manager && <button className="btn">Speichern</button>}
+          {manager && <SubmitButton busy="Wird gespeichert…">Speichern</SubmitButton>}
         </fieldset>
-        {!manager && <p className="text-sm text-slate-500">Nur Inhaber und Admins können das ändern.</p>}
-      </form>
+        {!manager && <p className="text-sm text-muted">Nur Inhaber und Admins können das ändern.</p>}
+      </ActionForm>
 
       <DomainSettings
         customDomain={org.customDomain}
@@ -66,13 +69,13 @@ export default async function SettingsPage() {
         manager={manager}
       />
 
-      <form action={createOrganization} className="card flex flex-wrap items-end gap-3">
+      <ActionForm action={createOrganization} className="card flex flex-wrap items-end gap-3">
         <div className="min-w-64 flex-1">
           <label className="label" htmlFor="newOrg">Weitere Organisation anlegen</label>
           <input className="input" id="newOrg" name="name" placeholder="z.B. Zweitfirma GmbH" required />
         </div>
-        <button className="btn-secondary">Anlegen</button>
-      </form>
+        <SubmitButton className="btn-secondary">Anlegen</SubmitButton>
+      </ActionForm>
     </div>
   );
 }

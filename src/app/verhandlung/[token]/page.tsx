@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { BrandedPage, OrgMark } from "@/components/BrandedPage";
 import { NegotiationChat } from "@/components/NegotiationChat";
 import { db } from "@/lib/db";
 import type { TranscriptEntry } from "@/lib/negotiation/agent";
@@ -11,19 +12,18 @@ export default async function NegotiationPage({ params }: { params: Promise<{ to
   });
   if (!neg) notFound();
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12">
-      <div className="card space-y-4">
-        <p className="text-sm text-slate-500">{neg.eventType.organization.name}</p>
+    <BrandedPage org={neg.eventType.organization}>
+      <div className="card mx-auto max-w-2xl space-y-4">
+        <OrgMark name={neg.eventType.organization.name} logoUrl={neg.eventType.organization.logoUrl} />
         <h1 className="text-2xl font-semibold">{neg.eventType.title}</h1>
         <NegotiationChat
           mode="resume"
           token={neg.token}
-          brandColor={neg.eventType.organization.brandColor}
           anrede={neg.eventType.organization.salutation}
           initialTranscript={neg.transcript as unknown as TranscriptEntry[]}
           initialStatus={neg.status}
         />
       </div>
-    </main>
+    </BrandedPage>
   );
 }

@@ -1,8 +1,12 @@
 import Link from "next/link";
-import { BrandedPage } from "@/components/BrandedPage";
+import { after } from "next/server";
+import { BrandedPage, OrgMark } from "@/components/BrandedPage";
+import { Icon } from "@/components/ui/Icon";
 import type { Branding } from "@/lib/branding";
+import { warmUpOrganization } from "@/lib/slots";
 
 type Org = Branding & {
+  id: string;
   name: string;
   slug: string;
   eventTypes: { id: string; slug: string; title: string; durationMin: number; description: string | null }[];
@@ -10,30 +14,37 @@ type Org = Branding & {
 
 /** Startseite einer Organisation mit allen buchbaren Meeting-Typen. basePath "" bei eigener Domain. */
 export function OrgLanding({ org, basePath }: { org: Org; basePath: string }) {
+  // Kalender schon abfragen, während der Besucher noch auswählt
+  after(() => warmUpOrganization(org.id).catch((err) => console.error("[slots] Vorwärmen fehlgeschlagen", err)));
   return (
     <BrandedPage org={org}>
-      <div className="mx-auto max-w-2xl py-6">
-        <div className="mb-6 flex items-center gap-4">
-          {org.logoUrl && <img src={org.logoUrl} alt="" className="h-12 w-12 rounded-full object-cover" />}
-          <span className="text-lg font-semibold">{org.name}</span>
-        </div>
-        <h1 className="text-3xl font-semibold">{org.welcomeTitle || `Termin mit ${org.name} buchen`}</h1>
-        {org.welcomeText && <p className="mt-3 whitespace-pre-line opacity-80">{org.welcomeText}</p>}
-        <div className="mt-8 space-y-3">
+      <div className="mx-auto max-w-2xl px-2 py-4 sm:py-8">
+        <OrgMark name={org.name} logoUrl={org.logoUrl} />
+        <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">{org.welcomeTitle || `Termin mit ${org.name} buchen`}</h1>
+        {org.welcomeText && <p className="mt-4 max-w-prose whitespace-pre-line text-lg text-soft">{org.welcomeText}</p>}
+        <ul className="mt-10 space-y-3">
           {org.eventTypes.map((et) => (
-            <Link
-              key={et.id}
-              href={`${basePath}/${et.slug}`}
-              className="card block border-l-4 transition hover:shadow-md"
-              style={{ borderLeftColor: org.brandColor }}
-            >
-              <h2 className="font-semibold">{et.title}</h2>
-              <p className="text-sm text-slate-500">{et.durationMin} Minuten</p>
-              {et.description && <p className="mt-2 line-clamp-3 text-sm text-slate-600">{et.description}</p>}
-            </Link>
+            <li key={et.id}>
+              <Link
+                href={`${basePath}/${et.slug}`}
+                className="group flex items-stretch overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgb(10_30_22/0.08)] transition-shadow hover:shadow-[0_10px_28px_-12px_rgb(10_30_22/0.35)]"
+              >
+                <span className="grid w-20 shrink-0 place-content-center bg-accent text-center text-on-accent sm:w-24">
+                  <span className="text-2xl font-bold leading-none tabular-nums">{et.durationMin}</span>
+                  <span className="mt-1 text-xs font-medium">Min.</span>
+                </span>
+                <span className="min-w-0 flex-1 px-5 py-4">
+                  <span className="block text-lg font-bold">{et.title}</span>
+                  {et.description && <span className="mt-1 line-clamp-2 block text-sm text-soft">{et.description}</span>}
+                </span>
+                <span className="grid place-content-center pr-4 text-muted transition-transform group-hover:translate-x-0.5">
+                  <Icon name="right" />
+                </span>
+              </Link>
+            </li>
           ))}
-          {org.eventTypes.length === 0 && <p className="text-sm text-slate-500">Zurzeit sind keine Termine buchbar.</p>}
-        </div>
+        </ul>
+        {org.eventTypes.length === 0 && <p className="mt-8 text-muted">Zurzeit sind keine Termine buchbar.</p>}
       </div>
     </BrandedPage>
   );

@@ -6,18 +6,19 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 ## Funktionen
 
 **Buchen**
-- Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Wochenansicht in der Zeitzone des Kunden
+- Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Monatskalender, Zeitzone des Kunden (umstellbar). Die freien Zeiten kommen schon mit dem Seitenaufruf, der nächste Monat wird vorgeladen.
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
 - Bestätigungsmail mit Link zum Verschieben oder Absagen; Erinnerungsmails vorher (Zeitpunkte wählbar)
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
-- Kein Kalender erreichbar = keine Slots, damit es keine Doppelbuchungen gibt
+- Kein Kalender erreichbar = keine Slots, damit es keine Doppelbuchungen gibt. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
 
 **Meeting-Typen und Teams**
 - Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort und Gäste
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
-- Verfügbarkeit pro Wochentag und Zeitzone, zentrale Buchungsübersicht, Statistik
+- Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone
+- Zentrale Buchungsübersicht mit Suche, Statistik
 
 **KI-Terminverhandlung** (Claude API)
 - Passt keine angebotene Zeit, schreibt der Kunde frei, wann er kann
@@ -155,6 +156,9 @@ Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `
 | `prisma/schema.prisma` | Datenmodell |
 | `src/lib/availability.ts` | Verfügbarkeits-Engine (reine Funktionen) |
 | `src/lib/slots.ts` | Lädt Arbeitszeiten und Belegt-Zeiten, berechnet Slots |
+| `src/lib/busyCache.ts` | Belegt-Zeiten kurz zwischenspeichern (nur für die Anzeige, 30 Sekunden frisch, höchstens 3 Minuten alt) |
+| `src/lib/background.ts` | Mails und Webhooks nach der Antwort ausführen |
+| `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
 | `src/lib/calendar.ts` | Kalender-Schicht: wählt pro Gastgeber Google oder Outlook |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
@@ -164,6 +168,8 @@ Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `
 | `src/lib/domains.ts`, `src/middleware.ts` | Eigene Domains |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
+| `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |
+| `src/components/ui` | Wiederverwendete Bausteine (Icons, Formulare, Rückfrage-Dialog) |
 | `src/app/[org]`, `src/app/site`, `src/app/embed` | Öffentliche Buchungsseiten (normal, eigene Domain, eingebettet) |
 | `src/app/api` | Interne API, `api/v1` (öffentliche API) |
 | `public/embed.js` | Einbettungsskript |

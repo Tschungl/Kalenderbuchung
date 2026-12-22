@@ -4,12 +4,14 @@ import { negotiationAvailable, type TranscriptEntry } from "@/lib/negotiation/ag
 import { requireMember } from "@/lib/session";
 
 const STATUS = {
-  OPEN: ["läuft", "bg-blue-50 text-blue-700"],
-  AWAITING_APPROVAL: ["wartet auf Freigabe", "bg-amber-50 text-amber-700"],
-  BOOKED: ["gebucht", "bg-green-50 text-green-700"],
-  DECLINED: ["abgelehnt", "bg-red-50 text-red-700"],
-  CLOSED: ["beendet", "bg-slate-100 text-slate-600"],
+  OPEN: ["läuft", "bg-accent-wash text-accent-text"],
+  AWAITING_APPROVAL: ["wartet auf Freigabe", "bg-warn-wash text-warn"],
+  BOOKED: ["gebucht", "bg-good-wash text-good"],
+  DECLINED: ["abgelehnt", "bg-bad-wash text-bad"],
+  CLOSED: ["beendet", "bg-raised text-soft"],
 } as const;
+
+export const metadata = { title: "Verhandlungen" };
 
 export default async function NegotiationsPage() {
   const { org } = await requireMember();
@@ -21,13 +23,13 @@ export default async function NegotiationsPage() {
   });
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Verhandlungen</h1>
+      <h1 className="page-title">Verhandlungen</h1>
       {!negotiationAvailable() && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+        <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">
           Die KI-Verhandlung ist auf diesem Server nicht eingerichtet (ANTHROPIC_API_KEY fehlt).
         </p>
       )}
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-soft">
         Hier siehst du, wie der Assistent mit Kunden Alternativen ausgehandelt hat. Aktivieren lässt sich die Verhandlung
         pro Meeting-Typ.
       </p>
@@ -40,13 +42,13 @@ export default async function NegotiationsPage() {
               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-6 py-4">
                 <span>
                   <span className="font-medium">{n.customerName}</span>
-                  <span className="text-sm text-slate-500"> · {n.eventType.title} · {n.updatedAt.toLocaleString("de-DE")}</span>
+                  <span className="text-sm text-muted"> · {n.eventType.title} · {n.updatedAt.toLocaleString("de-DE")}</span>
                 </span>
-                <span className={`rounded px-2 py-0.5 text-xs ${cls}`}>{label}</span>
+                <span className={`badge ${cls}`}>{label}</span>
               </summary>
-              <div className="space-y-2 border-t border-slate-100 px-6 py-4 text-sm">
+              <div className="space-y-2 border-t border-line px-6 py-4 text-sm">
                 {transcript.map((e, i) => (
-                  <p key={i} className={e.role === "system" ? "text-xs text-slate-500" : ""}>
+                  <p key={i} className={e.role === "system" ? "text-xs text-muted" : ""}>
                     <span className="font-medium">{e.role === "customer" ? n.customerName : e.role === "assistant" ? "Assistent" : "System"}:</span>{" "}
                     {e.text}
                   </p>
@@ -58,7 +60,7 @@ export default async function NegotiationsPage() {
             </details>
           );
         })}
-        {negotiations.length === 0 && <p className="text-slate-500">Noch keine Verhandlungen.</p>}
+        {negotiations.length === 0 && <p className="text-muted">Noch keine Verhandlungen.</p>}
       </div>
     </div>
   );

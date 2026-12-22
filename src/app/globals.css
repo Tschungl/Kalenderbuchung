@@ -1,77 +1,360 @@
 @import "tailwindcss";
+/* Schriften liegen in der App (kein Abruf bei Google). Nunito und Source Serif lädt der Browser nur, wenn eine Seite sie benutzt. */
+@import "@fontsource-variable/hanken-grotesk/wght.css";
+@import "@fontsource-variable/nunito/wght.css";
+@import "@fontsource-variable/source-serif-4/wght.css";
 
-body {
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+@theme {
+  --color-ground: #f2f5f3;
+  --color-surface: #ffffff;
+  --color-raised: #f7f9f8;
+  --color-ink: #15211c;
+  --color-soft: #46554e;
+  --color-muted: #5f6e67;
+  --color-line: #dce3df;
+  --color-line-strong: #b9c5bf;
+  --color-accent: #17604b;
+  --color-on-accent: #ffffff;
+  --color-accent-text: #17604b;
+  --color-accent-wash: #e3efea;
+  --color-sun: #f0b429;
+  --color-good: #1b7046;
+  --color-good-wash: #e2f3e8;
+  --color-warn: #8a5a00;
+  --color-warn-wash: #fcf1d6;
+  --color-bad: #b3261e;
+  --color-bad-wash: #fbe9e7;
+  --font-sans: var(--font-hanken), "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-control: 0.625rem;
+  --radius-panel: 1rem;
 }
 
-.btn {
-  @apply inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50;
-}
-.btn-secondary {
-  @apply inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100;
-}
-.input {
-  @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none;
-}
-.label {
-  @apply mb-1 block text-sm font-medium text-slate-700;
-}
-.card {
-  @apply rounded-xl border border-slate-200 bg-white p-6 shadow-sm;
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" off;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
 }
 
-/* ---------- Gestaltete Buchungsseiten (Farben kommen als CSS-Variablen aus der Organisation) ---------- */
-.branded .brand-btn {
-  display: inline-flex;
+@layer components {
+  .btn,
+  .btn-secondary,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    transition:
+      background-color 0.12s,
+      border-color 0.12s,
+      transform 0.08s;
+  }
+  .btn:active,
+  .btn-secondary:active,
+  .btn-danger:active {
+    transform: translateY(1px);
+  }
+  .btn:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled {
+    opacity: 0.5;
+  }
+  .btn {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .btn:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink));
+  }
+  .btn-secondary {
+    background-color: var(--color-surface);
+    border-color: var(--color-line-strong);
+    color: var(--color-ink);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-raised);
+    border-color: var(--color-muted);
+  }
+  .btn-danger {
+    background-color: var(--color-bad);
+    color: #fff;
+  }
+  .btn-sm {
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+  }
+  .btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-control);
+    color: var(--color-soft);
+    transition: background-color 0.12s;
+  }
+  .btn-icon:hover:not(:disabled) {
+    background-color: var(--color-accent-wash);
+    color: var(--color-ink);
+  }
+  .btn-icon:disabled {
+    opacity: 0.3;
+  }
+  .link {
+    color: var(--color-accent-text);
+    font-weight: 600;
+    text-underline-offset: 3px;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .input {
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: min(var(--radius-control), 0.75rem);
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9375rem;
+    transition: border-color 0.12s;
+  }
+  /* Uhrzeiten werden getippt, das Symbol nimmt nur Platz weg */
+  .input[type="time"]::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+  .input::placeholder {
+    color: var(--color-muted);
+    opacity: 0.8;
+  }
+  .input:hover {
+    border-color: var(--color-muted);
+  }
+  .input:focus {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: -1px;
+    border-color: transparent;
+  }
+  .label {
+    display: block;
+    margin-bottom: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .card {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-panel);
+    background-color: var(--color-surface);
+    padding: 1.5rem;
+  }
+  .page-title {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .section-title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 0.125rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- Gestaltete Buchungsseiten: Farben der Organisation überschreiben die Grundfarben ---------- */
+.branded {
+  --color-accent: var(--brand);
+  --color-on-accent: var(--on-brand);
+  --color-accent-text: var(--brand-text);
+  --color-accent-wash: var(--brand-wash);
+  --color-ground: var(--page);
+  --radius-control: var(--brand-radius);
+  background-color: var(--page);
+  color: var(--color-ink);
+}
+.brand-dark {
+  --color-surface: #18211f;
+  --color-raised: #202b28;
+  --color-ink: #edf3f0;
+  --color-soft: #c3cfca;
+  --color-muted: #9aaaa3;
+  --color-line: #2d3a36;
+  --color-line-strong: #4a5a54;
+  --color-good: #7bd6a0;
+  --color-good-wash: #17352a;
+  --color-warn: #f1c768;
+  --color-warn-wash: #3a2f14;
+  --color-bad: #ff9d94;
+  --color-bad-wash: #3d1f1c;
+  color-scheme: dark;
+}
+
+/* Buchungskarte: links der Terminzettel in Markenfarbe, rechts der Kalender */
+.booking-card {
+  display: grid;
+  overflow: clip; /* nicht "hidden": sonst ließe sich die Karte beim Fokuswechsel intern verschieben */
+  border-radius: 1.25rem;
+  background-color: var(--color-surface);
+  box-shadow: 0 1px 2px rgb(10 30 22 / 0.06), 0 16px 40px -18px rgb(10 30 22 / 0.22);
+}
+.booking-stub {
+  position: relative;
+  background-color: var(--brand);
+  color: var(--on-brand);
+}
+.booking-stub :focus-visible {
+  outline-color: var(--on-brand);
+}
+@media (min-width: 900px) {
+  .booking-card {
+    grid-template-columns: 19rem minmax(0, 1fr);
+    min-height: 34rem;
+  }
+  /* Abrisskante wie bei einer Eintrittskarte */
+  .booking-stub::before,
+  .booking-stub::after {
+    content: "";
+    position: absolute;
+    right: -0.75rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background-color: var(--page);
+    z-index: 1;
+  }
+  .booking-stub::before {
+    top: -0.75rem;
+  }
+  .booking-stub::after {
+    bottom: -0.75rem;
+  }
+}
+
+.day-btn {
+  position: relative;
+  display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--brand);
-  color: #fff;
-  border-radius: var(--brand-radius);
-  font-weight: 500;
+  width: 100%;
+  height: 2.875rem;
+  border-radius: min(var(--radius-control), 999px);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  opacity: 0.55;
 }
-.branded .brand-btn:disabled {
-  opacity: 0.5;
+.day-btn.is-free {
+  opacity: 1;
+  background-color: var(--color-accent-wash);
+  color: var(--color-accent-text);
+  font-weight: 700;
+  transition: box-shadow 0.1s;
 }
-.branded .slot-btn {
-  border: 1px solid var(--brand);
-  color: var(--brand);
-  border-radius: var(--brand-radius);
-  transition: background-color 0.1s;
+.day-btn.is-free:hover {
+  box-shadow: inset 0 0 0 2px var(--color-accent-text);
 }
-.branded .slot-btn:hover {
-  background-color: var(--brand);
-  color: #fff;
+.day-btn.is-selected,
+.day-btn.is-selected:hover {
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: none;
 }
-.branded .input {
-  border-radius: min(var(--brand-radius), 0.5rem);
+.day-btn.is-today::after {
+  content: "";
+  position: absolute;
+  bottom: 0.375rem;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 999px;
+  background-color: currentColor;
 }
-.brand-dark .card {
-  background-color: #1e293b;
-  border-color: #334155;
+.slot-btn {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.1s,
+    border-color 0.1s;
 }
-.brand-dark .input {
-  background-color: #0f172a;
-  border-color: #475569;
-  color: #e2e8f0;
+.slot-btn:hover {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
 }
-.brand-dark .label,
-.brand-dark .text-slate-700 {
-  color: #cbd5e1;
+
+.skeleton {
+  border-radius: 0.5rem;
+  background-color: var(--color-line);
+  animation: skeleton 1.4s ease-in-out infinite;
 }
-.brand-dark .text-slate-500,
-.brand-dark .text-slate-600 {
-  color: #94a3b8;
+@keyframes skeleton {
+  50% {
+    opacity: 0.45;
+  }
 }
-.brand-dark .bg-slate-50,
-.brand-dark .bg-white {
-  background-color: #0f172a;
+.step-in {
+  animation: step-in 0.18s ease-out;
 }
-.brand-dark .border-slate-200,
-.brand-dark .border-slate-100,
-.brand-dark .border-slate-300 {
-  border-color: #334155;
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
 }
-.brand-dark .slot-btn {
-  color: #e2e8f0;
+.check-draw {
+  stroke-dasharray: 24;
+  animation: check-draw 0.35s 0.1s ease-out backwards;
+}
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

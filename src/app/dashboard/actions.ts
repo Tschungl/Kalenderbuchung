@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { UserError, formAction } from "@/lib/formAction";
 import { cancelBooking } from "@/lib/booking";
 import { slugify } from "@/lib/org";
 import { canManage, requireManager, requireMember } from "@/lib/session";
-import type { WeeklyHours } from "@/lib/availability";
+import type { DateOverride, WeeklyHours } from "@/lib/availability";
+import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
 import { IntakeConfigSchema, IntakeQuestionSchema } from "@/lib/negotiation/intake";
 
@@ -77,12 +79,12 @@ async function validHostIds(orgId: string, hostIds: string[], fallback: string) 
   return ids.length > 0 ? ids : [fallback];
 }
 
-export async function createEventType(formData: FormData) {
+export const createEventType = formAction(async (formData: FormData) => {
   const { org, user } = await requireManager();
   const { data, hostIds, hostSettings } = parseEventTypeForm(formData);
   const hosts = await validHostIds(org.id, hostIds, user.id);
   if (await db.eventType.findFirst({ where: { organizationId: org.id, slug: data.slug } })) {
-    throw new Error(`Das URL-Kürzel "${data.slug}" ist schon vergeben.`);
+    throw new UserError(`Das URL-Kürzel "${data.slug}" ist schon vergeben.`);
   }
   await db.eventType.create({
     data: {
@@ -93,14 +95,16 @@ export async function createEventType(formData: FormData) {
   });
   revalidatePath("/dashboard");
   redirect("/dashboard");
-}
+});
 
-export async function updateEventType(id: string, formData: FormData) {
+export const updateEventType = formAction(async (id: string, formData: FormData) => {
   const { org, user } = await requireManager();
   const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id } });
-  if (!existing) throw new Error("Nicht gefunden");
+  if (!existing) throw new UserError("Nicht gefunden");
   const { data, hostIds, hostSettings } = parseEventTypeForm(formData);
   const hosts = await validHostIds(org.id, hostIds, user.id);
+  const taken = await db.eventType.findFirst({ where: { organizationId: org.id, slug: data.slug, id: { not: id } }, select: { id: true } });
+  if (taken) throw new UserError(`Das URL-Kürzel "${data.slug}" ist schon vergeben.`);
   await db.$transaction([
     db.eventType.update({ where: { id }, data }),
     db.eventTypeHost.deleteMany({ where: { eventTypeId: id, userId: { notIn: hosts } } }),
@@ -114,44 +118,64 @@ export async function updateEventType(id: string, formData: FormData) {
   ]);
   revalidatePath("/dashboard");
   redirect("/dashboard");
-}
+});
 
-export async function deleteEventType(id: string) {
+export const deleteEventType = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
   await db.eventType.deleteMany({ where: { id, organizationId: org.id } });
   revalidatePath("/dashboard");
   redirect("/dashboard");
+});
+
+function parseJson(value: FormDataEntryValue | null): unknown {
+  try {
+    return JSON.parse(String(value ?? "null"));
+  } catch {
+    return null;
+  }
 }
 
-const DAYS = ["1", "2", "3", "4", "5", "6", "7"] as const;
-const time = z.string().regex(/^\d{2}:\d{2}$/);
-
-export async function saveSchedule(formData: FormData) {
+export const saveSchedule = formAction(async (formData: FormData) => {
   const { user } = await requireMember();
-  const timeZone = z.string().min(1).parse(formData.get("timeZone"));
-  const weekly: WeeklyHours = {};
-  for (const d of DAYS) {
-    if (formData.get(`on_${d}`) !== "on") continue;
-    const start = time.parse(formData.get(`start_${d}`));
-    const end = time.parse(formData.get(`end_${d}`));
-    if (end > start) weekly[d] = [{ start, end }];
+  const timeZone = String(formData.get("timeZone") ?? "");
+  let weekly: WeeklyHours;
+  let overrides: DateOverride[];
+  try {
+    new Intl.DateTimeFormat("de-DE", { timeZone: timeZone || "ungültig" });
+    weekly = checkWeekly(parseJson(formData.get("weekly")));
+    overrides = expandExceptions(parseJson(formData.get("exceptions")));
+  } catch (err) {
+    if (err instanceof ScheduleError) throw new UserError(err.message);
+    if (err instanceof RangeError) throw new UserError("Diese Zeitzone ist unbekannt.");
+    throw err;
   }
   await db.$transaction([
     db.schedule.upsert({
       where: { userId: user.id },
-      create: { userId: user.id, timeZone, weekly },
-      update: { timeZone, weekly },
+      create: { userId: user.id, timeZone, weekly, overrides },
+      update: { timeZone, weekly, overrides },
     }),
     db.user.update({ where: { id: user.id }, data: { timeZone } }),
   ]);
   revalidatePath("/dashboard/availability");
-}
+  return "Verfügbarkeit gespeichert";
+});
 
-export async function cancelBookingFromDashboard(bookingId: string) {
+/** Meeting-Typ auf der Buchungsseite ein- oder ausblenden */
+export const toggleEventType = formAction(async (id: string, _formData: FormData) => {
+  const { org } = await requireManager();
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id }, select: { active: true } });
+  if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
+  await db.eventType.update({ where: { id }, data: { active: !existing.active } });
+  revalidatePath("/dashboard");
+});
+
+export const cancelBookingFromDashboard = formAction(async (bookingId: string, _formData: FormData) => {
   const { org, user, membership } = await requireMember();
   const booking = await db.booking.findFirst({ where: { id: bookingId, organizationId: org.id } });
-  if (!booking) throw new Error("Nicht gefunden");
-  if (booking.hostId !== user.id && !canManage(membership.role)) throw new Error("Keine Berechtigung");
+  if (!booking) throw new UserError("Nicht gefunden");
+  if (booking.hostId !== user.id && !canManage(membership.role)) throw new UserError("Keine Berechtigung");
   await cancelBooking(booking.manageToken);
   revalidatePath("/dashboard/bookings");
-}
+  return "Termin abgesagt";
+});

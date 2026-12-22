@@ -19,7 +19,7 @@ export function IntakeEditor({ initial }: { initial: Q[] }) {
     <div className="space-y-2">
       <input type="hidden" name="intake_questions" value={JSON.stringify(questions.filter((q) => q.text.trim()))} />
       {questions.map((q, i) => (
-        <div key={q.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-2 sm:flex-nowrap">
+        <div key={q.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-2 sm:flex-nowrap">
           <input
             className="input min-w-0"
             style={{ flex: "1 1 16rem" }}
@@ -44,7 +44,7 @@ export function IntakeEditor({ initial }: { initial: Q[] }) {
           </label>
           <button
             type="button"
-            className="px-2 text-slate-400 hover:text-red-600"
+            className="px-2 text-muted hover:text-bad"
             aria-label={`Frage ${i + 1} entfernen`}
             onClick={() => setQuestions(questions.filter((_, j) => j !== i))}
           >
@@ -55,13 +55,13 @@ export function IntakeEditor({ initial }: { initial: Q[] }) {
       {questions.length < 10 && (
         <button
           type="button"
-          className="text-sm font-medium text-blue-700 hover:underline"
+          className="text-sm font-medium text-accent-text hover:underline"
           onClick={() => setQuestions([...questions, { id: nextId(), text: "", kind: "text", required: true }])}
         >
           + Frage hinzufügen
         </button>
       )}
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted">
         „Person einladen“: Der Assistent fragt nach Name und E-Mail. Die Person bekommt die Kalendereinladung. Bei „Pflicht“
         kann erst gebucht werden, wenn die Frage geklärt ist.
       </p>

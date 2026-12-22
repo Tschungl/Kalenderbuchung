@@ -86,21 +86,3 @@ export async function acceptInvitation(invitationId: string, userId: string) {
 }
 
 export const CURRENT_ORG_COOKIE = "current_org";
-
-/**
- * Aktuelle Organisation des Users: die im Cookie gewählte, sonst die älteste Mitgliedschaft.
- */
-export async function getCurrentMembership(userId: string, preferredOrgId?: string | null) {
-  if (preferredOrgId) {
-    const m = await db.membership.findUnique({
-      where: { userId_organizationId: { userId, organizationId: preferredOrgId } },
-      include: { organization: true },
-    });
-    if (m) return m;
-  }
-  return db.membership.findFirst({
-    where: { userId },
-    include: { organization: true },
-    orderBy: { createdAt: "asc" },
-  });
-}

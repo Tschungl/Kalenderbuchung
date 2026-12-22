@@ -62,6 +62,7 @@ model Membership {
   createdAt      DateTime     @default(now())
 
   @@unique([userId, organizationId])
+  @@index([organizationId])
 }
 
 model Invitation {
@@ -77,6 +78,7 @@ model Invitation {
   createdAt      DateTime     @default(now())
 
   @@index([email])
+  @@index([organizationId])
 }
 
 // ---------- Auth.js (Google-Login, liefert auch die Kalender-Tokens) ----------
@@ -115,6 +117,7 @@ model Account {
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([provider, providerAccountId])
+  @@index([userId])
 }
 
 model Session {
@@ -122,6 +125,8 @@ model Session {
   userId       String
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model VerificationToken {
@@ -208,6 +213,7 @@ model EventTypeHost {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([eventTypeId, userId])
+  @@index([userId])
 }
 
 // ---------- Buchungen ----------
@@ -249,6 +255,11 @@ model Booking {
 
   @@index([hostId, startTime])
   @@index([status, startTime])
+  @@index([organizationId, startTime])
+  @@index([organizationId, endTime])
+  @@index([organizationId, createdAt])
+  @@index([eventTypeId, status, startTime])
+  @@index([rescheduledFromId])
 }
 
 // Verschickte Erinnerungen (verhindert doppelte Mails)
@@ -270,6 +281,8 @@ model Attendee {
   email     String
   timeZone  String  @default("Europe/Berlin")
   isGuest   Boolean @default(false)
+
+  @@index([bookingId])
 }
 
 // ---------- KI-Verhandlung ----------
@@ -313,6 +326,7 @@ model Negotiation {
   updatedAt      DateTime          @updatedAt
 
   @@index([organizationId, createdAt])
+  @@index([eventTypeId])
 }
 
 // ---------- Integrationen ----------
@@ -329,6 +343,8 @@ model Webhook {
   active         Boolean           @default(true)
   deliveries     WebhookDelivery[]
   createdAt      DateTime          @default(now())
+
+  @@index([organizationId])
 }
 
 model WebhookDelivery {
@@ -355,6 +371,8 @@ model ApiKey {
   createdById    String?
   lastUsedAt     DateTime?
   createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
 }
 
 // Zoom-Konto eines Gastgebers (OAuth), damit Meetings automatisch angelegt werden

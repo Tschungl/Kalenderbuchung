@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CancelBookingButton } from "@/components/CancelBookingButton";
-import { BrandedPage, BrandHeader } from "@/components/BrandedPage";
+import { BrandedPage, OrgMark } from "@/components/BrandedPage";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
+
+export const metadata = { title: "Termin verwalten", robots: { index: false } };
 
 export default async function ManageBookingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -21,28 +23,38 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
       : null;
   return (
     <BrandedPage org={org}>
-      <div className="mx-auto max-w-lg">
-        <BrandHeader org={org} />
-        <div className="card space-y-3">
-          <h1 className="text-2xl font-semibold">{booking.eventType.title}</h1>
-          <p>{formatDateTime(booking.startTime, tz)}</p>
-          <p className="text-sm text-slate-600">mit {booking.host.name ?? booking.host.email}</p>
+      <div className="mx-auto max-w-lg overflow-clip rounded-[1.25rem] bg-surface shadow-[0_16px_40px_-18px_rgb(10_30_22/0.22)]">
+        <div className="booking-stub space-y-6 p-6 sm:p-8 min-[900px]:before:hidden min-[900px]:after:hidden">
+          <OrgMark name={org.name} logoUrl={org.logoUrl} inverted />
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">{booking.eventType.title}</h1>
+            <p className="mt-2 text-lg font-semibold">{formatDateTime(booking.startTime, tz)}</p>
+            <p className="mt-1 text-sm">
+              {booking.eventType.durationMin} Minuten mit {booking.host.name ?? booking.host.email}
+            </p>
+          </div>
+        </div>
+        <div className="space-y-5 p-6 sm:p-8">
           {booking.meetingUrl && booking.status === "CONFIRMED" && (
-            <a href={booking.meetingUrl} className="text-sm underline">{booking.meetingUrl}</a>
+            <p>
+              <span className="block text-sm font-semibold">Link zur Videokonferenz</span>
+              <a href={booking.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{booking.meetingUrl}</a>
+            </p>
           )}
+          {isPast && booking.status === "CONFIRMED" && <p className="text-soft">Dieser Termin hat schon stattgefunden.</p>}
           {booking.status === "CANCELLED" ? (
             replacement ? (
               <p className="font-medium">
                 Dieser Termin wurde verschoben. <Link href={`/booking/${replacement.manageToken}`} className="underline">Zum neuen Termin</Link>
               </p>
             ) : (
-              <p className="font-medium text-red-600">Dieser Termin wurde abgesagt.</p>
+              <p className="font-medium text-bad">Dieser Termin wurde abgesagt.</p>
             )
           ) : (
             !isPast && (
-              <div className="flex flex-wrap items-start gap-3 pt-2">
+              <div className="flex flex-wrap items-start gap-3">
                 {booking.eventType.active && (
-                  <Link href={`/booking/${token}/verschieben`} className="brand-btn px-4 py-2 text-sm">
+                  <Link href={`/booking/${token}/verschieben`} className="btn">
                     Termin verschieben
                   </Link>
                 )}
