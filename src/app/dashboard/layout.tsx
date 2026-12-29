@@ -1,27 +1,40 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { signOut } from "@/auth";
-import { NavLinks } from "@/components/dashboard/NavLinks";
+import { MobileNav, NavLinks } from "@/components/dashboard/NavLinks";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { requireMember } from "@/lib/session";
+import { APP_VIEWPORT } from "@/lib/theme";
 import { switchOrganization } from "./team/actions";
 
 export const metadata: Metadata = { title: { default: "Dashboard", template: "%s · Kalenderbuchung" }, robots: { index: false } };
 
+export const viewport: Viewport = APP_VIEWPORT;
+
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, org, memberships } = await requireMember();
-  const orgName = <span className="block min-w-0 truncate font-bold">{org.name}</span>;
+  const bookingPage = `/${org.slug}`;
+  const profile = (
+    <div className="flex items-center gap-3">
+      <Avatar name={user.name ?? user.email ?? "?"} />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="truncate font-semibold">{user.name ?? user.email}</p>
+        <p className="truncate text-xs text-muted">{user.email}</p>
+      </div>
+      <SignOut />
+    </div>
+  );
   return (
-    <div className="lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+    <div className="app lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <header className="border-line bg-surface max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r">
-        <div className="flex items-center gap-3 px-4 pb-3 pt-4 lg:px-5 lg:pt-6">
+        <div className="flex items-center gap-3 px-4 py-3 lg:px-5 lg:pb-3 lg:pt-6">
           <Logo className="h-8 w-8 shrink-0" />
           {memberships.length > 1 ? (
             <details className="relative min-w-0 flex-1">
               <summary className="flex list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
-                {orgName}
+                <OrgName name={org.name} />
                 <Icon name="down" className="h-4 w-4" />
               </summary>
               <div className="absolute left-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface p-1 shadow-xl">
@@ -36,34 +49,36 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </div>
             </details>
           ) : (
-            <div className="min-w-0 flex-1">{orgName}</div>
+            <div className="min-w-0 flex-1"><OrgName name={org.name} /></div>
           )}
-          <SignOut className="btn-icon lg:hidden" />
+          <Link href={bookingPage} target="_blank" className="btn-icon lg:hidden" aria-label="Buchungsseite öffnen" title="Buchungsseite öffnen">
+            <Icon name="external" />
+          </Link>
         </div>
-        <nav aria-label="Hauptmenü" className="overflow-x-auto px-3 pb-3 lg:flex-1 lg:overflow-y-auto lg:py-3">
+        <nav aria-label="Hauptmenü" className="hidden flex-1 overflow-y-auto px-3 py-3 lg:block">
           <NavLinks />
         </nav>
         <div className="hidden space-y-3 border-t border-line p-4 lg:block">
-          <Link href={`/${org.slug}`} target="_blank" className="btn-secondary w-full">
+          <Link href={bookingPage} target="_blank" className="btn-secondary w-full">
             Buchungsseite öffnen
             <Icon name="external" className="h-4 w-4" />
           </Link>
-          <div className="flex items-center gap-3">
-            <Avatar name={user.name ?? user.email ?? "?"} />
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="truncate font-semibold">{user.name ?? user.email}</p>
-              <p className="truncate text-xs text-muted">{user.email}</p>
-            </div>
-            <SignOut className="btn-icon h-8 w-8" />
-          </div>
+          {profile}
         </div>
       </header>
-      <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 lg:py-10">{children}</main>
+      <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-8 lg:py-10">{children}</main>
+      <nav aria-label="Hauptmenü" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden">
+        <MobileNav>{profile}</MobileNav>
+      </nav>
     </div>
   );
 }
 
-function SignOut({ className }: { className: string }) {
+function OrgName({ name }: { name: string }) {
+  return <span className="line-clamp-2 min-w-0 font-bold leading-tight [overflow-wrap:anywhere]" title={name}>{name}</span>;
+}
+
+function SignOut() {
   return (
     <form
       action={async () => {
@@ -71,8 +86,8 @@ function SignOut({ className }: { className: string }) {
         await signOut({ redirectTo: "/" });
       }}
     >
-      <button className={className} aria-label="Abmelden" title="Abmelden">
-        <Icon name="exit" className="h-5 w-5" />
+      <button className="btn-icon h-9 w-9" aria-label="Abmelden" title="Abmelden">
+        <Icon name="exit" />
       </button>
     </form>
   );

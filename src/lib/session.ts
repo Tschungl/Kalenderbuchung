@@ -27,6 +27,14 @@ export function canManage(role: string) {
   return role === "OWNER" || role === "ADMIN";
 }
 
+/** Für Seiten, die nur Inhaber und Admins öffnen dürfen */
+export async function requireManagerPage() {
+  const ctx = await requireMember();
+  if (!canManage(ctx.membership.role)) redirect("/dashboard");
+  return ctx;
+}
+
+/** Für Aktionen, die nur Inhaber und Admins ausführen dürfen */
 export async function requireManager() {
   const ctx = await requireMember();
   if (!canManage(ctx.membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");

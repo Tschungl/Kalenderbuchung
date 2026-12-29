@@ -40,6 +40,17 @@ export function pickProvider(accounts: { provider: string }[]): CalendarProvider
   return "google";
 }
 
+type AccountAccess = { provider: string; refresh_token: string | null; scope: string | null };
+
+/** Welchen Kalender darf die App für diese Person dauerhaft lesen? `null`: noch keinen, sie muss sich neu anmelden. */
+export function connectedCalendar(accounts: AccountAccess[]): CalendarProvider | null {
+  const provider = pickProvider(accounts);
+  if (demoCalendar()) return provider;
+  const account = accounts.find((a) => a.provider === (provider === "microsoft" ? MS_PROVIDER : "google"));
+  const scope = provider === "microsoft" ? "calendars" : "calendar";
+  return account?.refresh_token && account.scope?.toLowerCase().includes(scope) ? provider : null;
+}
+
 /** Fragt den Kalender frisch ab. `ignore` = Termin, der gerade verschoben wird und deshalb nicht zählt. */
 export async function getBusy(userId: string, from: Date, to: Date, provider?: CalendarProvider, ignore?: IgnoredEvent): Promise<Interval[]> {
   if (demoCalendar()) return demoBusy(from, to);

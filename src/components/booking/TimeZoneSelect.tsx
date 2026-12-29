@@ -1,33 +1,37 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { useZoneOptions } from "@/components/ui/ZoneOptions";
+import { formatTime } from "@/lib/zone";
 
-export function TimeZoneSelect({ label, value, onChange }: { label: string; value: string; onChange: (timeZone: string) => void }) {
+/** Zeitzone mit der dortigen Uhrzeit, daran erkennt man die richtige am schnellsten */
+export function TimeZoneSelect({ label, value, now: loadedAt, onChange }: { label: string; value: string; now: number; onChange: (timeZone: string) => void }) {
   const id = useId();
-  // Über 400 Zeitzonen: erst einfügen, wenn jemand die Auswahl öffnet
-  const [opened, setOpened] = useState(false);
-  const zones = useMemo(() => {
-    const all = opened && typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
-    return all.includes(value) ? all : [value, ...all];
-  }, [opened, value]);
-  const open = () => setOpened(true);
+  const { options, open } = useZoneOptions(value);
+  const [now, setNow] = useState(loadedAt);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div className="mt-5 flex min-h-8 items-center gap-2 text-sm text-soft">
       <Icon name="globe" className="h-4 w-4" />
       <label htmlFor={id} className="sr-only">{label}</label>
-      <select
-        id={id}
-        value={value}
-        onPointerDown={open}
-        onFocus={open}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-w-full cursor-pointer rounded bg-surface py-1 font-medium text-ink"
-      >
-        {zones.map((z) => (
-          <option key={z} value={z}>{z.replaceAll("_", " ")}</option>
-        ))}
-      </select>
+      <span className="relative min-w-0">
+        <select
+          id={id}
+          value={value}
+          onPointerDown={open}
+          onFocus={open}
+          onChange={(e) => onChange(e.target.value)}
+          className="max-w-full cursor-pointer appearance-none rounded bg-surface py-1 pr-6 font-medium text-ink"
+        >
+          {options}
+        </select>
+        <Icon name="down" className="pointer-events-none absolute right-1 top-1/2 h-4 w-4 -translate-y-1/2" />
+      </span>
+      <span className="whitespace-nowrap text-muted">jetzt {formatTime(now, value)} Uhr</span>
     </div>
   );
 }

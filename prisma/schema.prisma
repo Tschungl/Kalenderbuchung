@@ -37,6 +37,9 @@ model Organization {
   customDomain     String?  @unique
   domainToken      String   @default(dbgenerated("md5(random()::text)"))
   domainVerifiedAt DateTime?
+  // Pflichtangaben, unten auf allen Buchungsseiten verlinkt
+  imprintUrl   String?
+  privacyUrl   String?
   createdAt    DateTime     @default(now())
   memberships  Membership[]
   eventTypes   EventType[]
@@ -44,6 +47,18 @@ model Organization {
   invitations  Invitation[]
   webhooks     Webhook[]
   apiKeys      ApiKey[]
+  logo         OrganizationLogo?
+}
+
+// Hochgeladenes Logo. Eigene Tabelle, damit die Organisation überall ohne das Bild geladen wird.
+// Organization.logoUrl zeigt darauf (siehe src/lib/logo.ts).
+model OrganizationLogo {
+  organizationId String       @id
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Prüfsumme des Bildes, steht in der Adresse: Browser dürfen es dadurch dauerhaft behalten
+  version        String
+  data           Bytes
+  updatedAt      DateTime     @updatedAt
 }
 
 enum Role {

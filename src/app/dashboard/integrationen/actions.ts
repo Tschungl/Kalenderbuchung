@@ -68,19 +68,6 @@ export const deleteApiKey = formAction(async (id: string, _formData: FormData) =
   revalidatePath(PATH);
 });
 
-export const saveReminders = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
-  const offsets = formData
-    .getAll("reminder")
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n > 0 && n <= 7 * 1440);
-  await db.organization.update({
-    where: { id: org.id },
-    data: { reminderOffsetsMin: [...new Set(offsets)].sort((a, b) => b - a) },
-  });
-  revalidatePath(PATH);
-});
-
 export const disconnectZoomAction = formAction(async (_formData: FormData) => {
   const { user } = await requireMember();
   await disconnectZoom(user.id);

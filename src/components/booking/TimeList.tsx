@@ -12,7 +12,7 @@ export function TimeList({ day, times, timeZone, onPick }: { day: string; times:
   return (
     <div>
       <h3 className="font-semibold">{formatDay(day)}</h3>
-      <div className="mt-3 space-y-4 sm:max-h-[25rem] sm:overflow-y-auto sm:pr-1">
+      <div className="time-list mt-3 space-y-4">
         {PARTS.map((part) => {
           const list = times.filter((ms) => {
             const hour = hourInZone(ms, timeZone);

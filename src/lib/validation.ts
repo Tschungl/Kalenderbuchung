@@ -22,6 +22,9 @@ export const nameSchema = z
   .transform(cleanText)
   .pipe(z.string().min(1).max(120).refine((s) => !LINK.test(s), "Bitte einen Namen ohne Internetadresse angeben"));
 
+/** Link, der auf öffentlichen Seiten steht: nur http(s), nie javascript: oder data: */
+export const webLinkSchema = z.string().trim().max(500).pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain }));
+
 export const emailSchema = z.string().trim().max(254).pipe(z.email());
 
 export const guestsSchema = z

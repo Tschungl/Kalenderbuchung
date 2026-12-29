@@ -2,42 +2,104 @@
 
 import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 
-const ITEMS: { href: string; label: string; icon: IconName }[] = [
+type Item = { href: string; label: string; icon: IconName };
+
+const DAILY: Item[] = [
   { href: "/dashboard", label: "Übersicht", icon: "home" },
   { href: "/dashboard/bookings", label: "Buchungen", icon: "calendar" },
   { href: "/dashboard/availability", label: "Verfügbarkeit", icon: "clock" },
+];
+const MORE: Item[] = [
   { href: "/dashboard/verhandlungen", label: "Verhandlungen", icon: "chat" },
   { href: "/dashboard/statistik", label: "Statistik", icon: "chart" },
   { href: "/dashboard/team", label: "Team", icon: "people" },
-  { href: "/dashboard/settings", label: "Gestaltung", icon: "brush" },
+  { href: "/dashboard/gestaltung", label: "Gestaltung", icon: "brush" },
   { href: "/dashboard/integrationen", label: "Integrationen", icon: "plug" },
+  { href: "/dashboard/settings", label: "Einstellungen", icon: "settings" },
 ];
 
+const isActive = (pathname: string, href: string) =>
+  href === "/dashboard" ? pathname === href || pathname.startsWith("/dashboard/event-types") : pathname.startsWith(href);
+
+/** Seitenleiste auf großen Bildschirmen */
 export function NavLinks() {
   const pathname = usePathname();
   return (
-    <ul className="flex gap-1 lg:flex-col">
-      {ITEMS.map(({ href, label, icon }) => {
-        const active = href === "/dashboard" ? pathname === href || pathname.startsWith("/dashboard/event-types") : pathname.startsWith(href);
+    <ul className="flex flex-col gap-1">
+      {[...DAILY, ...MORE].map(({ href, label, icon }) => {
+        const active = isActive(pathname, href);
         return (
           <li key={href}>
             <WarmLink
               href={href}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                 active ? "bg-accent text-on-accent" : "text-soft hover:bg-accent-wash hover:text-ink"
               }`}
             >
-              <Icon name={icon} className="hidden h-5 w-5 lg:block" />
+              <Icon name={icon} />
               <Label text={label} />
             </WarmLink>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Leiste am unteren Rand auf dem Handy. Alles Seltenere steht unter „Mehr“, zusammen mit `children`. */
+export function MobileNav({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sheet.current?.matches(":popover-open")) sheet.current.hidePopover();
+  }, [pathname]);
+  const inMore = MORE.some((item) => isActive(pathname, item.href));
+  const tab = (active: boolean) =>
+    `flex w-full flex-col items-center gap-0.5 px-1 pb-2 pt-2 text-[0.6875rem] font-semibold ${active ? "text-accent-text" : "text-muted"}`;
+  const mark = (active: boolean) => `grid h-7 w-14 place-items-center rounded-full transition-colors ${active ? "bg-accent-wash" : ""}`;
+  return (
+    <>
+      <ul className="mx-auto grid max-w-md grid-cols-4">
+        {DAILY.map(({ href, label, icon }) => {
+          const active = isActive(pathname, href);
+          return (
+            <li key={href}>
+              <WarmLink href={href} aria-current={active ? "page" : undefined} className={tab(active)}>
+                <span className={mark(active)}><Icon name={icon} /></span>
+                <Label text={label} />
+              </WarmLink>
+            </li>
+          );
+        })}
+        <li>
+          <button type="button" popoverTarget="mehr" className={tab(inMore)}>
+            <span className={mark(inMore)}><Icon name="menu" /></span>
+            Mehr
+          </button>
+        </li>
+      </ul>
+      <div ref={sheet} id="mehr" popover="auto" className="sheet">
+        <ul className="grid grid-cols-2 gap-1">
+          {MORE.map(({ href, label, icon }) => {
+            const active = isActive(pathname, href);
+            return (
+              <li key={href}>
+                <WarmLink href={href} aria-current={active ? "page" : undefined} className={`menu-item min-h-12 ${active ? "bg-accent-wash text-accent-text" : ""}`}>
+                  <Icon name={icon} />
+                  <Label text={label} />
+                </WarmLink>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-3 border-t border-line pt-3">{children}</div>
+      </div>
+    </>
   );
 }
 

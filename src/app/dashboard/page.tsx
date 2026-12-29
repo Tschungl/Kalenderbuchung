@@ -1,49 +1,70 @@
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
+import { EventTypeMenu } from "@/components/dashboard/EventTypeMenu";
+import { FirstSteps } from "@/components/dashboard/FirstSteps";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
+import { addDays } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { failedJobs } from "@/lib/jobs";
-import { mailEnabled } from "@/lib/mail";
+import { formatDateTime, mailEnabled } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
-import { settleJob, toggleEventType } from "./actions";
+import { dayInZone, formatTime, hourInZone, instantInZone } from "@/lib/zone";
+import { settleJob } from "./actions";
 
 export const metadata = { title: "Übersicht" };
 
 const MODE_LABEL = { SINGLE: "Einzeln", COLLECTIVE: "Alle zusammen", ROUND_ROBIN: "Reihum im Team" } as const;
 
+function greeting(hour: number, name: string | null) {
+  // „Dr. Anna Weber“ und Ähnliches ganz ausschreiben, sonst reicht der Vorname
+  const called = name && /^[^\s.]+\s/.test(name) ? name.split(" ")[0] : name;
+  return `${hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend"}${called ? `, ${called}` : ""}`;
+}
+
 export default async function OverviewPage() {
   const { org, user, membership } = await requireMember();
   const manager = canManage(membership.role);
   const now = new Date();
-  const [eventTypes, next, failed] = await Promise.all([
+  const today = dayInZone(now.getTime(), user.timeZone);
+  const mine: Prisma.BookingWhereInput = {
+    organizationId: org.id,
+    status: "CONFIRMED",
+    OR: [{ hostId: user.id }, { coHostIds: { has: user.id } }],
+  };
+  const [eventTypes, next, leftToday, failed] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
     db.booking.findMany({
-      where: {
-        organizationId: org.id,
-        OR: [{ hostId: user.id }, { coHostIds: { has: user.id } }],
-        status: "CONFIRMED",
-        startTime: { gte: earliestStart(now) },
-        endTime: { gte: now },
-      },
+      where: { ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } },
       include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
       orderBy: { startTime: "asc" },
       take: 4,
     }),
+    db.booking.count({ where: { ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } } }),
     manager ? failedJobs(org.id) : [],
   ]);
+  const following = next.find((b) => b.startTime > now);
+  const summary = !following
+    ? "Zurzeit sind keine Termine mit dir geplant."
+    : leftToday > 0
+      ? `Heute ${leftToday === 1 ? "noch ein Termin" : `noch ${leftToday} Termine`}, ${leftToday === 1 ? "er beginnt" : "der nächste beginnt"} um ${formatTime(following.startTime.getTime(), user.timeZone)} Uhr.`
+      : `Heute ist nichts mehr geplant. Der nächste Termin ist am ${formatDateTime(following.startTime, user.timeZone)}.`;
   return (
     <div className="space-y-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">Übersicht</h1>
+        <div>
+          <h1 className="page-title">{greeting(hourInZone(now.getTime(), user.timeZone), user.name)}</h1>
+          <p className="mt-1 text-soft">{summary}</p>
+        </div>
         <CopyButton value={bookingPageUrl(org)} label="Link zur Buchungsseite kopieren" className="btn-secondary" />
       </div>
 
@@ -53,6 +74,8 @@ export default async function OverviewPage() {
           nur die Einladung aus dem Kalender. Zum Einrichten SMTP_HOST und die zugehörigen Werte setzen.
         </p>
       )}
+
+      {manager && next.length === 0 && <FirstSteps org={org} user={user} />}
 
       {failed.length > 0 && (
         <section className="rounded-2xl bg-warn-wash p-5">
@@ -85,12 +108,12 @@ export default async function OverviewPage() {
             <div key={g.day} className="border-line [&+&]:border-t">
               <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>
               {g.bookings.map((b) => (
-                <BookingRow key={b.id} booking={b} timeZone={user.timeZone} />
+                <BookingRow key={b.id} booking={b} timeZone={user.timeZone} editable />
               ))}
             </div>
           ))}
           {next.length === 0 && (
-            <p className="px-5 py-6 text-soft">Noch keine Termine. Teile den Link zu deiner Buchungsseite, dann können Kunden direkt buchen.</p>
+            <p className="px-5 py-6 text-soft">Keine kommenden Termine. Teile den Link zu deiner Buchungsseite, dann können Kunden direkt buchen.</p>
           )}
         </div>
       </section>
@@ -121,18 +144,22 @@ export default async function OverviewPage() {
                   {MODE_LABEL[et.mode]} · {et.hosts.map((h) => h.user.name ?? h.user.email).join(", ")}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
                 {et.active && <CopyButton value={bookingPageUrl(org, et.slug)} label="Link kopieren" />}
-                {et.active && (
-                  <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="btn-secondary btn-sm">Ansehen</Link>
-                )}
-                {manager && (
+                {manager ? (
                   <>
                     <WarmLink href={`/dashboard/event-types/${et.id}`} className="btn-secondary btn-sm">Bearbeiten</WarmLink>
-                    <ActionForm action={toggleEventType.bind(null, et.id)} hideMessage>
-                      <SubmitButton className="btn-secondary btn-sm">{et.active ? "Ausblenden" : "Einblenden"}</SubmitButton>
-                    </ActionForm>
+                    <EventTypeMenu id={et.id} title={et.title} active={et.active}>
+                      {et.active && (
+                        <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="menu-item">
+                          <Icon name="external" className="h-4.5 w-4.5" />
+                          Buchungsseite ansehen
+                        </Link>
+                      )}
+                    </EventTypeMenu>
                   </>
+                ) : (
+                  et.active && <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="btn-secondary btn-sm">Ansehen</Link>
                 )}
               </div>
             </li>

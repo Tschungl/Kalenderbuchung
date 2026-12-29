@@ -9,6 +9,8 @@ type Org = Branding & {
   id: string;
   name: string;
   slug: string;
+  imprintUrl: string | null;
+  privacyUrl: string | null;
   eventTypes: { id: string; slug: string; title: string; durationMin: number; description: string | null }[];
 };
 

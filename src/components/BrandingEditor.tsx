@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
+import { OrgMark } from "@/components/BrandedPage";
+import { LogoField } from "@/components/LogoField";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { SaveBar } from "@/components/ui/SaveBar";
+import { BUTTON_STYLES, FONT_FAMILY, FONT_STYLES, PAGE_THEMES, brandingStyle, type Branding } from "@/lib/branding";
 import type { ActionState } from "@/lib/formAction";
 import { SALUTATIONS } from "@/lib/salutation";
-import { useState } from "react";
-import { BUTTON_STYLES, FONT_STYLES, PAGE_THEMES, brandingStyle, type Branding } from "@/lib/branding";
 
 type Props = {
   initial: Branding;
@@ -14,107 +17,124 @@ type Props = {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
 };
 
-const PRESET_COLORS = ["#2563eb", "#0f766e", "#7c3aed", "#db2777", "#ea580c", "#16a34a", "#0f172a"];
+const PRESET_COLORS = {
+  "#17604b": "Tannengrün",
+  "#2563eb": "Blau",
+  "#0f766e": "Petrol",
+  "#7c3aed": "Violett",
+  "#db2777": "Pink",
+  "#c2410c": "Rostrot",
+  "#0f172a": "Nachtblau",
+};
+const RADIUS_CLASS: Record<string, string> = { rounded: "rounded-md", square: "", pill: "rounded-full" };
+const THEME_CLASS: Record<string, string> = { light: "bg-white", tinted: "bg-accent-wash", dark: "bg-[#0f1614]" };
 
 export function BrandingEditor({ initial, orgName, sampleEvents, disabled, action }: Props) {
   const [b, setB] = useState<Branding>(initial);
+  const [savedLogo, setSavedLogo] = useState(initial.logoUrl);
   const set = <K extends keyof Branding>(k: K, v: Branding[K]) => setB((x) => ({ ...x, [k]: v }));
   const { className, style } = brandingStyle(b);
   const events = sampleEvents.length ? sampleEvents.slice(0, 3) : [{ title: "Erstgespräch", durationMin: 30 }];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      <ActionForm action={action} className="card space-y-5">
-        <fieldset disabled={disabled} className="space-y-5">
+    <ActionForm action={action} hideMessage onSuccess={() => setSavedLogo(b.logoUrl)}>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <fieldset disabled={disabled} className="card space-y-6">
+          {disabled && <p className="text-sm text-muted">Nur Inhaber und Admins können das ändern.</p>}
+          <LogoField logo={b.logoUrl} saved={savedLogo} onChange={(logo) => set("logoUrl", logo)} />
           <div>
-            <label className="label" htmlFor="brandColor">Markenfarbe</label>
+            <label className="label" htmlFor="brandColor">Farbe</label>
             <div className="flex flex-wrap items-center gap-2">
-              {PRESET_COLORS.map((c) => (
+              {Object.entries(PRESET_COLORS).map(([color, name]) => (
                 <button
-                  key={c}
+                  key={color}
                   type="button"
-                  aria-label={c}
-                  onClick={() => set("brandColor", c)}
-                  className={`h-8 w-8 rounded-full border-2 ${b.brandColor === c ? "border-ink" : "border-white"}`}
-                  style={{ backgroundColor: c, boxShadow: "0 0 0 1px #cbd5e1" }}
+                  aria-label={name}
+                  title={name}
+                  aria-pressed={b.brandColor === color}
+                  onClick={() => set("brandColor", color)}
+                  className="h-9 w-9 rounded-full border-3 border-surface aria-pressed:outline-2 aria-pressed:outline-ink"
+                  style={{ backgroundColor: color }}
                 />
               ))}
               <input
                 type="color"
                 id="brandColor"
                 name="brandColor"
+                title="Eigene Farbe"
                 value={b.brandColor}
                 onChange={(e) => set("brandColor", e.target.value)}
-                className="h-8 w-12 rounded border border-line-strong"
+                className="h-9 w-14 cursor-pointer rounded-lg border border-line-strong bg-surface p-1"
               />
             </div>
           </div>
+          <Choice label="Schrift" name="fontStyle" options={FONT_STYLES} value={b.fontStyle} onChange={(v) => set("fontStyle", v)}>
+            {(key) => <span className="text-xl font-semibold leading-none" style={{ fontFamily: FONT_FAMILY[key] }}>Aa</span>}
+          </Choice>
+          <Choice label="Knöpfe" name="buttonStyle" options={BUTTON_STYLES} value={b.buttonStyle} onChange={(v) => set("buttonStyle", v)}>
+            {(key) => <span className={`h-5 w-10 bg-accent ${RADIUS_CLASS[key]}`} />}
+          </Choice>
+          <Choice label="Hintergrund" name="pageTheme" options={PAGE_THEMES} value={b.pageTheme} onChange={(v) => set("pageTheme", v)}>
+            {(key) => <span className={`h-5 w-10 rounded-md border border-line-strong ${THEME_CLASS[key]}`} />}
+          </Choice>
           <div>
-            <label className="label" htmlFor="logoUrl">Logo (URL)</label>
-            <input className="input" id="logoUrl" name="logoUrl" type="url" value={b.logoUrl ?? ""} placeholder="https://…/logo.png" onChange={(e) => set("logoUrl", e.target.value || null)} />
-          </div>
-          <div>
-            <label className="label" htmlFor="welcomeTitle">Überschrift der Buchungsseite</label>
+            <label className="label" htmlFor="welcomeTitle">Überschrift</label>
             <input className="input" id="welcomeTitle" name="welcomeTitle" maxLength={120} value={b.welcomeTitle ?? ""} placeholder={`Termin mit ${orgName} buchen`} onChange={(e) => set("welcomeTitle", e.target.value || null)} />
           </div>
           <div>
-            <label className="label" htmlFor="welcomeText">Begrüßungstext</label>
+            <label className="label" htmlFor="welcomeText">Begrüßung</label>
             <textarea className="input" id="welcomeText" name="welcomeText" rows={3} maxLength={2000} value={b.welcomeText ?? ""} placeholder="Wählen Sie ein passendes Gespräch. Wir freuen uns auf Sie!" onChange={(e) => set("welcomeText", e.target.value || null)} />
           </div>
           <div>
             <label className="label" htmlFor="confirmationText">Text nach der Buchung</label>
             <textarea className="input" id="confirmationText" name="confirmationText" rows={2} maxLength={1000} value={b.confirmationText ?? ""} placeholder="Vielen Dank! Bitte halten Sie Ihre Unterlagen bereit." onChange={(e) => set("confirmationText", e.target.value || null)} />
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Choice label="Schrift" name="fontStyle" options={FONT_STYLES} value={b.fontStyle} onChange={(v) => set("fontStyle", v)} />
-            <Choice label="Buttons" name="buttonStyle" options={BUTTON_STYLES} value={b.buttonStyle} onChange={(v) => set("buttonStyle", v)} />
-            <Choice label="Hintergrund" name="pageTheme" options={PAGE_THEMES} value={b.pageTheme} onChange={(v) => set("pageTheme", v)} />
-          </div>
           <div>
             <Choice label="Anrede der Kunden" name="salutation" options={SALUTATIONS} value={b.salutation} onChange={(v) => set("salutation", v)} />
-            <p className="mt-1 text-xs text-muted">
-              Gilt für die festen Texte auf der Buchungsseite, im KI-Chat und in den Mails an Kunden und Gäste. Deine eigenen Texte oben
-              passt du bitte selbst an.
-            </p>
+            <p className="hint">Gilt für alle festen Texte auf der Buchungsseite, im Chat und in E-Mails. Deine eigenen Texte passt du selbst an.</p>
           </div>
-          {!disabled && <SubmitButton busy="Wird gespeichert…">Gestaltung speichern</SubmitButton>}
         </fieldset>
-        {disabled && <p className="text-sm text-muted">Nur Inhaber und Admins können das ändern.</p>}
-      </ActionForm>
 
-      <div>
-        <p className="mb-2 text-sm font-medium text-muted">Vorschau</p>
-        <div className="overflow-hidden rounded-xl border border-line shadow-sm">
-          <div className={`branded ${className}`} style={{ ...style, minHeight: 0 }}>
-            <div className="space-y-4 p-6">
-              <div className="flex items-center gap-3">
-                {b.logoUrl && <img src={b.logoUrl} alt="" className="h-10 w-10 rounded-full object-cover" />}
-                <span className="section-title">{orgName}</span>
-              </div>
-              <div>
-                <h2 className="text-2xl font-semibold">{b.welcomeTitle || `Termin mit ${orgName} buchen`}</h2>
-                {b.welcomeText && <p className="mt-2 whitespace-pre-line text-sm opacity-80">{b.welcomeText}</p>}
-              </div>
-              {events.map((e) => (
-                <div key={e.title} className="flex items-stretch overflow-hidden rounded-xl bg-surface text-ink shadow-sm">
-                  <p className="grid w-16 shrink-0 place-content-center bg-accent py-3 text-center text-on-accent">
-                    <span className="font-bold leading-none">{e.durationMin}</span>
-                    <span className="text-xs">Min.</span>
-                  </p>
-                  <p className="self-center px-4 font-semibold">{e.title}</p>
+        <div className="lg:sticky lg:top-6">
+          <p className="mb-2 text-sm font-semibold text-muted">Vorschau</p>
+          <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
+            <div className={`branded ${className}`} style={{ ...style, minHeight: 0 }}>
+              <div className="space-y-5 p-6">
+                <OrgMark name={orgName} logoUrl={b.logoUrl} />
+                <div>
+                  <p className="text-2xl font-bold tracking-tight">{b.welcomeTitle || `Termin mit ${orgName} buchen`}</p>
+                  {b.welcomeText && <p className="mt-2 line-clamp-4 whitespace-pre-line text-sm text-soft">{b.welcomeText}</p>}
                 </div>
-              ))}
-              <div className="grid grid-cols-3 gap-2">
-                {["09:00", "09:30", "10:00"].map((t) => (
-                  <span key={t} className="slot-btn grid place-content-center bg-surface text-sm">{t}</span>
-                ))}
+                <div className="space-y-2">
+                  {events.map((e) => (
+                    <div key={e.title} className="flex items-stretch overflow-hidden rounded-xl bg-surface text-ink shadow-sm">
+                      <p className="grid w-16 shrink-0 place-content-center bg-accent py-3 text-center text-on-accent">
+                        <span className="font-bold leading-none">{e.durationMin}</span>
+                        <span className="text-xs">Min.</span>
+                      </p>
+                      <p className="self-center px-4 font-semibold">{e.title}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {["09:00", "09:30", "10:00"].map((t) => (
+                    <span key={t} className="slot-btn grid place-content-center bg-surface text-sm">{t}</span>
+                  ))}
+                </div>
+                <span className="btn w-full">Termin buchen</span>
               </div>
-              <span className="btn w-full">Termin buchen</span>
             </div>
           </div>
         </div>
       </div>
-    </div>
+      {!disabled && (
+        <div className="mt-6">
+          <SaveBar>
+            <SubmitButton busy="Wird gespeichert…">Gestaltung speichern</SubmitButton>
+          </SaveBar>
+        </div>
+      )}
+    </ActionForm>
   );
 }
 
@@ -124,21 +144,28 @@ function Choice<T extends Record<string, string>>({
   options,
   value,
   onChange,
+  children,
 }: {
   label: string;
   name: string;
   options: T;
   value: string;
   onChange: (v: string) => void;
+  /** Kleine Ansicht über dem Namen */
+  children?: (key: string) => React.ReactNode;
 }) {
   return (
-    <div>
-      <label className="label" htmlFor={name}>{label}</label>
-      <select className="input" id={name} name={name} value={value} onChange={(e) => onChange(e.target.value)}>
-        {Object.entries(options).map(([k, v]) => (
-          <option key={k} value={k}>{v}</option>
+    <fieldset>
+      <legend className="label">{label}</legend>
+      <div className="grid grid-flow-col gap-2 [grid-auto-columns:minmax(0,1fr)]">
+        {Object.entries(options).map(([key, text]) => (
+          <label key={key} className="choice flex-col items-center gap-2 px-2 text-center">
+            <input type="radio" name={name} value={key} checked={value === key} onChange={() => onChange(key)} className="sr-only" />
+            {children && <span className="grid h-6 place-items-center" aria-hidden="true">{children(key)}</span>}
+            <span className="font-medium leading-tight">{text}</span>
+          </label>
         ))}
-      </select>
-    </div>
+      </div>
+    </fieldset>
   );
 }

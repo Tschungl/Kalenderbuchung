@@ -2,14 +2,16 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { createOrganization } from "../dashboard/team/actions";
+import { APP_VIEWPORT } from "@/lib/theme";
 
+export const viewport = APP_VIEWPORT;
 export const metadata = { title: "Organisation anlegen" };
 
 export default async function OnboardingPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   return (
-    <main className="mx-auto max-w-md space-y-6 px-6 py-24">
+    <main className="app mx-auto max-w-md space-y-6 px-6 py-24">
       <div className="card space-y-2">
         <h1 className="text-2xl font-semibold">Wurdest du eingeladen?</h1>
         <p className="text-soft">

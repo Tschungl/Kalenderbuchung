@@ -1,17 +1,45 @@
-import { EventTypeForm } from "@/components/EventTypeForm";
-import { db } from "@/lib/db";
-import { requireMember } from "@/lib/session";
+import { EventTypeForm, type EventTypeValues } from "@/components/eventType/EventTypeForm";
+import { bookingPageUrl } from "@/lib/appUrl";
+import { loadMembers } from "@/lib/members";
+import { negotiationAvailable } from "@/lib/negotiation/agent";
+import { DEFAULT_INTAKE } from "@/lib/negotiation/intake";
+import { DEFAULT_RULES } from "@/lib/negotiation/rules";
+import { requireManagerPage } from "@/lib/session";
 import { createEventType } from "../../actions";
 
 export const metadata = { title: "Neuer Meeting-Typ" };
 
+const BLANK: Omit<EventTypeValues, "hosts"> = {
+  title: "",
+  slug: "",
+  description: null,
+  durationMin: 30,
+  bufferBeforeMin: 0,
+  bufferAfterMin: 0,
+  minNoticeMin: 240,
+  maxDaysAhead: 60,
+  slotStepMin: 15,
+  mode: "SINGLE",
+  locationType: "GOOGLE_MEET",
+  locationValue: null,
+  maxGuests: 3,
+  active: true,
+  intake: DEFAULT_INTAKE,
+  negotiation: DEFAULT_RULES,
+};
+
 export default async function NewEventTypePage() {
-  const { org, user } = await requireMember();
-  const members = await db.user.findMany({ where: { memberships: { some: { organizationId: org.id } } }, select: { id: true, name: true, email: true } });
+  const { org, user } = await requireManagerPage();
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <h1 className="page-title">Neuer Meeting-Typ</h1>
-      <EventTypeForm action={createEventType} members={members} selectedHosts={[{ userId: user.id, required: true, weight: 1 }]} />
+      <EventTypeForm
+        action={createEventType}
+        values={{ ...BLANK, hosts: [{ userId: user.id, required: true, weight: 1 }] }}
+        members={await loadMembers(org.id)}
+        linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}
+        assistantReady={negotiationAvailable()}
+      />
     </div>
   );
 }
