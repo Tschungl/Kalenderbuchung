@@ -1,6 +1,6 @@
 import { BookingCard, type RescheduleInfo } from "@/components/booking/BookingCard";
 import { nowMs } from "@/lib/clock";
-import { LOCATION_LABEL, publicPlace } from "@/lib/conference";
+import { publicPlace } from "@/lib/conference";
 import { intakePlace, parseIntake } from "@/lib/intake";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
@@ -33,7 +33,6 @@ export function EventBookingView({
         maxGuests: et.maxGuests,
         maxDaysAhead: et.maxDaysAhead,
         locationType: et.locationType,
-        location: LOCATION_LABEL[et.locationType],
         place: publicPlace(et),
         hostNames: et.hosts.map((h) => h.user.name ?? "").filter(Boolean),
       }}
@@ -44,7 +43,6 @@ export function EventBookingView({
       asRequest={reschedule ? reschedule.asRequest : et.requiresConfirmation}
       embed={embed}
       negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
-      anrede={org.salutation}
       intake={asked === "chat" ? { intro: intake.intro } : undefined}
       questions={asked === "form" ? intake.questions : []}
       reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel, pending: reschedule.pending }}

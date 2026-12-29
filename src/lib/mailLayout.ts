@@ -1,5 +1,6 @@
 import { appUrl } from "@/lib/appUrl";
 import { readableOn, textOn } from "@/lib/branding";
+import type { Lang } from "@/lib/texts/voice";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
 export type Mail = { subject: string; text: string; html: string };
@@ -9,6 +10,8 @@ export type MailBrand = { name: string; brandColor: string; logoUrl: string | nu
 type MailLink = { label: string; href: string };
 
 export type MailContent = {
+  /** Sprache des Inhalts, ohne Angabe Deutsch */
+  lang?: Lang;
   subject: string;
   /** Überschrift in der HTML-Fassung */
   title: string;
@@ -51,7 +54,7 @@ function plainText({ greeting, paragraphs, facts = [], action, links = [], note 
   ].join("\n");
 }
 
-function html({ subject, title, greeting, paragraphs, facts = [], action, links = [], note }: MailContent, brand: MailBrand) {
+function html({ lang = "de", subject, title, greeting, paragraphs, facts = [], action, links = [], note }: MailContent, brand: MailBrand) {
   const onBrand = textOn(brand.brandColor);
   const linkColor = readableOn(brand.brandColor, "#ffffff");
   const p = (text: string, style = "") =>
@@ -76,7 +79,7 @@ function html({ subject, title, greeting, paragraphs, facts = [], action, links 
     })
     .join("");
   return [
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`,
+    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`,
     `<title>${escapeHtml(subject)}</title></head>`,
     `<body style="margin:0;padding:0;background:#f2f5f3">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3"><tr><td align="center" style="padding:24px 12px">`,

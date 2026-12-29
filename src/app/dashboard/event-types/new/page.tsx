@@ -26,6 +26,7 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   mode: "SINGLE",
   locationType: "GOOGLE_MEET",
   locationValue: null,
+  language: null,
   maxGuests: 3,
   active: true,
   listed: true,
@@ -43,6 +44,7 @@ export default async function NewEventTypePage() {
         values={{ ...BLANK, hosts: [{ userId: user.id, required: true, weight: 1 }] }}
         members={await loadMembers(org.id)}
         linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}
+        usualLanguage={org.language}
         assistantReady={negotiationAvailable()}
       />
     </div>

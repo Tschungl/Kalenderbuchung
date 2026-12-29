@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { BookingError } from "@/lib/booking";
 import { limited } from "@/lib/security/http";
+import { CustomerError } from "@/lib/texts/errors";
 import { authenticateApiKey } from "./apiKeys";
 
 type Org = NonNullable<Awaited<ReturnType<typeof authenticateApiKey>>>;
@@ -22,7 +22,7 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
     try {
       return await handler(req, org, ctx);
     } catch (err) {
-      if (err instanceof BookingError) return NextResponse.json({ error: err.message }, { status: err.status });
+      if (err instanceof CustomerError) return NextResponse.json({ error: err.message }, { status: err.status });
       console.error("[api/v1]", err);
       return NextResponse.json({ error: "Unerwarteter Fehler" }, { status: 500 });
     }

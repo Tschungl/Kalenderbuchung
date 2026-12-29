@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { dateFormat } from "@/lib/format";
+import type { Locale } from "@/lib/texts/voice";
 
 /** Ist ein Mailserver eingerichtet? Ohne ihn gehen keine Bestätigungen und Erinnerungen raus. */
 export const mailEnabled = () => !!process.env.SMTP_HOST;
@@ -30,11 +31,11 @@ export async function sendMail(to: string, subject: string, text: string, html?:
   return true;
 }
 
-export function formatDateTime(date: Date, timeZone: string) {
-  return dateFormat("de-DE", {
+export function formatDateTime(date: Date, timeZone: string, locale: Locale = "de-DE") {
+  return dateFormat(locale, {
     timeZone,
     weekday: "long",
-    day: "2-digit",
+    day: "numeric",
     month: "long",
     year: "numeric",
     hour: "2-digit",

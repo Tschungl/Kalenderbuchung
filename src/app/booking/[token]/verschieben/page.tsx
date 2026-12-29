@@ -1,19 +1,36 @@
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 import { BrandedPage } from "@/components/BrandedPage";
 import { EventBookingView } from "@/components/EventBookingView";
 import { movedBooking } from "@/lib/booking";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
 import { formatDateTime } from "@/lib/mail";
+import { privateMetadata } from "@/lib/orgPage";
 import { editorOf } from "@/lib/session";
 import { loadEventTypeById } from "@/lib/slots";
+import { pageTexts } from "@/lib/texts/page";
+import { voiceOf } from "@/lib/texts/voice";
 
-export const metadata = { title: "Termin verschieben", robots: { index: false } };
+type Props = { params: Promise<{ token: string }> };
 
-export default async function ReschedulePage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
-  const booking = await db.booking.findUnique({ where: { manageToken: token }, include: { attendees: true } });
-  if (!booking) notFound();
+const loadBooking = cache(async (token: string) => {
+  const booking =
+    (await db.booking.findUnique({
+      where: { manageToken: token },
+      include: { attendees: true, organization: { select: { name: true, salutation: true } } },
+    })) ?? notFound();
+  return { ...booking, voice: voiceOf(booking.language, booking.organization.salutation) };
+});
+
+export async function generateMetadata({ params }: Props) {
+  const booking = await loadBooking((await params).token);
+  return privateMetadata(pageTexts(booking.voice).moveTitle, booking.organization);
+}
+
+export default async function ReschedulePage({ params }: Props) {
+  const booking = await loadBooking((await params).token);
+  const { manageToken: token, voice } = booking;
   // Lädt nur aktive Meeting-Typen
   const et = await loadEventTypeById(booking.eventTypeId);
   const now = new Date();
@@ -26,13 +43,11 @@ export default async function ReschedulePage({ params }: { params: Promise<{ tok
   const asRequest = pending || (et.requiresConfirmation && !byTeam);
   // Zu einem Termin gibt es höchstens eine offene Anfrage
   if (asRequest && !pending && (await db.booking.count({ where: { rescheduledFromId: booking.id, status: "PENDING" } }))) redirect(`/booking/${token}`);
-  const tz = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
+  const timeZone = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
+  const currentLabel = formatDateTime(booking.startTime, timeZone, pageTexts(voice).locale);
   return (
-    <BrandedPage org={et.organization}>
-      <EventBookingView
-        et={et}
-        reschedule={{ token, currentLabel: formatDateTime(booking.startTime, tz), pending, asRequest, moved: movedBooking(booking), timeZone: tz }}
-      />
+    <BrandedPage org={et.organization} voice={voice}>
+      <EventBookingView et={et} reschedule={{ token, currentLabel, pending, asRequest, moved: movedBooking(booking), timeZone }} />
     </BrandedPage>
   );
 }

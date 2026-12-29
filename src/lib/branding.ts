@@ -1,3 +1,5 @@
+import type { Language } from "@prisma/client";
+
 export const FONT_STYLES = { sans: "Modern", serif: "Klassisch", rounded: "Freundlich" } as const;
 export const BUTTON_STYLES = { rounded: "Abgerundet", square: "Eckig", pill: "Pille" } as const;
 export const PAGE_THEMES = { light: "Hell", tinted: "Getönt", dark: "Dunkel" } as const;
@@ -11,6 +13,8 @@ export type Branding = {
   fontStyle: string;
   buttonStyle: string;
   pageTheme: string;
+  /** Sprache der Buchungsseiten und Mails. null = wie im Browser des Kunden */
+  language: Language | null;
   salutation: string;
 };
 

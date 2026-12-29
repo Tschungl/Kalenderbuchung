@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { environmentWarnings } from "./environment";
-import { bookingFields, dayOrInstantSchema, instantSchema, issueMessage, nameSchema, timeZoneSchema } from "./validation";
+import { errorTexts } from "./texts/errors";
+import { bookingFields, dayOrInstantSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "./validation";
 
 const Booking = z.object(bookingFields);
 const valid = { start: "2027-01-13T10:00:00Z", name: "Kim Muster", email: "kim@example.com" };
@@ -34,9 +35,11 @@ describe("Eingaben beim Buchen", () => {
   });
 
   it("nennt das Feld, das nicht stimmt", () => {
-    const message = (body: unknown) => issueMessage(Booking.safeParse(body).error!);
+    const message = (body: unknown, language: "DE" | "EN" = "DE") => issueText(Booking.safeParse(body).error!)(errorTexts(language));
     expect(message({ ...valid, email: "kim" })).toBe("Bitte Eingaben prüfen: E-Mail");
+    expect(message({ ...valid, email: "kim", timeZone: "x" }, "EN")).toBe("Please check your details: Email, Time zone");
     expect(message({ ...valid, name: "www.boese.de" })).toContain("ohne Internetadresse");
+    expect(message({ ...valid, name: "www.boese.de" }, "EN")).toContain("without a web address");
     expect(message(null)).toBe("Bitte Eingaben prüfen");
   });
 });

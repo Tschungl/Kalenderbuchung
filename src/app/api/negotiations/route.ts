@@ -1,12 +1,13 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { customerRoute } from "@/lib/customerRoute";
 import { db } from "@/lib/db";
-import { negotiationAvailable, NegotiationError, runNegotiationTurn } from "@/lib/negotiation/agent";
-import { parseRules } from "@/lib/negotiation/rules";
 import { intakeActive, parseIntake } from "@/lib/intake";
-import { limited, readJson } from "@/lib/security/http";
+import { negotiationAvailable, runNegotiationTurn } from "@/lib/negotiation/agent";
+import { parseRules } from "@/lib/negotiation/rules";
+import { pageLanguage, readJson } from "@/lib/security/http";
 import { getSlotsForEventType, loadEventType } from "@/lib/slots";
-import { emailSchema, instantSchema, issueMessage, nameSchema, timeZoneSchema } from "@/lib/validation";
+import { CustomerError } from "@/lib/texts/errors";
+import { emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
 
 /** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
 const DAILY_LIMIT = Number(process.env.NEGOTIATION_DAILY_LIMIT) || 200;
@@ -23,29 +24,25 @@ const Body = z.object({
   start: instantSchema.optional(),
 });
 
-/** POST /api/negotiations  ->  neue Verhandlung starten (erste Kundennachricht) */
-export async function POST(req: Request) {
-  if (!negotiationAvailable()) return NextResponse.json({ error: "Verhandlung ist nicht eingerichtet." }, { status: 503 });
-  const blocked = limited(req, "negotiation");
-  if (blocked) return blocked;
+/** POST /api/negotiations?lang=de  ->  Gespräch mit dem Assistenten beginnen (erste Kundennachricht) */
+export const POST = customerRoute("negotiation", async (req) => {
+  if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
-  if (!parsed.success) return NextResponse.json({ error: issueMessage(parsed.error) }, { status: 400 });
+  if (!parsed.success) throw new CustomerError(issueText(parsed.error));
   const { org, event, name, email, timeZone, message, start } = parsed.data;
 
   const et = await loadEventType(org, event);
   const intake = intakeActive(parseIntake(et?.intake));
-  if (!et || (!parseRules(et.negotiation).enabled && !intake)) {
-    return NextResponse.json({ error: "Für diesen Termin ist keine Verhandlung aktiviert." }, { status: 404 });
-  }
-  if (!message && !intake) return NextResponse.json({ error: "Bitte eine Nachricht eingeben" }, { status: 400 });
+  if (!et || (!parseRules(et.negotiation).enabled && !intake)) throw new CustomerError((tx) => tx.assistantOff, 404);
+  if (!message && !intake) throw new CustomerError((tx) => tx.messageMissing);
 
   // Vorab gewählte Zeit prüfen; nur eine freie reguläre Zeit wird übernommen
   const preferred = intake ? start : undefined;
   if (preferred) {
     const [slot] = await getSlotsForEventType(et, preferred, new Date(preferred.getTime() + et.durationMin * 60_000));
-    if (!slot) return NextResponse.json({ error: "Dieser Termin ist leider nicht mehr frei." }, { status: 409 });
+    if (!slot) throw new CustomerError((tx) => tx.taken, 409);
   }
-  // Höchstens 5 Verhandlungen pro E-Mail und Tag, dazu eine Obergrenze für die ganze Organisation
+  // Höchstens 5 Gespräche pro E-Mail und Tag, dazu eine Obergrenze für die ganze Organisation
   const createdAt = { gt: new Date(Date.now() - 86400_000) };
   const [recent, today] = await Promise.all([
     db.negotiation.count({ where: { customerEmail: email, createdAt } }),
@@ -53,7 +50,7 @@ export async function POST(req: Request) {
   ]);
   if (recent >= 5 || today >= DAILY_LIMIT) {
     if (today >= DAILY_LIMIT) console.warn(`[negotiation] Tageslimit für Organisation ${et.organizationId} erreicht (${DAILY_LIMIT})`);
-    return NextResponse.json({ error: "Heute sind keine weiteren Anfragen an den Assistenten möglich. Morgen geht es wieder." }, { status: 429 });
+    throw new CustomerError((tx) => tx.assistantLimit, 429);
   }
 
   const neg = await db.negotiation.create({
@@ -63,6 +60,7 @@ export async function POST(req: Request) {
       customerName: name,
       customerEmail: email,
       timeZone,
+      language: pageLanguage(req, et),
       preferredStart: preferred,
     },
   });
@@ -70,12 +68,10 @@ export async function POST(req: Request) {
     const result = message
       ? await runNegotiationTurn(neg.id, message)
       : await runNegotiationTurn(neg.id, "[Der Kunde hat Name und E-Mail angegeben und möchte buchen. Begrüße ihn kurz und beginne mit den Vorabfragen.]", { hidden: true });
-    return NextResponse.json({ token: neg.token, ...result });
+    return { token: neg.token, ...result };
   } catch (err) {
     // Ohne erste Antwort gibt es kein Gespräch. Der nächste Versuch beginnt neu und zählt nicht doppelt.
     await db.negotiation.deleteMany({ where: { id: neg.id, status: "OPEN" } });
-    if (err instanceof NegotiationError) return NextResponse.json({ error: err.message }, { status: err.status });
-    console.error("[negotiation]", err);
-    return NextResponse.json({ error: "Der KI-Assistent ist gerade nicht erreichbar. Bitte später noch einmal versuchen." }, { status: 502 });
+    throw err;
   }
-}
+});

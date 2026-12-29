@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CustomerError } from "./texts/errors";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({
@@ -12,7 +13,7 @@ vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mai
 
 describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
   const { db } = await import("@/lib/db");
-  const { cancelBooking, createBooking, rescheduleBooking, BookingError } = await import("./booking");
+  const { cancelBooking, createBooking, rescheduleBooking } = await import("./booking");
   const { runDueJobs } = await import("./jobs");
   const { loadEventTypeById } = await import("./slots");
   const { createFixture, inDays } = await import("@/test/fixtures");
@@ -109,7 +110,7 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     const long = await load((await f.eventType({ bufferAfterMin: 30 })).id);
     const short = await load((await f.eventType()).id);
     await createBooking(long, { ...customer, start: inDays(5, "09:00") });
-    await expect(createBooking(short, { ...customer, start: inDays(5, "09:30") })).rejects.toBeInstanceOf(BookingError);
+    await expect(createBooking(short, { ...customer, start: inDays(5, "09:30") })).rejects.toBeInstanceOf(CustomerError);
     await expect(createBooking(short, { ...customer, start: inDays(5, "10:00") })).resolves.toBeDefined();
     // Gleichzeitig: beide Zeiten sind frei, zusammen verletzen sie den Puffer
     const results = await Promise.allSettled([
@@ -176,6 +177,6 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     const booking = await createBooking(all, { ...customer, start: inDays(11, "09:00") });
     expect([booking.hostId, ...booking.coHostIds].sort()).toEqual(f.hosts.map((h) => h.id).sort());
     const single = await load((await f.eventType({ hosts: { create: { userId: f.hosts[1].id } } })).id);
-    await expect(createBooking(single, { ...customer, start: inDays(11, "09:00") })).rejects.toBeInstanceOf(BookingError);
+    await expect(createBooking(single, { ...customer, start: inDays(11, "09:00") })).rejects.toBeInstanceOf(CustomerError);
   });
 });

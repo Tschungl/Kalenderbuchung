@@ -1,27 +1,25 @@
 import { notFound } from "next/navigation";
-import { BrandedPage } from "@/components/BrandedPage";
-import { EventBookingView } from "@/components/EventBookingView";
+import { EventPage } from "@/components/EventPage";
 import { eventMetadata, orgByDomain } from "@/lib/orgPage";
 import { loadEventType } from "@/lib/slots";
+import { visitorOf, type PageProps } from "@/lib/visitor";
 
-type Props = { params: Promise<{ host: string; event: string }> };
+type Props = PageProps<{ host: string; event: string }>;
 
-async function load(params: Props["params"]) {
+async function load({ params, searchParams }: Props) {
   const { host, event } = await params;
-  const org = await orgByDomain(host);
-  return org && loadEventType(org.slug, event);
+  const org = (await orgByDomain(host)) ?? notFound();
+  const et = (await loadEventType(org.slug, event)) ?? notFound();
+  return { et, visitor: await visitorOf(et.organization, searchParams, et) };
 }
 
-export async function generateMetadata({ params }: Props) {
-  return eventMetadata(await load(params));
+export async function generateMetadata(props: Props) {
+  const { et, visitor } = await load(props);
+  return eventMetadata(et, visitor.voice);
 }
 
-export default async function DomainEventPage({ params }: Props) {
-  const et = await load(params);
-  if (!et) notFound();
-  return (
-    <BrandedPage org={et.organization}>
-      <EventBookingView et={et} homeHref="/" />
-    </BrandedPage>
-  );
+/** Meeting-Typ unter eigener Domain (Umschreibung durch src/proxy.ts). */
+export default async function DomainEventPage(props: Props) {
+  const { et, visitor } = await load(props);
+  return <EventPage et={et} visitor={visitor} homePath="/" />;
 }

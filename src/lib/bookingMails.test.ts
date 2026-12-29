@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { bookingMails, describeOffset, type MailBooking } from "./bookingMails";
+import { bookingMails, type MailBooking } from "./bookingMails";
 import { renderMail } from "./mailLayout";
+import { mailTexts } from "./texts/mail";
 
 const booking: MailBooking = {
   approvalToken: null,
@@ -9,9 +10,10 @@ const booking: MailBooking = {
   startTime: new Date("2030-01-14T09:00:00Z"),
   meetingUrl: "https://meet.example/abc",
   notes: "Bitte <b>pünktlich</b>",
+  language: "DE",
   intakeAnswers: null,
-  eventType: { title: "Beratung & Angebot", slug: "beratung", active: true, locationValue: null, changeNoticeMin: 0 },
-  organization: { name: "Muster GmbH", slug: "muster", salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
+  eventType: { title: "Beratung & Angebot", slug: "beratung", language: null, active: true, locationValue: null, changeNoticeMin: 0 },
+  organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
     { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false },
@@ -88,6 +90,46 @@ describe("Mails zu Buchungen", () => {
     expect(Object.keys(mailsFor({ type: "openRequest" }, request))).toEqual(["hanna@example.com", "henry@example.com"]);
   });
 
+  it("schreibt Kunden und Gästen auf Englisch, den Gastgebern weiter auf Deutsch", () => {
+    const request = { approvalToken: "antwort-link", meetingUrl: null, createdAt: new Date("2030-01-01T09:00:00Z") };
+    const previousStart = new Date("2030-01-10T09:00:00Z");
+    const events: [Parameters<typeof bookingMails>[1], Partial<MailBooking>?][] = [
+      [{ type: "created" }],
+      [{ type: "rescheduled", previousStart }],
+      [{ type: "requested", previousStart }, request],
+      [{ type: "declined", closedBy: "HOST", previousStart, reason: "Holiday" }, request],
+      [{ type: "declined", closedBy: "TIMEOUT" }, request],
+      [{ type: "cancelled", reason: "Illness" }],
+      [{ type: "reminder", offsetMin: 1440 }],
+    ];
+    const eventType = { ...booking.eventType, title: "Consulting", changeNoticeMin: 60 };
+    for (const [event, change] of events) {
+      const mails = mailsFor(event, { language: "EN", notes: null, eventType, ...change });
+      for (const to of ["kim@example.com", "gast@example.com"].filter((to) => mails[to])) {
+        const { subject, text, html } = mails[to];
+        expect(html).toContain('<html lang="en">');
+        expect(`${subject}\n${text}`, `${event.type} an ${to}`).not.toMatch(/[äöüß„]|\b(der|die|das|und|nicht|ist|Termin|Anfrage|Uhr|Januar|Wann|Bisher|Grund|Guten)\b/i);
+      }
+    }
+    const created = mailsFor({ type: "created" }, { language: "EN" });
+    expect(created["kim@example.com"].text).toMatch(/When: Monday,? 14 January 2030/);
+    expect(created["gast@example.com"].text).toContain("has invited you");
+    expect(created["hanna@example.com"].text).toContain("Sprache: Englisch");
+    expect(created["hanna@example.com"].html).toContain('<html lang="de">');
+    expect(mailsFor({ type: "created" })["hanna@example.com"].text).not.toContain("Sprache:");
+  });
+
+  it("führt nach einer Absage zur Buchungsseite in derselben Sprache", () => {
+    const again = (language: "DE" | "EN", usual: "DE" | "EN" | null) =>
+      /Neuen Termin buchen: (\S+)|Book a new appointment: (\S+)/.exec(
+        mailsFor({ type: "cancelled" }, { language, organization: { ...booking.organization, language: usual } })["kim@example.com"].text,
+      )!.slice(1).join("");
+    expect(again("DE", "DE")).toMatch(/\/muster\/beratung$/);
+    expect(again("EN", "EN")).toMatch(/\/muster\/beratung$/);
+    expect(again("EN", "DE")).toMatch(/\?lang=en$/);
+    expect(again("DE", null)).toMatch(/\?lang=de$/);
+  });
+
   it("erinnert auch Gastgeber, die sonst keine Mails möchten", () => {
     const mails = mailsFor({ type: "reminder", offsetMin: 60 });
     expect(mails["henry@example.com"].subject).toBe("Erinnerung: Beratung & Angebot in einer Stunde");
@@ -95,7 +137,9 @@ describe("Mails zu Buchungen", () => {
   });
 
   it("beschreibt Abstände in Worten", () => {
-    expect([1440, 2880, 60, 120, 15].map(describeOffset)).toEqual(["morgen", "in 2 Tagen", "in einer Stunde", "in 2 Stunden", "in 15 Minuten"]);
+    const offsets = [1440, 2880, 60, 120, 15];
+    expect(offsets.map(mailTexts("SIE").offset)).toEqual(["morgen", "in 2 Tagen", "in einer Stunde", "in 2 Stunden", "in 15 Minuten"]);
+    expect(offsets.map(mailTexts("EN").offset)).toEqual(["tomorrow", "in 2 days", "in one hour", "in 2 hours", "in 15 minutes"]);
   });
 
   it("wählt eine lesbare Schriftfarbe zur Firmenfarbe", () => {

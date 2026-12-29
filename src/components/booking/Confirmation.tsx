@@ -1,7 +1,7 @@
 import { Icon } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
-import { t, type Anrede } from "@/lib/salutation";
 import { CalendarLinks } from "./CalendarLinks";
+import { useTexts } from "./VoiceProvider";
 
 export function Confirmation({
   result,
@@ -9,25 +9,23 @@ export function Confirmation({
   text,
   rescheduled,
   embed,
-  anrede,
 }: {
   result: Booked;
   place: string | null;
   text?: string | null;
   rescheduled: boolean;
   embed?: boolean;
-  anrede?: Anrede;
 }) {
-  const tx = t(anrede);
+  const tx = useTexts();
   if (result.pending) {
     return (
       <div className="flex min-h-[20rem] max-w-md flex-col justify-center">
         <span className="grid h-14 w-14 place-items-center rounded-full bg-accent-wash text-accent-text">
           <Icon name="mail" className="h-7 w-7" />
         </span>
-        <h2 className="mt-5 text-2xl font-bold">{rescheduled ? "Die neue Zeit ist angefragt" : "Die Anfrage ist gesendet"}</h2>
+        <h2 className="mt-5 text-2xl font-bold">{rescheduled ? tx.newTimeRequested : tx.requestIsSent}</h2>
         <p className="mt-2 text-soft">{tx.waitForConfirmation}{result.keepsOldTime && ` ${tx.oldTimeStands}`}</p>
-        <ManageLink token={result.manageToken} embed={embed}>Anfrage ändern oder zurückziehen</ManageLink>
+        <ManageLink token={result.manageToken} embed={embed}>{tx.changeRequest}</ManageLink>
       </div>
     );
   }
@@ -36,25 +34,25 @@ export function Confirmation({
       <span className="grid h-14 w-14 place-items-center rounded-full bg-good-wash text-good">
         <Icon name="check" className="h-7 w-7" pathClassName="check-draw" />
       </span>
-      <h2 className="mt-5 text-2xl font-bold">{rescheduled ? "Der Termin ist verschoben" : "Der Termin steht"}</h2>
+      <h2 className="mt-5 text-2xl font-bold">{rescheduled ? tx.moved : tx.booked}</h2>
       <p className="mt-2 text-soft">
-        {result.guestNames.length ? tx.invitedAlso(result.guestNames.join(", ")) : "Eine Kalendereinladung ist unterwegs."}
+        {result.guestNames.length ? tx.invitationSentTo(result.guestNames.join(", ")) : tx.invitationSent}
       </p>
       {text && <p className="mt-4 whitespace-pre-line">{text}</p>}
       {result.meetingUrl && (
         <p className="mt-6">
-          <span className="block text-sm font-semibold">Link zur Videokonferenz</span>
+          <span className="block text-sm font-semibold">{tx.videoLink}</span>
           <a href={result.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{result.meetingUrl}</a>
         </p>
       )}
       {place && (
         <p className="mt-6 text-sm">
-          <span className="block font-semibold">Ort</span>
+          <span className="block font-semibold">{tx.place}</span>
           {place}
         </p>
       )}
       <CalendarLinks links={result.calendarLinks} className="mt-6" />
-      {result.changeable && <ManageLink token={result.manageToken} embed={embed}>Termin verschieben oder absagen</ManageLink>}
+      {result.changeable && <ManageLink token={result.manageToken} embed={embed}>{tx.changeBooking}</ManageLink>}
     </div>
   );
 }

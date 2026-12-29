@@ -8,13 +8,13 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
 import { formatDay } from "@/lib/calendarGrid";
 import type { IntakeQuestion } from "@/lib/intake";
-import { t, type Anrede } from "@/lib/salutation";
 import type { StartTimes } from "@/lib/slots";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingForm } from "./BookingForm";
 import { Confirmation } from "./Confirmation";
 import { RescheduleConfirm } from "./RescheduleConfirm";
 import { PickerSkeleton, TimePicker, type RenderedWith } from "./TimePicker";
+import { useTexts } from "./VoiceProvider";
 
 // Der Chat wird erst geladen, wenn ihn jemand öffnet
 const NegotiationChat = dynamic(() => import("@/components/NegotiationChat").then((m) => m.NegotiationChat), {
@@ -40,7 +40,6 @@ export type BookingCardProps = {
     maxGuests: number;
     maxDaysAhead: number;
     locationType: LocationType;
-    location: string;
     /** Adresse oder Hinweis zum Telefonat */
     place: string | null;
     hostNames: string[];
@@ -57,8 +56,6 @@ export type BookingCardProps = {
   intake?: { intro: string };
   /** Fragen im Buchungsformular */
   questions: IntakeQuestion[];
-  /** Anrede der Kunden (Organisationseinstellung) */
-  anrede?: Anrede;
   /** Gesetzt, wenn verschoben statt neu gebucht wird */
   reschedule?: RescheduleInfo;
 };
@@ -67,8 +64,8 @@ type Picked = { start: number; timeZone: string };
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
-export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, anrede, reschedule }: BookingCardProps) {
-  const tx = t(anrede);
+export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, reschedule }: BookingCardProps) {
+  const tx = useTexts();
   const [picked, setPicked] = useState<Picked | null>(null);
   /** Zeit, für die das Formular ausgefüllt wird. Bleibt stehen, während jemand eine andere sucht. */
   const [formTime, setFormTime] = useState<Picked | null>(null);
@@ -113,14 +110,14 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
 
   /** Alles nach der Zeitauswahl, außer dem Buchungsformular */
   const later = () => {
-    if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} anrede={anrede} />;
+    if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} anrede={anrede} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
+      return <NegotiationChat mode="new" org={org.slug} event={event.slug} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
     if (reschedule) {
-      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} anrede={anrede} onBack={chooseOtherTime} onDone={finish} />;
+      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} onBack={chooseOtherTime} onDone={finish} />;
     }
     if (intake) {
       return (
@@ -129,9 +126,8 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
           org={org.slug}
           event={event.slug}
           start={new Date(start).toISOString()}
-          startLabel={`${formatDay(dayInZone(start, timeZone))}, ${formatTime(start, timeZone)} Uhr`}
+          startLabel={`${formatDay(dayInZone(start, timeZone), tx.locale)}, ${tx.time(formatTime(start, timeZone))}`}
           intro={intake.intro}
-          anrede={anrede}
           privacyUrl={org.privacyUrl}
           onBack={() => chooseOtherTime(false)}
           onBooked={finish}
@@ -150,33 +146,33 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{event.title}</h1>
           <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium min-[900px]:flex-col">
-            <Fact icon="clock">{event.durationMin} Minuten</Fact>
+            <Fact icon="clock">{tx.minutes(event.durationMin)}</Fact>
             <Fact icon={LOCATION_ICON[event.locationType] ?? "video"}>
-              {event.location}
+              {tx.location[event.locationType]}
               {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
             </Fact>
             {event.hostNames.length > 0 && <Fact icon="user">{event.hostNames.join(", ")}</Fact>}
-            {asRequest && !done && <Fact icon="check">Wird vom Gastgeber bestätigt</Fact>}
+            {asRequest && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
           </ul>
         </div>
         {event.description && step === "time" && <p className="whitespace-pre-line text-sm">{event.description}</p>}
         {reschedule && (
           <p className="text-sm">
-            {reschedule.pending ? "Angefragt" : "Bisher"}: {reschedule.currentLabel}
+            {(reschedule.pending ? tx.requestedFor : tx.previously)(reschedule.currentLabel)}
             {!done && (
               <>
                 <br />
-                <a href={`/booking/${reschedule.token}`} className="font-semibold underline underline-offset-4">{reschedule.pending ? "Anfrage" : "Termin"} so lassen</a>
+                <a href={`/booking/${reschedule.token}`} className="font-semibold underline underline-offset-4">{reschedule.pending ? tx.keepRequest : tx.keepBooking}</a>
               </>
             )}
           </p>
         )}
         {picked && (
           <div className="step-in mt-auto border-t border-dashed border-current pt-5" aria-live="polite">
-            <p className="text-sm font-medium">{formatDay(dayInZone(picked.start, picked.timeZone))}</p>
+            <p className="text-sm font-medium">{formatDay(dayInZone(picked.start, picked.timeZone), tx.locale)}</p>
             <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">
               {formatTime(picked.start, picked.timeZone)}
-              <span className="section-title"> bis {formatTime(picked.start + event.durationMin * 60_000, picked.timeZone)}</span>
+              <span className="section-title"> {tx.until(formatTime(picked.start + event.durationMin * 60_000, picked.timeZone))}</span>
             </p>
           </div>
         )}
@@ -184,7 +180,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
       <section ref={mainRef} tabIndex={-1} className="min-w-0 p-5 outline-none sm:p-8 min-[900px]:pl-10">
         {/* Bleibt im Hintergrund erhalten, damit beim Zurückgehen Monat, Tag und Zeiten noch da sind */}
         <Activity mode={step === "time" ? "visible" : "hidden"}>
-          <h2 className="text-xl font-bold">{reschedule ? "Neue Zeit auswählen" : "Zeit auswählen"}</h2>
+          <h2 className="text-xl font-bold">{reschedule ? tx.chooseNewTime : tx.chooseTime}</h2>
           <Suspense fallback={<PickerSkeleton />}>
             <TimePicker
               org={org.slug}
@@ -194,13 +190,12 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
               rendered={rendered}
               move={reschedule?.token}
               reloadSignal={reloads}
-              zoneLabel={tx.yourTimeZone}
               onPick={(start, timeZone) => pick({ start, timeZone })}
             />
           </Suspense>
           {negotiationEnabled && !reschedule && (
             <p className="mt-8 border-t border-line pt-5 text-sm text-soft">
-              Keine passende Zeit dabei?{" "}
+              {tx.nothingSuits}{" "}
               <button type="button" className="link" onClick={() => goToStep(() => setNegotiating(true))}>
                 {tx.tellUsWhen}
               </button>
@@ -219,7 +214,6 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
                 maxGuests={event.maxGuests}
                 questions={questions}
                 privacyUrl={org.privacyUrl}
-                anrede={anrede}
                 asRequest={asRequest}
                 onBack={chooseOtherTime}
                 onDone={finish}

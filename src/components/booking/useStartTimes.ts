@@ -9,7 +9,7 @@ const CHUNK_DAYS = 42;
 const RELOAD_AFTER_MS = 5 * 60_000;
 
 /** loadedAt = Stand der Zeiten, danach richten sich auch „heute“ und der letzte buchbare Tag */
-type State = { starts: number[]; coveredTo: number; loadedAt: number; error: string | null };
+type State = { starts: number[]; coveredTo: number; loadedAt: number; failed: boolean };
 
 /**
  * Lädt freie Startzeiten blockweise (6 Wochen). Der erste Block kommt schon mit der Seite,
@@ -40,7 +40,7 @@ export function useStartTimes({
     starts: first?.starts ?? [],
     coveredTo: first ? Date.parse(first.to) : 0,
     loadedAt: now,
-    error: null,
+    failed: false,
   });
   const loading = useRef(false);
   const handledSignal = useRef(reloadSignal);
@@ -63,12 +63,11 @@ export function useStartTimes({
       let next: (s: State) => State;
       try {
         const res = await fetch(`/api/slots?${query}`);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        const chunk = data as StartTimes;
-        next = (s) => ({ ...s, starts: [...new Set([...s.starts, ...chunk.starts])], coveredTo: Date.parse(chunk.to), error: null });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const chunk = (await res.json()) as StartTimes;
+        next = (s) => ({ ...s, starts: [...new Set([...s.starts, ...chunk.starts])], coveredTo: Date.parse(chunk.to), failed: false });
       } catch {
-        next = (s) => ({ ...s, error: "Die freien Zeiten konnten nicht geladen werden." });
+        next = (s) => ({ ...s, failed: true });
       }
       loading.current = false;
       // Eine veraltete Antwort ändert nichts, stößt aber das Laden der neuen an
@@ -79,12 +78,12 @@ export function useStartTimes({
 
   const needed = neededUntil(state.loadedAt);
   useEffect(() => {
-    if (!state.error && state.coveredTo < needed) void loadMore(state.coveredTo);
+    if (!state.failed && state.coveredTo < needed) void loadMore(state.coveredTo);
   }, [state, needed, loadMore]);
 
   const reload = useCallback(() => {
     generation.current++;
-    setState({ starts: [], coveredTo: 0, loadedAt: Date.now(), error: null });
+    setState({ starts: [], coveredTo: 0, loadedAt: Date.now(), failed: false });
   }, []);
 
   useEffect(() => {

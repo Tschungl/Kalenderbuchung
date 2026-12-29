@@ -180,6 +180,15 @@ const use = (name, input) => ({ stop_reason: "tool_use", content: [{ type: "tool
 const say = (text) => ({ stop_reason: "end_turn", content: [{ type: "text", text }] });
 const isoDate = (days) => iso(Date.now() + days * DAY).slice(0, 10);
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Tag und Uhrzeit aus „Ich nehme Mo., 11.01., 09:00.“ oder „I’ll take Mon, 11 Jan, 09:00.“ */
+function takenTime(text) {
+  const german = text.match(/^Ich nehme .*?(\d\d)\.(\d\d)\., (\d\d:\d\d)\.$/);
+  if (german) return { day: `${german[2]}-${german[1]}`, time: german[3] };
+  const english = text.match(/^I’ll take .*?(\d+) ([A-Z][a-z]{2})[a-z]*,? (\d\d:\d\d)\.$/);
+  return english ? { day: `${String(MONTHS.indexOf(english[2]) + 1).padStart(2, "0")}-${english[1].padStart(2, "0")}`, time: english[3] } : null;
+}
+
 /**
  * Ein einfacher Gesprächspartner. Er schlägt für die nächsten zwei Wochen je eine normale und eine freizugebende
  * Zeit vor und bucht, was der Kunde nimmt. Fragen des Gastgebers stellt er vorher der Reihe nach.
@@ -190,16 +199,16 @@ function assistant({ messages, system }) {
   const questions = [...system.matchAll(/^- \[(.+?)\] (.+?) \(/gm)].map(([, id, text]) => ({ id, text }));
   const answered = blocks.filter((b) => b.name === "record_answer").length;
   const chosen = system.match(/schon eine Zeit gewählt: (\S+ \S+) /)?.[1];
+  const english = system.includes("Schreib Englisch");
   const { content } = messages.at(-1);
   if (typeof content === "string") {
     const text = content.replace(/^\[.*?\]\n/, ""); // Zeile vom Buchungssystem
     if (text.includes("Stromausfall")) return null;
-    // „Ich nehme Mo., 11.01., 09:00.“
-    const [, day, month, time] = text.match(/^Ich nehme .*?(\d\d)\.(\d\d)\., (\d\d:\d\d)\.$/) ?? [];
-    const found = results.flatMap((r) => r.days ?? []).find((d) => d.date.endsWith(`-${month}-${day}`));
+    const taken = takenTime(text);
+    const found = taken && results.flatMap((r) => r.days ?? []).find((d) => d.date.endsWith(`-${taken.day}`));
     if (found) {
-      const start = `${found.date} ${time}`;
-      return found.approval?.includes(time) ? use("request_host_approval", { start, reason: "Geht nur früh" }) : use("book_time", { start });
+      const start = `${found.date} ${taken.time}`;
+      return found.approval?.includes(taken.time) ? use("request_host_approval", { start, reason: "Geht nur früh" }) : use("book_time", { start });
     }
     if (questions.length) return text.startsWith("[") ? say(questions[0].text) : use("record_answer", { question_id: questions[answered].id, answer: text });
     return use("check_availability", { from_date: isoDate(7), to_date: isoDate(14) });
@@ -209,9 +218,11 @@ function assistant({ messages, system }) {
     const first = (kind) => result.days.filter((d) => d[kind]).slice(0, 1).map((d) => `${d.date} ${d[kind][0]}`);
     return use("propose_times", { starts: [...first("regular"), ...first("approval")] });
   }
-  if (result.shown) return say("Diese Zeiten sind frei:");
+  if (result.shown) return say(english ? "These times are available:" : "Diese Zeiten sind frei:");
   if (result.saved) return result.missing.length ? say(questions[answered].text) : use("book_time", { start: chosen });
-  return say(result.booked ? "Der Termin ist gebucht." : result.requested ? "Ich habe nachgefragt." : `Das ging schief: ${result.error}`);
+  if (result.booked) return say(english ? "Your appointment is booked." : "Der Termin ist gebucht.");
+  if (result.requested) return say(english ? "I have asked the host." : "Ich habe nachgefragt.");
+  return say(`Das ging schief: ${result.error}`);
 }
 
 const realFetch = globalThis.fetch;

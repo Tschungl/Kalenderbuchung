@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_OPTIONS } from "@/lib/questionKinds";
+import { errorTexts, type ErrorText } from "@/lib/texts/errors";
 
 /** Gemeinsame Prüfungen für alles, was Kunden, Gastgeber und die REST-API eingeben. */
 
@@ -18,10 +19,12 @@ export const timeZoneSchema = z.string().max(64).refine(isTimeZone, "Unbekannte 
 const LINK = /https?:|www\.|:\/\/|\b[a-z0-9-]+\.(com|net|org|info|biz|ru|cn|xyz|top|io|link|click|shop|online|site)\b/i;
 const cleanText = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 
+const NAME_WITH_LINK = errorTexts("DE").nameWithLink;
+
 export const nameSchema = z
   .string()
   .transform(cleanText)
-  .pipe(z.string().min(1).max(120).refine((s) => !LINK.test(s), "Bitte einen Namen ohne Internetadresse angeben"));
+  .pipe(z.string().min(1).max(120).refine((s) => !LINK.test(s), NAME_WITH_LINK));
 
 /** Link, der auf öffentlichen Seiten steht: nur http(s), nie javascript: oder data: */
 export const webLinkSchema = z.string().trim().max(500).pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain }));
@@ -71,12 +74,9 @@ export const bookingFields = {
   answers: answersSchema,
 };
 
-const FIELD_LABEL: Record<string, string> = { name: "Name", email: "E-Mail", guests: "Eingeladene Personen", timeZone: "Zeitzone", start: "Zeit", notes: "Nachricht", answers: "Fragen" };
-
-/** Kurze Meldung für Menschen aus einer fehlgeschlagenen Prüfung, z.B. "Bitte Eingaben prüfen: E-Mail" */
-export function issueMessage(error: z.ZodError) {
-  const own = error.issues.find((i) => i.code === "custom");
-  if (own) return own.message;
-  const fields = [...new Set(error.issues.map((i) => FIELD_LABEL[String(i.path[0])]).filter(Boolean))];
-  return fields.length ? `Bitte Eingaben prüfen: ${fields.join(", ")}` : "Bitte Eingaben prüfen";
+/** Kurze Meldung für Kunden aus einer fehlgeschlagenen Prüfung, z.B. "Bitte Eingaben prüfen: E-Mail" */
+export function issueText(error: z.ZodError): ErrorText {
+  if (error.issues.some((i) => i.message === NAME_WITH_LINK)) return (tx) => tx.nameWithLink;
+  const fields = [...new Set(error.issues.map((i) => String(i.path[0])))];
+  return (tx) => tx.checkInput(fields.flatMap((field) => tx.fields[field] ?? []));
 }

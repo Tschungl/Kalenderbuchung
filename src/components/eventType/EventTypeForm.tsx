@@ -14,6 +14,7 @@ import type { ActionState } from "@/lib/formAction";
 import type { IntakeConfig } from "@/lib/intake";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { slugify } from "@/lib/slug";
+import { LANGUAGES } from "@/lib/texts/voice";
 import { AssistantFields } from "./AssistantFields";
 import { HostPicker, type Host, type Member } from "./HostPicker";
 import { newQuestion } from "./IntakeEditor";
@@ -24,7 +25,7 @@ export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
-  | "requiresConfirmation"
+  | "requiresConfirmation" | "language"
 > & { hosts: Host[]; intake: IntakeConfig; negotiation: NegotiationRules };
 
 const DURATIONS = [15, 30, 45, 60, 90];
@@ -45,6 +46,7 @@ export function EventTypeForm({
   values: et,
   members,
   linkPrefix,
+  usualLanguage,
   assistantReady,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
@@ -52,6 +54,8 @@ export function EventTypeForm({
   members: Member[];
   /** Adresse der Buchungsseite, z.B. „cal.firma.de/muster/“ */
   linkPrefix: string;
+  /** Aus der Gestaltung. null = wie im Browser des Kunden */
+  usualLanguage: EventType["language"];
   assistantReady: boolean;
 }) {
   const [title, setTitle] = useState(et.title);
@@ -111,6 +115,13 @@ export function EventTypeForm({
             />
           </div>
           {et.slug && <p className="hint">Wenn du die Adresse änderst, funktionieren schon verschickte Links nicht mehr.</p>}
+        </div>
+        <div>
+          <label className="label" htmlFor="language">Sprache für Kunden</label>
+          <Select id="language" name="language" defaultValue={et.language ?? ""} className="sm:w-80">
+            <option value="">Wie in der Gestaltung ({usualLanguage ? LANGUAGES[usualLanguage] : "nach Browser"})</option>
+            {Object.entries(LANGUAGES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </Select>
         </div>
         <fieldset>
           <legend className="label">Sichtbarkeit</legend>

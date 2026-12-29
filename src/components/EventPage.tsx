@@ -1,0 +1,13 @@
+import { BrandedPage } from "@/components/BrandedPage";
+import { EventBookingView } from "@/components/EventBookingView";
+import type { LoadedEventType } from "@/lib/slots";
+import type { Visitor } from "@/lib/visitor";
+
+/** Buchungsseite eines Meeting-Typs, unter der Adresse der App oder unter eigener Domain */
+export function EventPage({ et, visitor: { voice, canSwitch, query }, homePath }: { et: LoadedEventType; visitor: Visitor; /** Übersicht der Organisation */ homePath: string }) {
+  return (
+    <BrandedPage org={et.organization} voice={voice} canSwitch={canSwitch}>
+      <EventBookingView et={et} homeHref={`${homePath}${query}`} />
+    </BrandedPage>
+  );
+}

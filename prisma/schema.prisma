@@ -31,6 +31,8 @@ model Organization {
   pageTheme    String       @default("light")
   // Anrede der Kunden auf Buchungsseiten, im Chat und in Mails
   salutation   Salutation   @default(SIE)
+  // Sprache für Kunden, null = nach ihrem Browser (siehe src/lib/texts/voice.ts)
+  language     Language?    @default(DE)
   // Minuten vor Terminbeginn, zu denen Erinnerungen verschickt werden
   reminderOffsetsMin Int[]  @default([1440, 60])
   // Eigene Domain, z.B. "termine.firma.de" (erst nach DNS-Prüfung aktiv)
@@ -201,6 +203,11 @@ enum Salutation {
   DU
 }
 
+enum Language {
+  DE
+  EN
+}
+
 enum LocationType {
   GOOGLE_MEET   // Google Meet (bei Outlook-Gastgebern: Teams)
   MS_TEAMS      // Microsoft Teams
@@ -230,6 +237,8 @@ model EventType {
   changeNoticeMin Int             @default(0)
   // Kunden stellen eine Anfrage, der Termin steht erst nach der Zusage eines Gastgebers
   requiresConfirmation Boolean    @default(false)
+  // Sprache für Kunden, null = wie in der Organisation
+  language        Language?
   mode            SchedulingMode  @default(SINGLE)
   locationType    LocationType    @default(GOOGLE_MEET)
   locationValue   String?
@@ -324,6 +333,8 @@ model Booking {
   // Geheimer Token für Absage/Verschiebung per Link
   manageToken    String        @unique @default(nanoid(32))
   notes          String?       @db.Text
+  // In dieser Sprache wurde gebucht, in ihr kommen auch die Mails
+  language       Language      @default(DE)
   attendees      Attendee[]
   // Kundendaten wurden gelöscht, der Termin zählt nur noch für die Statistik
   anonymizedAt   DateTime?
@@ -407,6 +418,7 @@ model Negotiation {
   customerName   String
   customerEmail  String
   timeZone       String
+  language       Language          @default(DE)
   status         NegotiationStatus @default(OPEN)
   // Vollständiger Verlauf für die Claude API (inkl. Werkzeugaufrufe)
   apiMessages    Json              @default("[]")

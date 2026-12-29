@@ -1,7 +1,9 @@
+import type { Language } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { askedQuestions } from "@/lib/intake";
 import { withApiKey } from "@/lib/integrations/api";
+import { langTag } from "@/lib/texts/voice";
 
 /** GET /api/v1/event-types  ->  Meeting-Typen der Organisation */
 export const GET = withApiKey(async (_req, org) => {
@@ -10,6 +12,7 @@ export const GET = withApiKey(async (_req, org) => {
     include: { hosts: { orderBy: { id: "asc" }, include: { user: { select: { id: true, name: true, email: true } } } } },
     orderBy: { createdAt: "asc" },
   });
+  const languageOf = (language: Language | null) => language && langTag(language);
   return NextResponse.json({
     data: types.map((t) => ({
       id: t.id,
@@ -22,6 +25,8 @@ export const GET = withApiKey(async (_req, org) => {
       active: t.active,
       listed: t.listed,
       requiresConfirmation: t.requiresConfirmation,
+      /** null = wie im Browser des Kunden */
+      language: languageOf(t.language ?? org.language),
       questions: askedQuestions(t.intake),
       bookingUrl: `/${org.slug}/${t.slug}`,
       hosts: t.hosts.map((h) => ({ ...h.user, required: h.required, weight: h.weight })),

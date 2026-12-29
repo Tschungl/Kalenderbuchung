@@ -1,9 +1,8 @@
 import { randomBytes } from "crypto";
-import type { Prisma } from "@prisma/client";
+import type { Language, Prisma } from "@prisma/client";
 import { collides, isFull, rankRoundRobin } from "@/lib/availability";
 import {
   BOOKING_DETAILS,
-  BookingError,
   cleanupJobs,
   closeMoveRequests,
   complete,
@@ -23,8 +22,8 @@ import { formatDateTime } from "@/lib/mail";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { declineRequest, originalOf } from "@/lib/requests";
 import { getSlotsForEventType, loadEventTypeById, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
-
-export { BookingError };
+import { CustomerError } from "@/lib/texts/errors";
+import { chooseLanguage } from "@/lib/texts/voice";
 
 export type BookingRequest = {
   start: Date;
@@ -34,6 +33,8 @@ export type BookingRequest = {
   /** Weitere Teilnehmer, z.B. Kollegen des Buchenden: nur E-Mail oder mit Name */
   guests: (string | Guest)[];
   notes?: string;
+  /** In dieser Sprache kommen die Mails. Ohne Angabe gilt die Einstellung am Meeting-Typ oder in der Organisation. */
+  language?: Language;
 };
 
 export type Guest = { email: string; name?: string };
@@ -70,9 +71,7 @@ export async function createBooking(et: LoadedEventType, req: BookingRequest, op
 export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs) {
   const intake = parseIntake(et.intake);
   if (!intakeActive(intake)) return book(et, req, {});
-  const asked = collectAnswers(intake, input);
-  if ("error" in asked) throw new BookingError(asked.error);
-  const { answers, participants } = asked;
+  const { answers, participants } = collectAnswers(intake, input);
   // Wer auf eine Frage hin genannt wird, zählt nicht zu den Gästen, die Kunden von sich aus mitbringen dürfen
   return book(et, { ...req, guests: [...req.guests, ...participants] }, { answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
 }
@@ -89,7 +88,7 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   const guests = normalizeGuests(req.guests, req.email);
   const guestLimit = opts.maxGuests ?? et.maxGuests;
   // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
-  if (!replaces && guests.length > guestLimit) throw new BookingError(`Maximal ${guestLimit} weitere Gäste erlaubt.`);
+  if (!replaces && guests.length > guestLimit) throw new CustomerError((tx) => tx.tooManyGuests(guestLimit));
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
@@ -98,7 +97,7 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   if (!slot) {
     // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
     for (const h of et.hosts) forgetBusy(h.userId);
-    throw new BookingError("Dieser Termin ist leider nicht mehr frei.", 409);
+    throw new CustomerError((tx) => tx.taken, 409);
   }
 
   // Ist jemand in genau diesem Moment vergeben worden, kommt bei Round Robin die nächste Person dran
@@ -119,7 +118,7 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
     await runSoon(jobIds);
     return booking;
   }
-  throw new BookingError("Dieser Termin wurde gerade vergeben.", 409);
+  throw new CustomerError((tx) => tx.justTaken, 409);
 }
 
 /** Wer den Termin übernimmt: zuerst der Organisator, dann weitere Gastgeber */
@@ -160,6 +159,7 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
             organizationId: et.organizationId,
             eventTypeId: et.id,
             notes: req.notes,
+            language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
             rescheduledFromId: replaces?.id,
             intakeAnswers: answers,
             ...(asRequest ? { status: "PENDING", approvalToken: randomBytes(24).toString("base64url") } : {}),
@@ -190,15 +190,15 @@ async function makeWay(tx: Prisma.TransactionClient, old: BookingDetails, time: 
   if (old.status === "PENDING") {
     // Eine offene Anfrage bekommt nur eine andere Zeit, der Link des Kunden bleibt gültig. Die Frist beginnt von vorn.
     const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { ...time, createdAt: new Date(), requestRemindedAt: null } });
-    if (!count) throw new BookingError("Diese Anfrage wurde inzwischen beantwortet oder zurückgezogen.", 409);
+    if (!count) throw new CustomerError((tx) => tx.requestChanged, 409);
   } else if (asRequest) {
     // Der feste Termin gilt weiter, bis ein Gastgeber der neuen Zeit zustimmt
     const open = await tx.booking.count({ where: { rescheduledFromId: old.id, status: "PENDING" } });
-    if (open) throw new BookingError("Für diesen Termin ist schon eine neue Zeit angefragt.", 409);
+    if (open) throw new CustomerError((tx) => tx.requestPending, 409);
     return;
   } else {
     const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    if (!count) throw new BookingError("Dieser Termin wurde inzwischen abgesagt oder verschoben.", 409);
+    if (!count) throw new CustomerError((tx) => tx.bookingChanged, 409);
   }
   if (old.hostId !== time.hostId) await giveBackTurn(tx, old);
 }
@@ -207,7 +207,7 @@ function checkDeadline(booking: BookingDetails) {
   const deadline = changeDeadline(booking);
   if (new Date() < deadline) return;
   const timeZone = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
-  throw new BookingError(`Das war nur bis ${formatDateTime(deadline, timeZone)} möglich. Bitte direkt beim Gastgeber melden.`, 403);
+  throw new CustomerError((tx) => tx.tooLate(formatDateTime(deadline, timeZone, tx.locale)), 403);
 }
 
 const findByToken = (manageToken: string) => db.booking.findUnique({ where: { manageToken }, include: BOOKING_DETAILS });
@@ -216,11 +216,11 @@ const isOver = (booking: BookingDetails) => booking.status === "CANCELLED" || bo
 /** Sagt einen Termin ab oder zieht eine Anfrage zurück. `by` = wer aus dem Team es war; fehlt es, war es der Kunde. */
 export async function cancelBooking(manageToken: string, { by, reason }: { by?: Actor; reason?: string } = {}) {
   const booking = await findByToken(manageToken);
-  if (!booking) throw new BookingError("Buchung nicht gefunden.", 404);
+  if (!booking) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   if (isOver(booking)) return booking;
   const closedBy = by ? ("HOST" as const) : ("CUSTOMER" as const);
   if (booking.status === "PENDING") return declineRequest(booking, { closedBy, by, reason });
-  if (booking.startTime <= new Date()) throw new BookingError("Dieser Termin hat schon begonnen und kann nicht mehr abgesagt werden.");
+  if (booking.startTime <= new Date()) throw new CustomerError((tx) => tx.bookingStarted);
   if (!by) checkDeadline(booking);
   const cancelReason = reason?.trim() || null;
   const change = { status: "CANCELLED" as const, cancelledAt: new Date(), cancelReason, closedBy };
@@ -259,15 +259,15 @@ export function movedBooking(b: Moved): MovedBooking {
  */
 export async function rescheduleBooking(manageToken: string, newStart: Date, { byTeam = false } = {}) {
   const old = await findByToken(manageToken);
-  if (!old) throw new BookingError("Buchung nicht gefunden.", 404);
-  if (isOver(old)) throw new BookingError("Dieser Termin wurde bereits abgesagt.", 409);
-  if (old.startTime < new Date()) throw new BookingError("Vergangene Termine können nicht verschoben werden.", 400);
-  if (old.startTime.getTime() === newStart.getTime()) throw new BookingError("Das ist dieselbe Zeit.", 400);
+  if (!old) throw new CustomerError((tx) => tx.bookingNotFound, 404);
+  if (isOver(old)) throw new CustomerError((tx) => tx.bookingCancelled, 409);
+  if (old.startTime < new Date()) throw new CustomerError((tx) => tx.bookingOver);
+  if (old.startTime.getTime() === newStart.getTime()) throw new CustomerError((tx) => tx.sameTime);
   if (!byTeam && old.status === "CONFIRMED") checkDeadline(old);
   const et = await loadEventTypeById(old.eventTypeId);
-  if (!et) throw new BookingError("Dieser Meeting-Typ ist nicht mehr buchbar.", 404);
+  if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
-  if (!main) throw new BookingError("Buchung ohne Teilnehmer.", 400);
+  if (!main) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   return book(
     et,
     {
@@ -277,6 +277,7 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
       timeZone: main.timeZone,
       guests: old.attendees.filter((a) => a.isGuest).map((a) => ({ email: a.email, name: a.name !== a.email ? a.name : undefined })),
       notes: old.notes ?? undefined,
+      language: old.language,
     },
     { replaces: old, approved: byTeam, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );

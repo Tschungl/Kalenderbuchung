@@ -2,6 +2,8 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { pageTexts } from "@/lib/texts/page";
+import type { Voice } from "@/lib/texts/voice";
 
 const withListed = { eventTypes: { where: { active: true, listed: true }, orderBy: { createdAt: "asc" } } } satisfies Prisma.OrganizationInclude;
 
@@ -13,16 +15,19 @@ export const orgByDomain = cache((host: string) =>
 );
 
 /** Titel für Browser, Suchmaschinen und geteilte Links */
-export function orgMetadata(org: { name: string; welcomeTitle: string | null; welcomeText: string | null } | null): Metadata {
-  return org ? { title: { absolute: org.welcomeTitle || `Termin mit ${org.name} buchen` }, description: org.welcomeText || `Freie Zeiten ansehen und direkt einen Termin mit ${org.name} buchen.` } : {};
+export function orgMetadata(org: { name: string; welcomeTitle: string | null; welcomeText: string | null }, voice: Voice): Metadata {
+  const tx = pageTexts(voice);
+  return { title: { absolute: org.welcomeTitle || tx.bookWith(org.name) }, description: org.welcomeText || tx.bookingPageOf(org.name) };
 }
 
-export function eventMetadata(et: { title: string; description: string | null; listed: boolean; organization: { name: string } } | null): Metadata {
-  if (!et) return {};
+export function eventMetadata(et: { title: string; description: string | null; listed: boolean; organization: { name: string } }, voice: Voice): Metadata {
   return {
     title: { absolute: `${et.title} · ${et.organization.name}` },
-    description: et.description || `Freie Zeiten ansehen und direkt einen Termin mit ${et.organization.name} buchen.`,
+    description: et.description || pageTexts(voice).bookingPageOf(et.organization.name),
     // Was nur über den Link zu finden sein soll, gehört auch nicht in Suchmaschinen
     robots: et.listed ? undefined : { index: false },
   };
 }
+
+/** Persönliche Seiten zu einem Termin: Der Name der Organisation steht im Titel, in Suchmaschinen gehören sie nicht. */
+export const privateMetadata = (title: string, org: { name: string }): Metadata => ({ title: { absolute: `${title} · ${org.name}` }, robots: { index: false } });

@@ -28,7 +28,7 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
   day.setUTCHours(10, 0, 0, 0);
 
   const post = (body: unknown, ip = "198.51.100.1") =>
-    bookings.POST(new Request("http://x/api/bookings", { method: "POST", body: JSON.stringify(body), headers: { "x-forwarded-for": ip } }));
+    bookings.POST(new Request("http://x/api/bookings", { method: "POST", body: JSON.stringify(body), headers: { "x-forwarded-for": ip } }), {});
   const booking = { org, event: "test", start: day.toISOString(), name: "Kim", email: `kim-${suffix}@example.com`, timeZone: "Europe/Berlin" };
 
   beforeAll(async () => {
@@ -54,6 +54,31 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     expect(ok.status).toBe(200);
     expect((await ok.json()).manageToken).toMatch(/^[\w-]{24,}$/);
     expect((await post(booking)).status).toBe(409);
+  });
+
+  it("antwortet und schreibt in der Sprache, die der Kunde gerade sieht", async () => {
+    const cancel = await import("./bookings/[token]/cancel/route");
+    const send = (query: string, change: object, headers = {}) =>
+      bookings.POST(new Request(`http://x/api/bookings${query}`, { method: "POST", body: JSON.stringify({ ...booking, ...change }), headers }), {});
+    const error = async (res: Promise<Response>) => (await (await res).json()).error;
+    expect(await error(send("?lang=en", { email: "kim" }))).toBe("Please check your details: Email");
+    expect(await error(send("?lang=en", { event: "gibt-es-nicht" }))).toBe("This appointment can no longer be booked.");
+
+    const at = (hour: number) => ({ start: new Date(day.getTime() + hour * 3600_000).toISOString() });
+    const booked = async (res: Promise<Response>) => db.booking.findUniqueOrThrow({ where: { manageToken: (await (await res).json()).manageToken } });
+    const english = await booked(send("?lang=en", at(1)));
+    expect(english.language).toBe("EN");
+    // Ohne Angabe gilt die Einstellung, erst wenn dort keine Sprache feststeht, der Browser
+    expect((await booked(send("", at(2), { "accept-language": "en-US" }))).language).toBe("DE");
+    await db.organization.update({ where: { id: orgId }, data: { language: null } });
+    expect((await booked(send("", at(3), { "accept-language": "en-US" }))).language).toBe("EN");
+    await db.organization.update({ where: { id: orgId }, data: { language: "DE" } });
+
+    const cancelIt = (token: string) => cancel.POST(new Request("http://x/api/bookings/x/cancel?lang=en", { method: "POST", body: "{}" }), { params: Promise.resolve({ token }) });
+    expect((await cancelIt(english.manageToken)).status).toBe(200);
+    expect(await error(cancelIt("gibt-es-nicht"))).toBe("Appointment not found.");
+    for (let i = 0; i < RULES.booking.limit; i++) await send("?lang=en", { event: "x", email: `x${i}@example.com` });
+    expect(await error(send("?lang=en", {}))).toContain("a lot of requests");
   });
 
   it("bremst Massenbuchungen pro Anschluss und pro E-Mail", async () => {

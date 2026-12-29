@@ -6,6 +6,7 @@
  *
  * Popup-Variante: <a href="https://<app>/organisation/meeting-typ" data-kalender-popup>Termin buchen</a>
  * Name und E-Mail vorausfüllen: data-kalender-name="Kim Muster" data-kalender-email="kim@firma.de"
+ * Sprache festlegen, z.B. auf der englischen Fassung einer Webseite: data-kalender-lang="en" (oder "de")
  * Nach einer Buchung wird auf window das Ereignis "kalender:booked" ausgelöst (detail: { start, event, pending }).
  * pending ist true, wenn der Gastgeber den Termin noch bestätigen muss.
  */
@@ -16,16 +17,23 @@
   var script = document.currentScript || document.querySelector('script[src*="embed.js"]');
   var base = new URL(script.src).origin;
   var frames = [];
+  var texts = { de: { title: "Terminbuchung", close: "Schließen" }, en: { title: "Book an appointment", close: "Close" } };
+
+  /** Ohne Angabe gilt für Titel und Schließen-Knopf die Sprache der Webseite. */
+  function textsFor(el) {
+    var lang = el.getAttribute("data-kalender-lang") || document.documentElement.lang || "de";
+    return /^de/i.test(lang) ? texts.de : texts.en;
+  }
 
   function makeFrame(el, path) {
     var iframe = document.createElement("iframe");
     var url = new URL(base + "/embed/" + path.replace(/^\/+/, ""));
-    ["name", "email"].forEach(function (field) {
+    ["name", "email", "lang"].forEach(function (field) {
       var value = el.getAttribute("data-kalender-" + field);
       if (value) url.searchParams.set(field, value);
     });
     iframe.src = url.href;
-    iframe.title = "Terminbuchung";
+    iframe.title = textsFor(el).title;
     iframe.loading = "lazy";
     iframe.style.cssText = "width:100%;border:0;min-height:600px;display:block;background:transparent";
     iframe.setAttribute("allow", "clipboard-write");
@@ -44,14 +52,14 @@
   function openPopup(link) {
     var target = new URL(link.getAttribute("data-kalender-popup") || link.href, base);
     var dialog = document.createElement("dialog");
-    dialog.setAttribute("aria-label", "Terminbuchung");
+    dialog.setAttribute("aria-label", textsFor(link).title);
     dialog.style.cssText =
       "box-sizing:border-box;width:100vw;max-width:none;height:100vh;max-height:none;margin:0;border:0;padding:24px 12px;overflow:auto;background:rgba(15,23,42,.6)";
     var box = document.createElement("div");
     box.style.cssText = "position:relative;max-width:960px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;padding-top:44px";
     var close = document.createElement("button");
     close.type = "button";
-    close.setAttribute("aria-label", "Schließen");
+    close.setAttribute("aria-label", textsFor(link).close);
     close.textContent = "×";
     close.style.cssText =
       "position:absolute;top:0;right:4px;width:44px;height:44px;font-size:28px;line-height:1;border:0;background:none;cursor:pointer;color:#475569;z-index:1";
