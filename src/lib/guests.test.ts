@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeGuests } from "./booking";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({
   getGoogleBusy: vi.fn(async () => []),
-  createGoogleEvent: vi.fn(async (_input: unknown) => ({ eventId: `evt_${Math.random()}`, meetUrl: "https://meet.example/x" })),
+  createGoogleEvent: vi.fn(async (..._args: unknown[]) => ({ eventId: `evt_${Math.random()}`, meetUrl: "https://meet.example/x" })),
   cancelGoogleEvent: vi.fn(async () => undefined),
 }));
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (_to: string, _subject: string, _text: string) => undefined) }));
@@ -39,6 +40,7 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
         name: "Gastgeberin",
         email: `gst-${suffix}@example.com`,
         schedule: { create: { timeZone: "UTC", weekly: { "1": [all], "2": [all], "3": [all], "4": [all], "5": [all] } } },
+        accounts: { create: calendarAccount(suffix) },
       },
     });
     userId = user.id;
@@ -65,7 +67,7 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
       timeZone: "UTC",
       guests: [{ email: "ben@firma.de", name: "Ben Kollege" }, "cara@firma.de"],
     });
-    const input = google.createGoogleEvent.mock.calls.at(-1)![0] as { attendees: { email: string; displayName?: string }[] };
+    const input = google.createGoogleEvent.mock.calls.at(-1)![2] as { attendees: { email: string; displayName?: string }[] };
     expect(input.attendees).toEqual(
       expect.arrayContaining([
         { email: "kundin@firma.de", displayName: "Kundin" },

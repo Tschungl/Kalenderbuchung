@@ -1,23 +1,18 @@
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { connectedCalendar } from "@/lib/calendar";
 import { db } from "@/lib/db";
 
 type Step = { icon: IconName; title: string; text: string; href?: string; newTab?: boolean; done?: boolean };
 
 /** Hilft neuen Organisationen beim Einrichten. Verschwindet mit der ersten Buchung. */
-export async function FirstSteps({ org, user }: { org: { id: string; slug: string; logoUrl: string | null; welcomeText: string | null }; user: { id: string } }) {
-  const [booking, accounts] = await Promise.all([
-    db.booking.findFirst({ where: { organizationId: org.id }, select: { id: true } }),
-    db.account.findMany({ where: { userId: user.id }, select: { provider: true, refresh_token: true, scope: true } }),
-  ]);
-  if (booking) return null;
-  const connected = connectedCalendar(accounts) !== null;
+export async function FirstSteps({ org, connected }: { org: { id: string; slug: string; logoUrl: string | null; welcomeText: string | null }; connected: boolean }) {
+  if (await db.booking.findFirst({ where: { organizationId: org.id }, select: { id: true } })) return null;
   const steps: Step[] = [
     {
       icon: "calendar",
       title: "Kalender verbinden",
-      text: connected ? "Belegte Zeiten werden automatisch ausgespart." : "Melde dich ab und wieder an und erlaube dabei den Zugriff auf deinen Kalender.",
+      text: connected ? "Belegte Zeiten werden automatisch ausgespart." : "Ohne Zugriff auf deinen Kalender zeigt die Buchungsseite keine Zeiten.",
+      href: "/dashboard/availability#kalender",
       done: connected,
     },
     { icon: "clock", title: "Arbeitszeiten festlegen", text: "An welchen Tagen und zu welchen Uhrzeiten du Termine annimmst.", href: "/dashboard/availability" },

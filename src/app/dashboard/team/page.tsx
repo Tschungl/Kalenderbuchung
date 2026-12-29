@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { RoleSelect } from "@/components/dashboard/RoleSelect";
 import { Avatar } from "@/components/ui/Avatar";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
@@ -6,7 +7,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Menu } from "@/components/ui/Menu";
 import { Select } from "@/components/ui/Select";
 import { appUrl } from "@/lib/appUrl";
-import { PROVIDER_LABEL, connectedCalendar } from "@/lib/calendar";
+import { CONNECTION, PROVIDER_LABEL, connectionOf } from "@/lib/calendarAccounts";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/roles";
 import { canManage, requireMember } from "@/lib/session";
@@ -22,8 +23,10 @@ export default async function TeamPage() {
       where: { organizationId: org.id },
       include: {
         user: {
-          include: {
-            accounts: { select: { provider: true, refresh_token: true, scope: true } },
+          select: {
+            name: true,
+            email: true,
+            ...CONNECTION,
             hostOf: { where: { eventType: { organizationId: org.id } }, select: { id: true } },
           },
         },
@@ -69,7 +72,7 @@ export default async function TeamPage() {
       <ul className="card divide-y divide-line p-0">
         {members.map((m) => {
           const name = m.user.name ?? m.user.email ?? "Ohne Namen";
-          const calendar = connectedCalendar(m.user.accounts);
+          const calendar = connectionOf(m.user);
           const self = m.id === me.id;
           // Inhaber dürfen nur von Inhabern geändert werden
           const editable = manager && (m.role !== "OWNER" || me.role === "OWNER");
@@ -81,15 +84,15 @@ export default async function TeamPage() {
                 <p className="font-semibold [overflow-wrap:anywhere]">{name}{self && <span className="font-normal text-muted"> (du)</span>}</p>
                 <p className="text-sm text-muted [overflow-wrap:anywhere]">{m.user.email}</p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  {calendar ? (
-                    <span className="badge bg-good-wash text-good">{PROVIDER_LABEL[calendar]}</span>
+                  {calendar.state === "ok" ? (
+                    calendar.providers.map((p) => <span key={p} className="badge bg-good-wash text-good">{PROVIDER_LABEL[p]}</span>)
                   ) : (
-                    <span className="badge bg-warn-wash text-warn">Kalender nicht verbunden</span>
+                    <span className="badge bg-warn-wash text-warn">{calendar.state === "broken" ? "Kalender nicht lesbar" : "Kalender nicht verbunden"}</span>
                   )}
                   {events === 1 ? "1 Meeting-Typ" : `${events} Meeting-Typen`}
                 </p>
-                {!calendar && self && (
-                  <p className="mt-1.5 text-xs text-muted">Melde dich ab und wieder an und erlaube dabei den Zugriff auf deinen Kalender.</p>
+                {calendar.state !== "ok" && self && (
+                  <Link href="/dashboard/availability#kalender" className="link mt-1.5 inline-block text-xs">Kalender prüfen</Link>
                 )}
               </div>
               <div className="flex items-center gap-1">

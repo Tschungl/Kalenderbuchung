@@ -1,21 +1,19 @@
+import type { Account } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
-import { cancelGoogleEvent, createGoogleEvent, getGoogleBusy, type CreateEventInput } from "@/lib/google";
+import { PRIMARY, byAge, countedCalendars, demoCalendar, mayReadCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
+import { problemSolved, watch } from "@/lib/calendarHealth";
+import { CalendarProblem } from "@/lib/calendarProblems";
+import { cancelGoogleEvent, createGoogleEvent, getGoogleBusy, listGoogleCalendars, type CalendarInfo, type NewEvent } from "@/lib/google";
 import type { IgnoredEvent } from "@/lib/ignoredEvent";
-import { MS_PROVIDER, cancelMicrosoftEvent, createMicrosoftEvent, getMicrosoftBusy } from "@/lib/microsoft";
+import { cancelMicrosoftEvent, createMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars } from "@/lib/microsoft";
 
 /**
- * Einheitliche Kalender-Schicht: entscheidet pro Gastgeber, ob Google oder
- * Microsoft 365 benutzt wird (je nachdem, womit er sich angemeldet hat).
+ * Einheitliche Kalender-Schicht. Eine Person kann mehrere Konten verbinden, bei Google und bei Microsoft 365.
+ * Belegt ist, was in einem der ausgewählten Kalender steht; neue Termine kommen in genau einen davon.
  */
-export type CalendarProvider = "google" | "microsoft";
 
-/**
- * Demo-Modus (DEMO_CALENDAR=1): kein echter Kalender nötig. Es gibt feste "belegte"
- * Blöcke, Buchungen bekommen einen Beispiel-Videolink. Nur für Vorführungen und Tests.
- */
-export const demoCalendar = () => process.env.DEMO_CALENDAR === "1";
-
+/** Belegte Zeiten im Demo-Modus */
 export function demoBusy(from: Date, to: Date): Interval[] {
   const busy: Interval[] = [];
   const day = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
@@ -30,48 +28,99 @@ export function demoBusy(from: Date, to: Date): Interval[] {
   return busy.filter((b) => b.end > from && b.start < to);
 }
 
+type Setup = Target & { accounts: Account[] };
+
+async function loadSetup(userId: string): Promise<Setup> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { targetAccountId: true, targetCalendarId: true, accounts: true } });
+  return user ?? { targetAccountId: null, targetCalendarId: PRIMARY, accounts: [] };
+}
+
+/** Anbieter des Kalenders, in den neue Termine kommen. Danach richtet sich, ob Meet oder Teams von selbst dazukommt. */
 export async function providerFor(userId: string): Promise<CalendarProvider> {
-  return pickProvider(await db.account.findMany({ where: { userId }, select: { provider: true } }));
+  const setup = await db.user.findUnique({
+    where: { id: userId },
+    select: { targetAccountId: true, targetCalendarId: true, accounts: { select: { provider: true, providerAccountId: true, createdAt: true, busyCalendars: true } } },
+  });
+  const target = setup && targetOf(setup, setup.accounts);
+  return target ? providerOf(target.account) : "google";
 }
 
-export function pickProvider(accounts: { provider: string }[]): CalendarProvider {
-  if (accounts.some((a) => a.provider === "google")) return "google";
-  if (accounts.some((a) => a.provider === MS_PROVIDER)) return "microsoft";
-  return "google";
-}
-
-type AccountAccess = { provider: string; refresh_token: string | null; scope: string | null };
-
-/** Welchen Kalender darf die App für diese Person dauerhaft lesen? `null`: noch keinen, sie muss sich neu anmelden. */
-export function connectedCalendar(accounts: AccountAccess[]): CalendarProvider | null {
-  const provider = pickProvider(accounts);
-  if (demoCalendar()) return provider;
-  const account = accounts.find((a) => a.provider === (provider === "microsoft" ? MS_PROVIDER : "google"));
-  const scope = provider === "microsoft" ? "calendars" : "calendar";
-  return account?.refresh_token && account.scope?.toLowerCase().includes(scope) ? provider : null;
-}
-
-/** Fragt den Kalender frisch ab. `ignore` = Termin, der gerade verschoben wird und deshalb nicht zählt. */
-export async function getBusy(userId: string, from: Date, to: Date, provider?: CalendarProvider, ignore?: IgnoredEvent): Promise<Interval[]> {
+/**
+ * Fragt alle Kalender der Person frisch ab. `ignore` = Termin, der gerade verschoben wird und deshalb nicht zählt.
+ * Ist auch nur einer nicht lesbar, schlägt die Abfrage fehl: lieber keine Zeiten anbieten als doppelt buchen.
+ */
+export async function getBusy(userId: string, from: Date, to: Date, ignore?: IgnoredEvent): Promise<Interval[]> {
   if (demoCalendar()) return demoBusy(from, to);
-  const load = (provider ?? (await providerFor(userId))) === "microsoft" ? getMicrosoftBusy : getGoogleBusy;
-  return load(userId, from, to, ignore);
+  const setup = await loadSetup(userId);
+  const counted = countedCalendars(setup, setup.accounts);
+  if (!counted.length) throw new Error(`Kein Kalender für User ${userId} verbunden`);
+  const busy = await Promise.all(
+    counted.map(({ account, calendarIds }) =>
+      watch(account, () => (providerOf(account) === "microsoft" ? getMicrosoftBusy : getGoogleBusy)(account, calendarIds, from, to, ignore)),
+    ),
+  );
+  return busy.flat();
 }
 
-export async function createCalendarEvent(input: CreateEventInput) {
+/** Trägt einen Termin in den Kalender ein, den die Person für neue Termine ausgewählt hat. */
+export async function createCalendarEvent(userId: string, event: NewEvent) {
   if (demoCalendar()) {
-    const code = input.requestId.replace(/[^a-z]/g, "").slice(0, 10).padEnd(10, "x");
-    return { eventId: `demo-${input.requestId}`, uid: null, meetUrl: input.withMeet ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7, 10)}` : null, provider: "google" as const };
+    const code = event.requestId.replace(/[^a-z]/g, "").slice(0, 10).padEnd(10, "x");
+    const meetUrl = event.withMeet ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7, 10)}` : null;
+    return { eventId: `demo-${event.requestId}`, uid: null, meetUrl, provider: "google" as const, accountId: null, calendarId: PRIMARY };
   }
-  const provider = await providerFor(input.organizerUserId);
-  const result = provider === "microsoft" ? await createMicrosoftEvent(input) : await createGoogleEvent(input);
-  return { ...result, provider };
+  const setup = await loadSetup(userId);
+  const target = targetOf(setup, setup.accounts);
+  if (!target) throw new Error(`Kein Kalender für User ${userId} verbunden`);
+  const { account, calendarId } = target;
+  const provider = providerOf(account);
+  const created = await (provider === "microsoft" ? createMicrosoftEvent : createGoogleEvent)(account, calendarId, event);
+  return { ...created, provider, accountId: account.providerAccountId, calendarId };
 }
 
-export async function cancelCalendarEvent(userId: string, eventId: string, provider: string, calendarId?: string) {
+/** Wo ein Termin steht. Ohne Konto (Altbestand) ist es das zuerst verbundene des Anbieters. */
+export type EventPlace = { userId: string; eventId: string; provider: string; accountId?: string | null; calendarId?: string };
+
+export async function cancelCalendarEvent({ userId, eventId, provider, accountId, calendarId = PRIMARY }: EventPlace) {
   if (demoCalendar() || eventId.startsWith("demo-")) return;
-  if (provider === "microsoft") return cancelMicrosoftEvent(userId, eventId);
-  return cancelGoogleEvent(userId, eventId, calendarId);
+  const accounts = byAge(await db.account.findMany({ where: { userId } })).filter((a) => providerOf(a) === provider);
+  const account = accountId ? accounts.find((a) => a.providerAccountId === accountId) : accounts[0];
+  if (!account) throw new Error("Das Konto mit diesem Kalender ist nicht mehr verbunden. Bitte den Termin dort von Hand löschen.");
+  if (provider === "microsoft") return cancelMicrosoftEvent(account, eventId);
+  return cancelGoogleEvent(account, calendarId, eventId);
 }
 
-export const PROVIDER_LABEL: Record<string, string> = { google: "Google Kalender", microsoft: "Outlook / Microsoft 365" };
+export type AccountCalendars = {
+  id: string;
+  provider: CalendarProvider;
+  email: string | null;
+  /** Ausgewählte Kalender, deren Termine als belegt zählen */
+  busy: string[];
+  problem: string | null;
+  /** `null`: Die Liste lässt sich gerade nicht laden */
+  calendars: CalendarInfo[] | null;
+};
+
+/** Alle Konten einer Person mit ihren Kalendern, direkt von Google und Outlook */
+export async function calendarOverview(userId: string): Promise<{ accounts: AccountCalendars[]; target: { accountId: string; calendarId: string } | null }> {
+  const setup = await loadSetup(userId);
+  const target = targetOf(setup, setup.accounts);
+  const counted = new Map(countedCalendars(setup, setup.accounts).map((c) => [c.account, c.calendarIds]));
+  const accounts = await Promise.all(
+    byAge(setup.accounts).map(async (account): Promise<AccountCalendars> => {
+      const base = { id: account.providerAccountId, provider: providerOf(account), busy: account.busyCalendars, problem: account.problem };
+      if (!mayReadCalendar(account)) return { ...base, email: account.email, calendars: null, problem: "access" };
+      try {
+        const { email, calendars } = await (base.provider === "microsoft" ? listMicrosoftCalendars : listGoogleCalendars)(account);
+        // Die Liste ist da, also klappt der Zugriff wieder. Fehlen kann nur noch ein ausgewählter Kalender.
+        const gone = counted.get(account)?.some((id) => !calendars.some((c) => c.id === id));
+        if (!gone) await problemSolved(account);
+        return { ...base, email: account.email ?? email, calendars, problem: gone ? "calendar" : null };
+      } catch (err) {
+        console.error(`[kalender] Liste für ${userId} nicht geladen`, err);
+        return { ...base, email: account.email, calendars: null, problem: err instanceof CalendarProblem ? err.kind : base.problem };
+      }
+    }),
+  );
+  return { accounts, target: target && { accountId: target.account.providerAccountId, calendarId: target.calendarId } };
+}

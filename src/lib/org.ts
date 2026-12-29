@@ -25,7 +25,7 @@ export async function bootstrapNewUser(
   { emailProven = true }: { emailProven?: boolean } = {},
 ) {
   await db.schedule.create({
-    data: { userId: user.id, timeZone: "Europe/Berlin", weekly: DEFAULT_WEEKLY },
+    data: { userId: user.id, timeZone: "Europe/Berlin", weekly: DEFAULT_WEEKLY, holidays: "DE" },
   });
 
   if (user.email) {

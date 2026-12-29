@@ -1,10 +1,11 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import { MS_PROVIDER } from "@/lib/calendarAccounts";
+import { addAccount, rememberLogin } from "@/lib/calendarSettings";
 import { db } from "@/lib/db";
+import { MS_SCOPES } from "@/lib/microsoft";
 import { bootstrapNewUser } from "@/lib/org";
-import { MS_PROVIDER, MS_SCOPES } from "@/lib/microsoft";
-import { encryptSecret } from "@/lib/security/crypto";
 import { secureAdapter } from "@/lib/security/sessionStore";
 
 /** Outlook-Login nur anbieten, wenn eine Microsoft-App eingerichtet ist. */
@@ -64,18 +65,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           { emailProven: emailIsProven(account.provider, profile) },
         );
       }
-      // Bei erneutem Login neue Tokens speichern (Google schickt Refresh-Token nur mit prompt=consent)
-      if ((account?.provider === "google" || account?.provider === MS_PROVIDER) && account.refresh_token) {
-        await db.account.updateMany({
-          where: { provider: account.provider, providerAccountId: account.providerAccountId },
-          data: {
-            access_token: encryptSecret(account.access_token),
-            refresh_token: encryptSecret(account.refresh_token),
-            expires_at: account.expires_at,
-            scope: account.scope,
-          },
-        });
-      }
+      if (account) await rememberLogin(account, profile?.email);
+    },
+    async linkAccount({ user, account }) {
+      if (user.id) await addAccount(user.id, account.providerAccountId);
     },
   },
   callbacks: {

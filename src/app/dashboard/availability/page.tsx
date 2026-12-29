@@ -1,3 +1,4 @@
+import { CalendarCard } from "@/components/calendars/CalendarCard";
 import { ScheduleEditor } from "@/components/dashboard/ScheduleEditor";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Switch } from "@/components/ui/Switch";
@@ -29,9 +30,11 @@ export default async function AvailabilityPage() {
         timeZone={tz}
         weekly={(schedule?.weekly ?? {}) as WeeklyHours}
         exceptions={groupOverrides((schedule?.overrides ?? []) as DateOverride[], today)}
+        holidays={schedule?.holidays ?? null}
         maxPerDay={schedule?.maxPerDay ?? null}
         today={today}
       />
+      <CalendarCard userId={user.id} />
       <ActionForm action={saveNotifications} className="card space-y-4">
         <h2 className="section-title">Benachrichtigungen</h2>
         <Switch

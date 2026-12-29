@@ -5,6 +5,16 @@ import { db } from "@/lib/db";
 const ALL_DAY = [{ start: "00:00", end: "23:59" }];
 export const ALWAYS = { "1": ALL_DAY, "2": ALL_DAY, "3": ALL_DAY, "4": ALL_DAY, "5": ALL_DAY, "6": ALL_DAY, "7": ALL_DAY };
 
+/** Verbundenes Google-Konto. Ohne Kalender bietet niemand freie Zeiten an. */
+export const calendarAccount = (id: string, more: Partial<Prisma.AccountCreateWithoutUserInput> = {}): Prisma.AccountCreateWithoutUserInput => ({
+  type: "oidc",
+  provider: "google",
+  providerAccountId: `google-${id}`,
+  refresh_token: "r",
+  scope: "openid https://www.googleapis.com/auth/calendar.events",
+  ...more,
+});
+
 export type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 export async function createFixture(name: string, hostCount = 1) {
@@ -20,6 +30,7 @@ export async function createFixture(name: string, hostCount = 1) {
           timeZone: "UTC",
           schedule: { create: { timeZone: "UTC", weekly: ALWAYS } },
           memberships: { create: { organizationId: org.id, role: i === 1 ? "OWNER" : "MEMBER" } },
+          accounts: { create: calendarAccount(`${i}-${suffix}`) },
         },
       }),
     );

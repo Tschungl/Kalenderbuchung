@@ -1,5 +1,5 @@
 import type { Interval } from "@/lib/availability";
-import { getBusy, type CalendarProvider } from "@/lib/calendar";
+import { getBusy } from "@/lib/calendar";
 
 /**
  * Kurzzeit-Zwischenspeicher für Belegt-Zeiten aus Google/Outlook, nur für die Anzeige
@@ -26,13 +26,13 @@ function store(key: string, entry: Entry) {
   if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
 }
 
-export async function getBusyCached(userId: string, from: Date, to: Date, provider?: CalendarProvider): Promise<Interval[]> {
+export async function getBusyCached(userId: string, from: Date, to: Date): Promise<Interval[]> {
   // Auf ganze Tage runden, damit Besucher mit leicht anderem Zeitraum denselben Eintrag treffen.
   // Der Tag davor und danach gehört dazu, weil Pufferzeiten über den Zeitraum hinausreichen.
   const start = new Date((Math.floor(from.getTime() / DAY) - 1) * DAY);
   const end = new Date((Math.ceil(to.getTime() / DAY) + 1) * DAY);
   const key = `${userId}|${start.getTime()}|${end.getTime()}`;
-  const load = () => getBusy(userId, start, end, provider);
+  const load = () => getBusy(userId, start, end);
 
   const hit = entries.get(key);
   const age = hit ? Date.now() - hit.loadedAt : Infinity;

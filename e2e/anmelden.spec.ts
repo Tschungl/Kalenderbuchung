@@ -1,23 +1,5 @@
-import type { Page } from "@playwright/test";
 import { db } from "@/lib/db";
-import { expect, test } from "./support/world";
-
-type Person = { sub: string; email: string; name: string };
-
-/** Ersetzt die Anmeldeseite von Google oder Microsoft: schickt sofort mit dieser Person zurück (ohne: Abbruch). */
-async function loginAs(page: Page, person: Person | null) {
-  const target = /accounts\.google\.com\/o\/oauth2|login\.microsoftonline\.com\/common\/oauth2/;
-  await page.unroute(target);
-  await page.route(target, (route) => {
-    const request = new URL(route.request().url());
-    const back = new URL(request.searchParams.get("redirect_uri")!);
-    if (person) back.searchParams.set("code", Buffer.from(JSON.stringify(person)).toString("base64url"));
-    else back.searchParams.set("error", "access_denied");
-    const state = request.searchParams.get("state");
-    if (state) back.searchParams.set("state", state);
-    return route.fulfill({ status: 302, headers: { location: back.href } });
-  });
-}
+import { expect, loginAs, test, type Person } from "./support/world";
 
 const person = (name: string, email: string): Person => ({ sub: `sub-${email}`, email, name });
 const roles = async (email: string) =>

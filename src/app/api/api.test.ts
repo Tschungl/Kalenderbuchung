@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RULES, resetRateLimits } from "@/lib/security/rateLimit";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -32,7 +33,7 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
 
   beforeAll(async () => {
     const weekly = Object.fromEntries([1, 2, 3, 4, 5].map((d) => [d, [{ start: "08:00", end: "18:00" }]]));
-    userId = (await db.user.create({ data: { email: `host-${suffix}@example.com`, schedule: { create: { weekly } } } })).id;
+    userId = (await db.user.create({ data: { email: `host-${suffix}@example.com`, schedule: { create: { weekly } }, accounts: { create: calendarAccount(suffix) } } })).id;
     const created = await db.organization.create({
       data: { name: "API", slug: org, eventTypes: { create: { slug: "test", title: "Test", minNoticeMin: 0, hosts: { create: { userId } } } } },
     });

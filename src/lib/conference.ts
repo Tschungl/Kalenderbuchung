@@ -1,5 +1,6 @@
 import type { LocationType } from "@prisma/client";
-import { demoCalendar, providerFor } from "@/lib/calendar";
+import { providerFor } from "@/lib/calendar";
+import { demoCalendar } from "@/lib/calendarAccounts";
 import { createZoomMeeting, hasZoom } from "@/lib/zoom";
 
 /**

@@ -1,15 +1,28 @@
+import { checkCalendars, reportBrokenCalendars } from "@/lib/calendarCheck";
 import { db } from "@/lib/db";
 import { runDueJobs } from "@/lib/jobs";
 import { sendDueReminders } from "@/lib/reminders";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** So oft wird nachgesehen, ob die Kalender aller Gastgeber noch erreichbar sind */
+const CALENDAR_CHECK_MS = 6 * 60 * MINUTE;
 
-/** Ein Durchlauf der Hintergrundarbeit: Erinnerungen verschicken und Liegengebliebenes nachholen. */
+let calendarsCheckedAt = 0;
+
+/** Ein Durchlauf der Hintergrundarbeit: Erinnerungen, liegengebliebene Nachrichten und getrennte Kalender. */
 export async function runBackgroundWork() {
-  const [sent, retried] = await Promise.allSettled([sendDueReminders(), runDueJobs()]);
-  for (const r of [sent, retried]) if (r.status === "rejected") console.error("[hintergrund] Durchlauf fehlgeschlagen", r.reason);
-  return { sent: sent.status === "fulfilled" ? sent.value : 0, retried: retried.status === "fulfilled" ? retried.value : 0 };
+  if (Date.now() - calendarsCheckedAt > CALENDAR_CHECK_MS) {
+    calendarsCheckedAt = Date.now();
+    await checkCalendars().catch((err) => console.error("[hintergrund] Kalender nicht geprüft", err));
+  }
+  const results = await Promise.allSettled([sendDueReminders(), runDueJobs(), reportBrokenCalendars()]);
+  const [sent, retried, brokenCalendars] = results.map((r) => {
+    if (r.status === "fulfilled") return r.value;
+    console.error("[hintergrund] Durchlauf fehlgeschlagen", r.reason);
+    return 0;
+  });
+  return { sent, retried, brokenCalendars };
 }
 
 /** Löscht, was niemand mehr braucht: abgelaufene Anmeldungen, alte Protokolle und aufgegebene Nachrichten mit Kundendaten. */

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 const create = vi.fn();
@@ -9,7 +10,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 }));
 const google = vi.hoisted(() => ({
   getGoogleBusy: vi.fn(async () => []),
-  createGoogleEvent: vi.fn(async (_input: { attendees: { email: string }[]; description?: string }) => ({ eventId: "evt_i", meetUrl: "https://meet.example/i" })),
+  createGoogleEvent: vi.fn(async (_account: unknown, _calendarId: string, _event: { attendees: { email: string }[]; description?: string }) => ({ eventId: "evt_i", meetUrl: "https://meet.example/i" })),
   cancelGoogleEvent: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/google", () => google);
@@ -46,6 +47,7 @@ describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
         name: "Gastgeber",
         email: `intake-${suffix}@example.com`,
         schedule: { create: { timeZone: "UTC", weekly: { "1": [all], "2": [all], "3": [all], "4": [all], "5": [all] } } },
+        accounts: { create: calendarAccount(suffix) },
       },
     });
     userId = user.id;
@@ -113,6 +115,6 @@ describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
       { questionId: "it", question: "Wer aus der IT nimmt teil?", answer: "Ida IT <ida@kunde.de>" },
       { questionId: "ziel", question: "Was ist das Ziel des Projekts?", answer: "CRM-Einführung" },
     ]);
-    expect(google.createGoogleEvent.mock.calls.at(-1)![0].description).toContain("Was ist das Ziel des Projekts? CRM-Einführung");
+    expect(google.createGoogleEvent.mock.calls.at(-1)![2].description).toContain("Was ist das Ziel des Projekts? CRM-Einführung");
   });
 });

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({
   getGoogleBusy: vi.fn(async () => []),
-  createGoogleEvent: vi.fn(async (_input: { description?: string; location?: string; attendees: { email: string }[] }) => ({ eventId: "evt", meetUrl: null })),
+  createGoogleEvent: vi.fn(async (_account: unknown, _calendarId: string, _event: { description?: string; location?: string; attendees: { email: string }[] }) => ({ eventId: "evt", meetUrl: null })),
   cancelGoogleEvent: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/google", () => google);
@@ -105,7 +105,7 @@ describe.skipIf(!hasDb)("Regeln für Buchungen", async () => {
       { questionId: "thema", question: "Worum geht es?", answer: "Angebot" },
       { questionId: "wer", question: "Wer kommt noch?", answer: "Ida <ida@example.com>" },
     ]);
-    const event = google.createGoogleEvent.mock.calls.at(-1)![0];
+    const event = google.createGoogleEvent.mock.calls.at(-1)![2];
     expect(event.description).toContain("Worum geht es? Angebot");
     expect(event.location).toContain("030 123456");
     expect(event.attendees.map((a) => a.email)).toEqual(["kim@example.com", "ida@example.com"]);

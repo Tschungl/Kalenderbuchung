@@ -1,7 +1,7 @@
 import { Prisma, type BookingStatus } from "@prisma/client";
 import { runAfterResponse } from "@/lib/background";
 import { forgetBusy } from "@/lib/busyCache";
-import { cancelCalendarEvent } from "@/lib/calendar";
+import { cancelCalendarEvent, type EventPlace } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/integrations/webhooks";
 import { sendMail } from "@/lib/mail";
@@ -19,7 +19,7 @@ type Work = {
   /** `onlyIf`: nur schicken, solange die Buchung noch diesen Stand hat. Eine verspätete Bestätigung für einen abgesagten Termin verwirrt. */
   mail: Mail & { to: string; onlyIf?: { bookingId: string; status: BookingStatus } };
   webhook: { webhookId: string; event: WebhookEvent; createdAt: string; data: unknown };
-  calendar: { userId: string; eventId: string; provider: string; calendarId: string };
+  calendar: EventPlace;
   zoom: { userId: string; meetingId: string };
 };
 type Kind = keyof Work;
@@ -48,9 +48,9 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> }
     const error = await deliverWebhook(hook, event, data, { createdAt, deliveryId: String(jobId) });
     if (error) throw new Error(error);
   },
-  async calendar({ userId, eventId, provider, calendarId }) {
-    await cancelCalendarEvent(userId, eventId, provider, calendarId);
-    forgetBusy(userId);
+  async calendar(place) {
+    await cancelCalendarEvent(place);
+    forgetBusy(place.userId);
   },
   async zoom({ userId, meetingId }) {
     await deleteZoomMeeting(userId, meetingId);

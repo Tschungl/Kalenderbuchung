@@ -35,7 +35,7 @@ model Organization {
   reminderOffsetsMin Int[]  @default([1440, 60])
   // Eigene Domain, z.B. "termine.firma.de" (erst nach DNS-Prüfung aktiv)
   customDomain     String?  @unique
-  domainToken      String   @default(dbgenerated("md5(random()::text)"))
+  domainToken      String   @default(dbgenerated("md5((random())::text)"))
   domainVerifiedAt DateTime?
   // Pflichtangaben, unten auf allen Buchungsseiten verlinkt
   imprintUrl   String?
@@ -105,7 +105,9 @@ model User {
   emailVerified DateTime?
   image         String?
   timeZone      String          @default("Europe/Berlin")
-  // Kalender, in den neue Buchungen eingetragen werden
+  // Konto (Account.providerAccountId) und Kalender, in den neue Buchungen eingetragen werden.
+  // Ohne Konto gilt das zuerst verbundene (siehe src/lib/calendarAccounts.ts)
+  targetAccountId  String?
   targetCalendarId String       @default("primary")
   // E-Mail bei neuen, verschobenen und abgesagten Terminen
   notifyBookings Boolean        @default(true)
@@ -132,6 +134,15 @@ model Account {
   id_token          String? @db.Text
   session_state     String?
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+  // Adresse des Kontos, damit sich mehrere auseinanderhalten lassen
+  email             String?
+  // Kalender dieses Kontos, deren Termine als belegt zählen. "primary" = Hauptkalender, leer = nur zum Anmelden
+  busyCalendars     String[] @default(["primary"])
+  // Warum der Kalender nicht mehr gelesen werden kann, null = alles gut (siehe src/lib/calendarProblems.ts)
+  problem           String?
+  problemSince      DateTime?
+  problemMailedAt   DateTime?
 
   @@id([provider, providerAccountId])
   @@index([userId])
@@ -167,6 +178,8 @@ model Schedule {
   overrides Json     @default("[]")
   // Höchstens so viele Termine pro Tag, über alle Meeting-Typen hinweg. null = beliebig viele
   maxPerDay Int?
+  // Feiertage dieser Region sind frei, z.B. "DE-BY" (siehe src/lib/holidays.ts). null = keine
+  holidays  String?
   updatedAt DateTime @updatedAt
 }
 
@@ -271,7 +284,8 @@ model Booking {
   googleEventId  String?
   // "google" | "microsoft"
   calendarProvider String     @default("google")
-  // Kalender, in dem der Termin steht
+  // Konto und Kalender, in dem der Termin steht. Ohne Konto: das zuerst verbundene dieses Anbieters
+  calendarAccountId String?
   calendarId     String        @default("primary")
   // Kalenderweite Kennung (iCalUID), in allen Kalendern der Teilnehmer gleich
   calendarUid    String?
