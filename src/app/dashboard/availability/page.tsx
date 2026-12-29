@@ -40,7 +40,7 @@ export default async function AvailabilityPage() {
         <Switch
           name="notifyBookings"
           label="E-Mail bei jeder Änderung"
-          hint="Wenn ein Termin mit dir gebucht, verschoben oder abgesagt wird. Die Einladung im Kalender kommt immer."
+          hint="Wenn ein Termin mit dir gebucht, verschoben oder abgesagt wird. Einladungen im Kalender, Erinnerungen und offene Anfragen kommen immer."
           defaultChecked={user.notifyBookings}
         />
         <SubmitButton className="btn-secondary">Speichern</SubmitButton>

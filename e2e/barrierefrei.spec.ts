@@ -40,12 +40,25 @@ async function fill(world: World) {
       attendees: { create: { name: "Erika Beispiel", email: world.address("erika") } },
     },
   });
-  return { type, booking };
+  const request = await db.booking.create({
+    data: {
+      organizationId: world.org.id,
+      eventTypeId: type.id,
+      hostId: world.hosts[0].id,
+      status: "PENDING",
+      approvalToken: `antwort-${world.org.slug}`,
+      startTime: inDays(4, "10:00"),
+      endTime: inDays(4, "10:30"),
+      intakeAnswers: [{ questionId: "ziel", question: "Was ist das Ziel?", answer: "Neue Webseite" }],
+      attendees: { create: { name: "Paul Muster", email: world.address("paul") } },
+    },
+  });
+  return { type, booking, request };
 }
 
 test("Kundenseiten", async ({ page, world }) => {
-  const { type, booking } = await fill(world);
-  for (const path of ["/", "/login", `/${world.org.slug}`, `/booking/${booking.manageToken}`]) {
+  const { type, booking, request } = await fill(world);
+  for (const path of ["/", "/login", `/${world.org.slug}`, `/booking/${booking.manageToken}`, `/booking/${request.manageToken}`, `/booking/anfrage/${request.approvalToken}`]) {
     await page.goto(path);
     await check(page, path);
   }

@@ -2,11 +2,17 @@ import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { MAX_ROWS, PAGE, bookingsWhere, readBookingFilter, readLimit } from "@/lib/bookingFilter";
+import { MAX_ROWS, PAGE, bookingsWhere, openRequests, readBookingFilter, readLimit, type View } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 
 export const metadata = { title: "Buchungen" };
+
+const NOTHING: Record<View, string> = {
+  kommend: "Zurzeit sind keine Termine gebucht.",
+  vergangen: "Noch keine vergangenen Termine.",
+  anfragen: "Keine offenen Anfragen.",
+};
 
 type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string };
 
@@ -16,15 +22,15 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const access = accessOf(ctx);
   const params = await searchParams;
   const filter = readBookingFilter(params);
-  const { past, host, query } = filter;
+  const { view, host, query } = filter;
   const limit = readLimit(params.anzahl);
   const manager = canManage(membership.role);
 
-  const [found, hosts] = await Promise.all([
+  const [found, hosts, requests, withRequests] = await Promise.all([
     db.booking.findMany({
       where: bookingsWhere(access, filter),
       include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
-      orderBy: { startTime: past ? "desc" : "asc" },
+      orderBy: { startTime: view === "vergangen" ? "desc" : "asc" },
       take: limit + 1,
     }),
     access.onlyHost
@@ -34,16 +40,26 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           select: { id: true, name: true, email: true },
           orderBy: { name: "asc" },
         }),
+    db.booking.count({ where: openRequests(access) }),
+    db.eventType.count({ where: { organizationId: org.id, archivedAt: null, requiresConfirmation: true } }),
   ]);
   const bookings = found.slice(0, limit);
 
   const link = (change: Search, path = "/dashboard/bookings") => {
     const next = new URLSearchParams();
-    for (const [key, value] of Object.entries({ zeit: past ? "vergangen" : "kommend", host, suche: query, ...change })) if (value) next.set(key, value);
+    for (const [key, value] of Object.entries({ zeit: view, host, suche: query, ...change })) if (value) next.set(key, value);
     return `${path}?${next}`;
   };
-  const tab = (active: boolean) =>
-    `rounded-lg px-4 py-2 text-sm font-semibold ${active ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`;
+  const tab = (to: View, label: string, count = 0) => (
+    <WarmLink
+      href={link({ zeit: to })}
+      aria-current={view === to ? "page" : undefined}
+      className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold sm:px-4 ${view === to ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`}
+    >
+      {label}
+      {count > 0 && <span className="badge bg-warn-wash px-2 text-warn">{count}</span>}
+    </WarmLink>
+  );
 
   return (
     <div className="space-y-6">
@@ -58,16 +74,17 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
-          <WarmLink href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</WarmLink>
-          <WarmLink href={link({ zeit: "vergangen" })} aria-current={past ? "page" : undefined} className={tab(past)}>Vergangen</WarmLink>
+          {tab("kommend", "Kommend")}
+          {(requests > 0 || withRequests > 0 || view === "anfragen") && tab("anfragen", "Anfragen", requests)}
+          {tab("vergangen", "Vergangen")}
         </div>
-        <BookingFilter past={past} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
+        <BookingFilter view={view} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
       </div>
 
       <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} />
       {bookings.length === 0 && (
         <p className="card text-soft">
-          {query || host ? "Dazu wurde nichts gefunden." : past ? "Noch keine vergangenen Termine." : "Zurzeit sind keine Termine gebucht."}
+          {query || host ? "Dazu wurde nichts gefunden." : NOTHING[view]}
         </p>
       )}
       {found.length > limit && limit < MAX_ROWS && (

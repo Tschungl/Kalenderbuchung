@@ -4,16 +4,21 @@ import { changeDeadline } from "@/lib/deadline";
 
 /** Was die Buchungsseite nach dem Buchen oder Verschieben anzeigt */
 export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { eventType: true; organization: true; attendees: true } }>) {
+  // Eine Anfrage kommt erst in die Kalender, wenn ein Gastgeber zugesagt hat
+  const pending = booking.status === "PENDING";
   return {
     id: booking.id,
+    pending,
+    /** Der bisherige Termin gilt, bis die neue Zeit bestätigt ist */
+    keepsOldTime: pending && !!booking.rescheduledFromId,
     start: booking.startTime.toISOString(),
     end: booking.endTime.toISOString(),
     meetingUrl: booking.meetingUrl,
     guestNames: booking.attendees.filter((a) => a.isGuest).map((a) => a.name),
     manageToken: booking.manageToken,
     /** Kann der Kunde den Termin noch selbst ändern? */
-    changeable: changeDeadline(booking) > new Date(),
-    calendarLinks: calendarLinks(booking),
+    changeable: pending || changeDeadline(booking) > new Date(),
+    calendarLinks: pending ? [] : calendarLinks(booking),
   };
 }
 

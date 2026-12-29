@@ -7,6 +7,7 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Icon } from "@/components/ui/Icon";
 import { Menu } from "@/components/ui/Menu";
 import { Select } from "@/components/ui/Select";
+import { useEarlyInput } from "@/components/ui/useEarlyInput";
 import type { AccountCalendars } from "@/lib/calendar";
 import { PRIMARY, PROVIDER_LABEL, type CalendarProvider } from "@/lib/calendarAccounts";
 import { problemText } from "@/lib/calendarProblems";
@@ -20,12 +21,13 @@ const isSame = (a: Target | null, accountId: string, calendarId: string) => a?.a
 export function CalendarForm({ accounts, target: savedTarget, microsoft }: { accounts: AccountCalendars[]; target: Target | null; microsoft: boolean }) {
   const [busy, setBusy] = useState(() => Object.fromEntries(accounts.map((a) => [a.id, a.busy])));
   const [target, setTarget] = useState(savedTarget);
+  const fields = useEarlyInput<HTMLDivElement>();
   const toggle = (accountId: string, id: string, on: boolean) =>
     setBusy((all) => ({ ...all, [accountId]: on ? [...(all[accountId] ?? []), id] : (all[accountId] ?? []).filter((x) => x !== id) }));
   const nameOf = (a: AccountCalendars) => (a.email ? `${PROVIDER_LABEL[a.provider]}, ${a.email}` : PROVIDER_LABEL[a.provider]);
 
   return (
-    <div className="space-y-6">
+    <div ref={fields} className="space-y-6">
       {accounts.map((account) => (
         <Account key={account.id} account={account} name={nameOf(account)} removable={accounts.length > 1}>
           <CalendarList account={account} busy={busy[account.id] ?? []} target={target} onToggle={(id, on) => toggle(account.id, id, on)} />

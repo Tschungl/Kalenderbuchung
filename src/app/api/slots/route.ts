@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { movedBooking } from "@/lib/booking";
+import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
 import { limited } from "@/lib/security/http";
 import { MAX_RANGE_DAYS, getStartTimes, loadEventType } from "@/lib/slots";
@@ -28,6 +29,6 @@ export async function GET(req: Request) {
   const et = await loadEventType(org, event);
   if (!et) return NextResponse.json({ error: "Meeting-Typ nicht gefunden" }, { status: 404 });
 
-  const moved = move ? await db.booking.findFirst({ where: { manageToken: move, eventTypeId: et.id, status: "CONFIRMED" } }) : null;
+  const moved = move ? await db.booking.findFirst({ where: { manageToken: move, eventTypeId: et.id, status: { in: OPEN_STATUS } } }) : null;
   return NextResponse.json(await getStartTimes(et, from, to, moved ? movedBooking(moved) : undefined));
 }

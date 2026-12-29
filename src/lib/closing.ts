@@ -1,4 +1,5 @@
 import { hostedBy } from "@/lib/bookingFilter";
+import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { revokeGoogleAccess } from "@/lib/google";
@@ -13,7 +14,7 @@ export async function deleteOrganization(id: string) {
   await db.$transaction([db.job.deleteMany({ where: { organizationId: id } }), db.organization.delete({ where: { id } })]);
 }
 
-const upcomingOf = (organizationId: string) => ({ organizationId, status: "CONFIRMED" as const, endTime: { gt: new Date() } });
+const upcomingOf = (organizationId: string) => ({ organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() } });
 export const countUpcoming = (organizationId: string) => db.booking.count({ where: upcomingOf(organizationId) });
 
 /** Organisationen, die mit dem Zugang verschwinden, weil sonst niemand mehr im Team wäre */

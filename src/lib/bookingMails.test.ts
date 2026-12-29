@@ -3,6 +3,8 @@ import { bookingMails, describeOffset, type MailBooking } from "./bookingMails";
 import { renderMail } from "./mailLayout";
 
 const booking: MailBooking = {
+  approvalToken: null,
+  createdAt: new Date("2026-12-01T09:00:00Z"),
   manageToken: "geheimer-link",
   startTime: new Date("2030-01-14T09:00:00Z"),
   meetingUrl: "https://meet.example/abc",
@@ -69,6 +71,21 @@ describe("Mails zu Buchungen", () => {
     expect(withNotice(24 * 60)).toContain("geheimer-link");
     // Die Frist ist schon vorbei: der Link würde ins Leere führen
     expect(withNotice(100 * 365 * 24 * 60)).not.toContain("geheimer-link");
+  });
+
+  it("fragt die Gastgeber, ob ein Termin verschoben werden darf", () => {
+    const request = { approvalToken: "antwort-link", meetingUrl: null, startTime: new Date("2030-01-14T09:00:00Z"), createdAt: new Date("2030-01-10T09:00:00Z") };
+    const previousStart = new Date("2030-01-11T09:00:00Z");
+    const asked = mailsFor({ type: "requested", previousStart }, request);
+    // Auf Anfragen muss jemand antworten, deshalb auch an Personen ohne Benachrichtigungen
+    expect(Object.keys(asked)).toEqual(["kim@example.com", "hanna@example.com", "henry@example.com"]);
+    expect(asked["hanna@example.com"].subject).toContain("Anfrage: Beratung & Angebot mit Kim");
+    expect(asked["hanna@example.com"].text).toContain("/booking/anfrage/antwort-link");
+    expect(asked["hanna@example.com"].text).toMatch(/verfällt die Anfrage am .*14\. Januar.*09:00/);
+    expect(asked["kim@example.com"].text).toContain("Ihr bisheriger Termin gilt, bis die neue Zeit bestätigt ist.");
+    expect(asked["kim@example.com"].text).toMatch(/Bisheriger Termin: .*11\. Januar/);
+    expect(asked["kim@example.com"].text).not.toContain("antwort-link");
+    expect(Object.keys(mailsFor({ type: "openRequest" }, request))).toEqual(["hanna@example.com", "henry@example.com"]);
   });
 
   it("erinnert auch Gastgeber, die sonst keine Mails möchten", () => {

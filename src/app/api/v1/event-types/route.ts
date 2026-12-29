@@ -21,6 +21,7 @@ export const GET = withApiKey(async (_req, org) => {
       locationType: t.locationType,
       active: t.active,
       listed: t.listed,
+      requiresConfirmation: t.requiresConfirmation,
       questions: askedQuestions(t.intake),
       bookingUrl: `/${org.slug}/${t.slug}`,
       hosts: t.hosts.map((h) => ({ ...h.user, required: h.required, weight: h.weight })),

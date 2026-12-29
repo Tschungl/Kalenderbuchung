@@ -1,6 +1,5 @@
 import { db } from "@/lib/db";
-import { BOOKING_DETAILS } from "@/lib/booking";
-import { bookingMails } from "@/lib/bookingMails";
+import { BOOKING_DETAILS, hostsOf, mailJobs } from "@/lib/bookingEffects";
 import { enqueue, runSoon } from "@/lib/jobs";
 
 const MIN = 60_000;
@@ -34,17 +33,11 @@ export async function sendDueReminders(now = new Date()) {
     for (const booking of bookings) {
       const dueAt = booking.startTime.getTime() - offsetMin * MIN;
       if (booking.createdAt.getTime() + MIN_AGE_MIN * MIN > dueAt) continue;
-      const coHosts = booking.coHostIds.length ? await db.user.findMany({ where: { id: { in: booking.coHostIds } } }) : [];
-      const mails = bookingMails({ ...booking, hosts: [booking.host, ...coHosts] }, { type: "reminder", offsetMin });
+      const mails = mailJobs(booking, await hostsOf(booking), { type: "reminder", offsetMin });
       const jobIds = await db.$transaction(async (tx) => {
         // Schlägt der Eintrag fehl, hat eine andere App-Instanz die Erinnerung schon übernommen
         const { count } = await tx.reminderLog.createMany({ data: { bookingId: booking.id, offsetMin }, skipDuplicates: true });
-        if (!count) return null;
-        return enqueue(
-          tx,
-          booking.organizationId,
-          mails.map((mail) => ({ kind: "mail", payload: { ...mail, onlyIf: { bookingId: booking.id, status: "CONFIRMED" } }, expiresAt: booking.startTime })),
-        );
+        return count ? enqueue(tx, booking.organizationId, mails) : null;
       });
       if (!jobIds) continue;
       await runSoon(jobIds);

@@ -1,4 +1,5 @@
 import { Prisma, type Negotiation } from "@prisma/client";
+import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { readAnswers, type Participant } from "@/lib/intake";
@@ -63,7 +64,7 @@ const withoutThoughts = (messages: StoredMessage[]) =>
 export async function eraseCustomer(organizationId: string, email: string) {
   await db.$transaction(async (tx) => {
     const upcoming = await tx.booking.count({
-      where: { organizationId, status: "CONFIRMED", endTime: { gt: new Date() }, attendees: { some: { email } } },
+      where: { organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() }, attendees: { some: { email } } },
     });
     if (upcoming) {
       throw new UserError(`${upcoming === 1 ? "Ein Termin mit dieser Person steht" : `${upcoming} Termine mit dieser Person stehen`} noch an. Sag ${upcoming === 1 ? "ihn" : "sie"} zuerst ab, dann lassen sich die Daten löschen.`);

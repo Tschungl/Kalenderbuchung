@@ -25,17 +25,29 @@ export const visibleBookings = ({ organizationId, onlyHost }: Access): Prisma.Bo
   ...(onlyHost ? hostedBy(onlyHost) : {}),
 });
 
-export type BookingFilterValues = { past: boolean; host: string; query: string };
+/** Auswahl über der Buchungsliste. „anfragen“ sind Termine, denen noch ein Gastgeber zustimmen muss. */
+const VIEWS = ["kommend", "vergangen", "anfragen"] as const;
+export type View = (typeof VIEWS)[number];
+
+export type BookingFilterValues = { view: View; host: string; query: string };
 
 /** Filter der Buchungsliste, gleich für Ansicht und Export */
 export function readBookingFilter(params: { zeit?: Param; host?: Param; suche?: Param }): BookingFilterValues {
-  return { past: text(params.zeit) === "vergangen", host: text(params.host), query: text(params.suche) };
+  return { view: VIEWS.find((v) => v === text(params.zeit)) ?? "kommend", host: text(params.host), query: text(params.suche) };
 }
 
-export function bookingsWhere(access: Access, { past, host, query }: BookingFilterValues, now = new Date()): Prisma.BookingWhereInput {
+export const openRequests = (access: Access, now = new Date()): Prisma.BookingWhereInput => ({ ...visibleBookings(access), status: "PENDING", startTime: { gt: now } });
+
+function inView(view: View, now: Date): Prisma.BookingWhereInput {
+  if (view === "vergangen") return { endTime: { lt: now } };
+  if (view === "anfragen") return { status: "PENDING", startTime: { gt: now } };
+  return { startTime: { gte: earliestStart(now) }, endTime: { gte: now } };
+}
+
+export function bookingsWhere(access: Access, { view, host, query }: BookingFilterValues, now = new Date()): Prisma.BookingWhereInput {
   return {
     ...visibleBookings(access),
-    ...(past ? { endTime: { lt: now } } : { startTime: { gte: earliestStart(now) }, endTime: { gte: now } }),
+    ...inView(view, now),
     ...(host ? { AND: hostedBy(host) } : {}),
     ...(query
       ? {

@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (blocked) return blocked;
 
   const filter = readBookingFilter(Object.fromEntries(req.nextUrl.searchParams));
-  const rows = bookingTable(bookingsWhere({ organizationId: org.id }, filter), { past: filter.past, timeZone: user.timeZone });
+  const rows = bookingTable(bookingsWhere({ organizationId: org.id }, filter), { newestFirst: filter.view === "vergangen", timeZone: user.timeZone });
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -24,6 +24,6 @@ export async function GET(req: NextRequest) {
       await rows.return();
     },
   });
-  const name = `buchungen-${filter.past ? "vergangen" : "kommend"}-${dayInZone(Date.now(), user.timeZone)}.csv`;
+  const name = `buchungen-${filter.view}-${dayInZone(Date.now(), user.timeZone)}.csv`;
   return fileResponse(body, { name, type: "text/csv" });
 }

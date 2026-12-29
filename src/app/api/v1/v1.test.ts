@@ -11,6 +11,8 @@ describe.skipIf(!hasDb)("REST-API", async () => {
   const list = await import("./bookings/route");
   const one = await import("./bookings/[id]/route");
   const types = await import("./event-types/route");
+  const confirm = await import("./bookings/[id]/confirm/route");
+  const decline = await import("./bookings/[id]/decline/route");
   const { createFixture, inDays } = await import("@/test/fixtures");
   let f: Awaited<ReturnType<typeof createFixture>>;
   let key = "";
@@ -64,6 +66,28 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     const texts = Object.fromEntries(mail.sendMail.mock.calls.map(([to, , text]) => [to, text]));
     expect(texts["kim@example.com"]).toContain("Grund: Feiertag");
     expect(texts[f.hosts[0].email!]).toContain(`${f.org.name} hat den Termin`);
+  });
+
+  it("beantwortet Anfragen", async () => {
+    const et = await f.eventType({ requiresConfirmation: true });
+    const { data: types_ } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(types_.find((t: { id: string }) => t.id === et.id)).toMatchObject({ requiresConfirmation: true });
+    const request = async (time: string) => {
+      const body = JSON.stringify({ eventTypeId: et.id, start: inDays(23, time).toISOString(), name: "Kim", email: "kim@example.com" });
+      return (await (await list.POST(req("bookings", { method: "POST", body }), undefined)).json()).data;
+    };
+    const [first, second] = [await request("09:00"), await request("11:00")];
+    expect(first).toMatchObject({ status: "PENDING", meetingUrl: null });
+    const open = await (await list.GET(req("bookings?status=PENDING"), undefined)).json();
+    expect(open.data.map((b: { id: string }) => b.id).sort()).toEqual([first.id, second.id].sort());
+
+    const answer = (route: typeof confirm, id: string, body?: object) =>
+      route.POST(req(`bookings/${id}`, { method: "POST", body: body && JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+    expect((await (await answer(confirm, first.id)).json()).data.status).toBe("CONFIRMED");
+    expect((await answer(confirm, first.id)).status).toBe(409);
+    expect((await answer(decline, second.id, { reason: "x".repeat(501) })).status).toBe(400);
+    expect((await (await answer(decline, second.id, { reason: "Betriebsferien" })).json()).data).toMatchObject({ status: "DECLINED", closedBy: "HOST", cancelReason: "Betriebsferien" });
+    expect((await answer(decline, "gibt-es-nicht")).status).toBe(404);
   });
 
   it("zeigt gelöschte Meeting-Typen nicht mehr", async () => {

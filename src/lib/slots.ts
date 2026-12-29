@@ -13,6 +13,7 @@ import {
   type Slot,
   type WeeklyHours,
 } from "@/lib/availability";
+import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { getBusy } from "@/lib/calendar";
 import { getBusyCached } from "@/lib/busyCache";
 import { holidayOverrides } from "@/lib/holidays";
@@ -44,7 +45,7 @@ const DAY_MS = 86_400_000;
 type BusyRow = { startTime: Date; endTime: Date; hostIds: string[]; bufferBeforeMin: number; bufferAfterMin: number };
 
 /**
- * Bestätigte Termine der Gastgeber, die in den Zeitraum hineinreichen, mit Pufferzeiten.
+ * Termine und offene Anfragen der Gastgeber, die in den Zeitraum hineinreichen, mit Pufferzeiten.
  * Die untere Grenze beim Beginn hält die Abfrage schnell: ohne sie liefe sie durch alle vergangenen Termine.
  */
 export async function bookingsByHost(
@@ -59,7 +60,7 @@ export async function bookingsByHost(
   const rows = await client.$queryRaw<BusyRow[]>`
     SELECT b."startTime", b."endTime", b."hostId" || b."coHostIds" AS "hostIds", e."bufferBeforeMin", e."bufferAfterMin"
     FROM "Booking" b JOIN "EventType" e ON e."id" = b."eventTypeId"
-    WHERE b."status" = 'CONFIRMED'
+    WHERE b."status" IN ('PENDING', 'CONFIRMED')
       AND b."startTime" >= ${startsAfter} AND b."startTime" < ${startsBefore} AND b."endTime" > ${endsAfter}
       AND (b."hostId" = ANY(${hostIds}) OR b."coHostIds" && ${hostIds})
       AND b."id" <> ${ignoreId ?? ""}`;
@@ -80,7 +81,7 @@ export function eventTimeZone(et: LoadedEventType) {
 type Occupancy = { busy: BusyInterval[]; full: Interval[] };
 
 /**
- * Was bei jedem Gastgeber schon belegt ist: bestätigte Termine und dazu die Tage und Wochen, an denen das
+ * Was bei jedem Gastgeber schon belegt ist: Termine, offene Anfragen und dazu die Tage und Wochen, an denen das
  * Limit des Meeting-Typs oder das eigene Tageslimit erreicht ist.
  */
 export async function occupancy(
@@ -99,7 +100,7 @@ export async function occupancy(
     bookingsByHost(hostIds, ...(byDay ? reach(2) : ([from, to] as const)), { ignoreId, client }),
     et.maxPerDay || et.maxPerWeek
       ? client.booking.findMany({
-          where: { eventTypeId: et.id, status: "CONFIRMED", startTime: { gte: weekFrom, lt: weekTo }, id: { not: ignoreId } },
+          where: { eventTypeId: et.id, status: { in: OPEN_STATUS }, startTime: { gte: weekFrom, lt: weekTo }, id: { not: ignoreId } },
           select: { startTime: true },
         })
       : [],

@@ -6,6 +6,8 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { openRequests } from "@/lib/bookingFilter";
+import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 import { switchOrganization } from "./team/actions";
@@ -16,6 +18,7 @@ export const viewport: Viewport = APP_VIEWPORT;
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, org, memberships } = await requireMember();
+  const requests = await db.booking.count({ where: openRequests({ organizationId: org.id, onlyHost: user.id }) });
   const bookingPage = `/${org.slug}`;
   const profile = (
     <div className="flex items-center gap-3">
@@ -59,7 +62,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </Link>
         </div>
         <nav aria-label="Hauptmenü" className="hidden flex-1 overflow-y-auto px-3 py-3 lg:block">
-          <NavLinks />
+          <NavLinks requests={requests} />
         </nav>
         <div className="hidden space-y-3 border-t border-line p-4 lg:block">
           <Link href={bookingPage} target="_blank" className="btn-secondary w-full">
@@ -71,7 +74,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </header>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-8 lg:py-10">{children}</main>
       <nav aria-label="Hauptmenü" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden">
-        <MobileNav>{profile}</MobileNav>
+        <MobileNav requests={requests}>{profile}</MobileNav>
       </nav>
     </div>
   );

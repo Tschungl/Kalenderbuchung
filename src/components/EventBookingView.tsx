@@ -1,4 +1,4 @@
-import { BookingCard } from "@/components/booking/BookingCard";
+import { BookingCard, type RescheduleInfo } from "@/components/booking/BookingCard";
 import { nowMs } from "@/lib/clock";
 import { LOCATION_LABEL, publicPlace } from "@/lib/conference";
 import { intakePlace, parseIntake } from "@/lib/intake";
@@ -16,8 +16,8 @@ export function EventBookingView({
   et: NonNullable<LoadedEventType>;
   embed?: boolean;
   homeHref?: string;
-  /** timeZone = Zeitzone der Person, die gebucht hat */
-  reschedule?: { token: string; currentLabel: string; moved: MovedBooking; timeZone: string };
+  /** timeZone = Zeitzone der Person, die gebucht hat; asRequest = ein Gastgeber muss der neuen Zeit zustimmen */
+  reschedule?: RescheduleInfo & { moved: MovedBooking; timeZone: string; asRequest: boolean };
 }) {
   const intake = parseIntake(et.intake);
   const asked = reschedule ? null : intakePlace(intake, negotiationAvailable());
@@ -41,12 +41,13 @@ export function EventBookingView({
       // Die meisten Besucher haben dieselbe Zeitzone wie der Gastgeber; bei allen anderen stellt der Browser gleich um
       rendered={{ now: nowMs(), timeZone: reschedule?.timeZone ?? eventTimeZone(et) }}
       confirmationText={org.confirmationText}
+      asRequest={reschedule ? reschedule.asRequest : et.requiresConfirmation}
       embed={embed}
       negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
       anrede={org.salutation}
       intake={asked === "chat" ? { intro: intake.intro } : undefined}
       questions={asked === "form" ? intake.questions : []}
-      reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel }}
+      reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel, pending: reschedule.pending }}
     />
   );
 }

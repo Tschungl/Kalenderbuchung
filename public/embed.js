@@ -6,7 +6,8 @@
  *
  * Popup-Variante: <a href="https://<app>/organisation/meeting-typ" data-kalender-popup>Termin buchen</a>
  * Name und E-Mail vorausfüllen: data-kalender-name="Kim Muster" data-kalender-email="kim@firma.de"
- * Nach einer Buchung wird auf window das Ereignis "kalender:booked" ausgelöst (detail: { start, event }).
+ * Nach einer Buchung wird auf window das Ereignis "kalender:booked" ausgelöst (detail: { start, event, pending }).
+ * pending ist true, wenn der Gastgeber den Termin noch bestätigen muss.
  */
 (function () {
   if (window.__kalenderEmbed) return;
@@ -89,7 +90,7 @@
       frame.style.minHeight = "0";
       frame.style.height = Math.max(300, Math.ceil(e.data.height)) + "px";
     } else if (e.data.type === "kalender:booked") {
-      window.dispatchEvent(new CustomEvent("kalender:booked", { detail: { start: e.data.start, event: e.data.event } }));
+      window.dispatchEvent(new CustomEvent("kalender:booked", { detail: { start: e.data.start, event: e.data.event, pending: e.data.pending === true } }));
     } else if (e.data.type === "kalender:close" && frame.closest("dialog")) {
       frame.closest("dialog").close();
     }

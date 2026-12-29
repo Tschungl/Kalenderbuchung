@@ -2,6 +2,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import type { Actor } from "@/lib/bookingEffects";
 import type { Access } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
@@ -41,19 +42,20 @@ export function accessOf({ org, user, membership }: { org: { id: string; members
   return { organizationId: org.id, onlyHost: canManage(membership.role) || org.membersSeeAll ? undefined : user.id };
 }
 
-/**
- * Darf die angemeldete Person den Termin fürs Team ändern? Gastgeber dürfen das bei ihren Terminen,
- * Inhaber und Admins bei allen. Ohne Anmeldung ist es ein Kunde.
- */
-export async function managesBooking(manageToken: string): Promise<boolean> {
+/** Gastgeber dürfen ihre eigenen Termine ändern, Inhaber und Admins alle. */
+export const mayEdit = (booking: { hostId: string; coHostIds: string[] }, userId: string, role: string) =>
+  canManage(role) || [booking.hostId, ...booking.coHostIds].includes(userId);
+
+/** Die angemeldete Person, wenn sie den Termin fürs Team ändern darf. Ohne Anmeldung ist es ein Kunde. */
+export async function editorOf(booking: { organizationId: string; hostId: string; coHostIds: string[] }): Promise<Actor | null> {
   const userId = (await auth())?.user?.id;
-  if (!userId) return false;
-  const booking = await db.booking.findUnique({
-    where: { manageToken },
-    select: { hostId: true, coHostIds: true, organization: { select: { memberships: { where: { userId }, select: { role: true } } } } },
+  if (!userId) return null;
+  const membership = await db.membership.findUnique({
+    where: { userId_organizationId: { userId, organizationId: booking.organizationId } },
+    select: { role: true, user: { select: { name: true, email: true } }, organization: { select: { name: true } } },
   });
-  const membership = booking?.organization.memberships[0];
-  return !!membership && (canManage(membership.role) || [booking.hostId, ...booking.coHostIds].includes(userId));
+  if (!membership || !mayEdit(booking, userId, membership.role)) return null;
+  return { userId, name: membership.user.name ?? membership.user.email ?? membership.organization.name };
 }
 
 /** Für Seiten, die nur Inhaber und Admins öffnen dürfen */

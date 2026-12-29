@@ -228,6 +228,8 @@ model EventType {
   maxPerWeek      Int?
   // So lange vor dem Beginn können Kunden noch selbst absagen und verschieben, 0 = bis zum Beginn
   changeNoticeMin Int             @default(0)
+  // Kunden stellen eine Anfrage, der Termin steht erst nach der Zusage eines Gastgebers
+  requiresConfirmation Boolean    @default(false)
   mode            SchedulingMode  @default(SINGLE)
   locationType    LocationType    @default(GOOGLE_MEET)
   locationValue   String?
@@ -267,8 +269,17 @@ model EventTypeHost {
 // ---------- Buchungen ----------
 
 enum BookingStatus {
+  PENDING    // Anfrage: Die Zeit ist reserviert, der Gastgeber muss noch zustimmen
   CONFIRMED
   CANCELLED
+  DECLINED   // Anfrage, aus der nichts wurde
+}
+
+// Durch wen ein Termin oder eine Anfrage weggefallen ist
+enum ClosedBy {
+  HOST
+  CUSTOMER
+  TIMEOUT   // Anfrage nicht rechtzeitig beantwortet
 }
 
 model Booking {
@@ -301,8 +312,15 @@ model Booking {
   intakeAnswers  Json?
   // Gesetzt, wenn diese Buchung eine verschobene ersetzt
   rescheduledFromId String?
+  // Abgesagt, verschoben oder abgelehnt
   cancelledAt    DateTime?
   cancelReason   String?       @db.Text
+  // null bei verschobenen und bei älteren Absagen
+  closedBy       ClosedBy?
+  // Geheimer Link, mit dem Gastgeber eine Anfrage beantworten (siehe src/lib/requests.ts)
+  approvalToken  String?       @unique
+  // Gastgeber wurden an die offene Anfrage erinnert
+  requestRemindedAt DateTime?
   // Geheimer Token für Absage/Verschiebung per Link
   manageToken    String        @unique @default(nanoid(32))
   notes          String?       @db.Text

@@ -12,6 +12,8 @@ const STATUS = {
   CLOSED: ["beendet", "bg-raised text-soft"],
 } as const;
 
+const REQUESTED = ["angefragt", "bg-warn-wash text-warn"] as const;
+
 export const metadata = { title: "Verhandlungen" };
 
 export default async function NegotiationsPage() {
@@ -24,12 +26,15 @@ export default async function NegotiationsPage() {
       ...(canManage(membership.role) ? {} : { eventType: { hosts: { some: { userId: user.id } } } }),
     },
     select: {
-      id: true, status: true, customerName: true, updatedAt: true, transcript: true, approvalToken: true,
+      id: true, status: true, bookingId: true, customerName: true, updatedAt: true, transcript: true, approvalToken: true,
       eventType: { select: { title: true } },
     },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
+  // Muss der Gastgeber noch zusagen, ist erst eine Anfrage entstanden
+  const pending = await db.booking.findMany({ where: { id: { in: negotiations.flatMap((n) => n.bookingId ?? []) }, status: "PENDING" }, select: { id: true } });
+  const requested = new Set(pending.map((b) => b.id));
   return (
     <div className="space-y-6">
       <h1 className="page-title">Verhandlungen</h1>
@@ -44,7 +49,7 @@ export default async function NegotiationsPage() {
       </p>
       <div className="space-y-3">
         {negotiations.map((n) => {
-          const [label, cls] = STATUS[n.status];
+          const [label, cls] = n.bookingId && requested.has(n.bookingId) ? REQUESTED : STATUS[n.status];
           const transcript = n.transcript as unknown as TranscriptEntry[];
           return (
             <details key={n.id} className="card p-0">

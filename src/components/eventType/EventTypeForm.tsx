@@ -8,6 +8,7 @@ import { DurationField } from "@/components/ui/DurationField";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { Section } from "@/components/ui/Section";
 import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
 import { MAX_DURATION_MIN } from "@/lib/availability";
 import type { ActionState } from "@/lib/formAction";
 import type { IntakeConfig } from "@/lib/intake";
@@ -23,6 +24,7 @@ export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
+  | "requiresConfirmation"
 > & { hosts: Host[]; intake: IntakeConfig; negotiation: NegotiationRules };
 
 const DURATIONS = [15, 30, 45, 60, 90];
@@ -132,6 +134,14 @@ export function EventTypeForm({
 
       <Section title="Gastgeber" text="Wer die Termine annimmt. Freie Zeiten kommen aus den Kalendern dieser Personen.">
         <HostPicker members={members} mode={et.mode} hosts={et.hosts} />
+        <div className="border-t border-line pt-5">
+          <Switch
+            name="requiresConfirmation"
+            label="Jeden Termin erst bestätigen"
+            hint="Kunden stellen eine Anfrage und die Zeit ist reserviert. Der Termin steht, sobald ein Gastgeber zusagt."
+            defaultChecked={et.requiresConfirmation}
+          />
+        </div>
       </Section>
 
       <Section title="Buchbare Zeiten" text="Grenzen zusätzlich zu den Arbeitszeiten der Gastgeber.">

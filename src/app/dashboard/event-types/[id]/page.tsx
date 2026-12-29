@@ -27,7 +27,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
   ]);
   if (!found) notFound();
   const { title, slug, active, negotiation, intake, hosts, description, durationMin, bufferBeforeMin, bufferAfterMin } = found;
-  const { minNoticeMin, maxDaysAhead, slotStepMin, mode, locationType, locationValue, maxGuests, listed, maxPerDay, maxPerWeek, changeNoticeMin } = found;
+  const { minNoticeMin, maxDaysAhead, slotStepMin, mode, locationType, locationValue, maxGuests, listed, maxPerDay, maxPerWeek, changeNoticeMin, requiresConfirmation } = found;
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -49,7 +49,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         action={updateEventType.bind(null, id)}
         values={{
           title, slug, description, durationMin, bufferBeforeMin, bufferAfterMin, minNoticeMin, maxDaysAhead, slotStepMin,
-          mode, locationType, locationValue, maxGuests, active, listed, maxPerDay, maxPerWeek, changeNoticeMin, hosts,
+          mode, locationType, locationValue, maxGuests, active, listed, maxPerDay, maxPerWeek, changeNoticeMin, requiresConfirmation, hosts,
           intake: parseIntake(intake),
           negotiation: parseRules(negotiation),
         }}

@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
+import { openRequests, visibleBookings } from "@/lib/bookingFilter";
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
 import { addDays } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
@@ -28,25 +29,27 @@ function greeting(hour: number, name: string | null) {
   return `${hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend"}${called ? `, ${called}` : ""}`;
 }
 
+/** So viele offene Anfragen zeigt die Startseite */
+const MAX_REQUESTS = 5;
+
 export default async function OverviewPage() {
   const { org, user, membership } = await requireMember();
   const manager = canManage(membership.role);
   const now = new Date();
   const today = dayInZone(now.getTime(), user.timeZone);
-  const mine: Prisma.BookingWhereInput = {
-    organizationId: org.id,
-    status: "CONFIRMED",
-    OR: [{ hostId: user.id }, { coHostIds: { has: user.id } }],
-  };
-  const [eventTypes, next, leftToday, failed, me] = await Promise.all([
+  const access = { organizationId: org.id, onlyHost: user.id };
+  const mine: Prisma.BookingWhereInput = { ...visibleBookings(access), status: "CONFIRMED" };
+  const details = { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } } satisfies Prisma.BookingInclude;
+  const [eventTypes, requests, next, leftToday, failed, me] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
+    db.booking.findMany({ where: openRequests(access, now), include: details, orderBy: { startTime: "asc" }, take: MAX_REQUESTS + 1 }),
     db.booking.findMany({
       where: { ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } },
-      include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
+      include: details,
       orderBy: { startTime: "asc" },
       take: 4,
     }),
@@ -88,7 +91,19 @@ export default async function OverviewPage() {
         </div>
       )}
 
-      {manager && next.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
+      {requests.length > 0 && (
+        <section>
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="section-title">Wartet auf deine Bestätigung</h2>
+            {requests.length > MAX_REQUESTS && <WarmLink href="/dashboard/bookings?zeit=anfragen" className="link text-sm">Alle Anfragen</WarmLink>}
+          </div>
+          <div className="card border-warn/40 p-0">
+            <DayGroups bookings={requests.slice(0, MAX_REQUESTS)} timeZone={user.timeZone} details />
+          </div>
+        </section>
+      )}
+
+      {manager && next.length === 0 && requests.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
 
       {failed.length > 0 && (
         <section className="rounded-2xl bg-warn-wash p-5">
@@ -117,14 +132,7 @@ export default async function OverviewPage() {
           <WarmLink href="/dashboard/bookings" className="link text-sm">Alle Buchungen</WarmLink>
         </div>
         <div className="card p-0">
-          {groupBookingsByDay(next, user.timeZone).map((g) => (
-            <div key={g.day} className="border-line [&+&]:border-t">
-              <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>
-              {g.bookings.map((b) => (
-                <BookingRow key={b.id} booking={b} timeZone={user.timeZone} editable />
-              ))}
-            </div>
-          ))}
+          <DayGroups bookings={next} timeZone={user.timeZone} />
           {next.length === 0 && (
             <p className="px-5 py-6 text-soft">Keine kommenden Termine. Teile den Link zu deiner Buchungsseite, dann können Kunden direkt buchen.</p>
           )}
@@ -152,6 +160,7 @@ export default async function OverviewPage() {
                 <p className="font-semibold">
                   {manager ? <WarmLink href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</WarmLink> : et.title}
                   {!et.active ? <span className="badge ml-2 bg-raised text-soft">pausiert</span> : !et.listed && <span className="badge ml-2 bg-raised text-soft">nur mit Link</span>}
+                  {et.requiresConfirmation && <span className="badge ml-2 bg-raised text-soft">mit Bestätigung</span>}
                 </p>
                 <p className="text-sm text-muted">
                   {MODE_LABEL[et.mode]} · {et.hosts.map((h) => h.user.name ?? h.user.email).join(", ")}
@@ -182,4 +191,14 @@ export default async function OverviewPage() {
       </section>
     </div>
   );
+}
+
+/** Eigene Termine nach Tagen, in einer gemeinsamen Karte */
+function DayGroups({ bookings, timeZone, details }: { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string; details?: boolean }) {
+  return groupBookingsByDay(bookings, timeZone).map((g) => (
+    <div key={g.day} className="border-line [&+&]:border-t">
+      <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>
+      {g.bookings.map((b) => <BookingRow key={b.id} booking={b} timeZone={timeZone} details={details} editable />)}
+    </div>
+  ));
 }

@@ -19,6 +19,18 @@ export function Confirmation({
   anrede?: Anrede;
 }) {
   const tx = t(anrede);
+  if (result.pending) {
+    return (
+      <div className="flex min-h-[20rem] max-w-md flex-col justify-center">
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-accent-wash text-accent-text">
+          <Icon name="mail" className="h-7 w-7" />
+        </span>
+        <h2 className="mt-5 text-2xl font-bold">{rescheduled ? "Die neue Zeit ist angefragt" : "Die Anfrage ist gesendet"}</h2>
+        <p className="mt-2 text-soft">{tx.waitForConfirmation}{result.keepsOldTime && ` ${tx.oldTimeStands}`}</p>
+        <ManageLink token={result.manageToken} embed={embed}>Anfrage ändern oder zurückziehen</ManageLink>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-[20rem] max-w-md flex-col justify-center">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-good-wash text-good">
@@ -42,13 +54,15 @@ export function Confirmation({
         </p>
       )}
       <CalendarLinks links={result.calendarLinks} className="mt-6" />
-      {result.changeable && (
-        <p className="mt-8">
-          <a href={`/booking/${result.manageToken}`} target={embed ? "_blank" : undefined} rel="noreferrer" className="btn-secondary">
-            Termin verschieben oder absagen
-          </a>
-        </p>
-      )}
+      {result.changeable && <ManageLink token={result.manageToken} embed={embed}>Termin verschieben oder absagen</ManageLink>}
     </div>
+  );
+}
+
+function ManageLink({ token, embed, children }: { token: string; embed?: boolean; children: string }) {
+  return (
+    <p className="mt-8">
+      <a href={`/booking/${token}`} target={embed ? "_blank" : undefined} rel="noreferrer" className="btn-secondary">{children}</a>
+    </p>
   );
 }

@@ -1,13 +1,23 @@
 import { createHmac, randomBytes, randomUUID } from "crypto";
+import type { ClosedBy } from "@prisma/client";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import { postToCustomer } from "@/lib/security/outbound";
 
-export const WEBHOOK_EVENTS = ["booking.created", "booking.cancelled", "booking.rescheduled", "negotiation.approval_requested"] as const;
+export const WEBHOOK_EVENTS = [
+  "booking.requested",
+  "booking.created",
+  "booking.declined",
+  "booking.cancelled",
+  "booking.rescheduled",
+  "negotiation.approval_requested",
+] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 export const WEBHOOK_EVENT_LABEL: Record<WebhookEvent, string> = {
+  "booking.requested": "Termin angefragt",
   "booking.created": "Termin gebucht",
+  "booking.declined": "Anfrage abgelehnt oder verfallen",
   "booking.cancelled": "Termin abgesagt",
   "booking.rescheduled": "Termin verschoben",
   "negotiation.approval_requested": "Freigabe für Ausnahmezeit angefragt",
@@ -35,6 +45,9 @@ type BookingForPayload = {
   eventTypeId: string;
   attendees?: { name: string; email: string; isGuest: boolean }[];
   intakeAnswers?: unknown;
+  cancelReason: string | null;
+  closedBy: ClosedBy | null;
+  rescheduledFromId: string | null;
 };
 
 export function bookingPayload(b: BookingForPayload) {
@@ -49,6 +62,9 @@ export function bookingPayload(b: BookingForPayload) {
     notes: b.notes,
     intakeAnswers: Array.isArray(b.intakeAnswers) ? b.intakeAnswers : undefined,
     attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, isGuest: a.isGuest })),
+    rescheduledFromId: b.rescheduledFromId,
+    cancelReason: b.cancelReason,
+    closedBy: b.closedBy,
   };
 }
 

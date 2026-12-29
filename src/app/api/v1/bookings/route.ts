@@ -12,7 +12,7 @@ import { bookingFields, dayOrInstantSchema } from "@/lib/validation";
 const ListQuery = z.object({
   from: dayOrInstantSchema.optional(),
   to: dayOrInstantSchema.optional(),
-  status: z.enum(["CONFIRMED", "CANCELLED"]).optional(),
+  status: z.enum(["PENDING", "CONFIRMED", "CANCELLED", "DECLINED"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().max(200).optional(),
 });
@@ -49,7 +49,10 @@ export const GET = withApiKey(async (req, org) => {
 
 const CreateBody = z.object({ eventTypeId: z.string().min(1), ...bookingFields });
 
-/** POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen, auch der Pflichtfragen) */
+/**
+ * POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen, auch der Pflichtfragen).
+ * Verlangt der Meeting-Typ eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING).
+ */
 export const POST = withApiKey(async (req, org) => {
   const parsed = CreateBody.safeParse(await readJson(req));
   if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });

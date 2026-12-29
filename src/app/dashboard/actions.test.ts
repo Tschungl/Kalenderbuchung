@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hasDb = !!process.env.DATABASE_URL;
-const session = vi.hoisted(() => ({ requireMember: vi.fn(), requireManager: vi.fn(), canManage: (role: string) => role !== "MEMBER" }));
+const session = vi.hoisted(() => ({ requireMember: vi.fn(), requireManager: vi.fn() }));
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._args: string[]) => true) }));
-vi.mock("@/lib/session", () => session);
+vi.mock("@/lib/session", async (orig) => ({ ...(await orig<typeof import("@/lib/session")>()), ...session }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), redirect: vi.fn() }));

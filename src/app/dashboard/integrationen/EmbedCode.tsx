@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Select } from "@/components/ui/Select";
+import { useEarlyInput } from "@/components/ui/useEarlyInput";
 
 const KINDS = {
   seite: ["In der Seite", "Der Kalender steht direkt auf deiner Webseite."],
@@ -22,10 +23,11 @@ function code(kind: Kind, base: string, path: string) {
 export function EmbedCode({ base, orgSlug, events }: { base: string; orgSlug: string; events: { slug: string; title: string }[] }) {
   const [slug, setSlug] = useState(events[0]?.slug);
   const [kind, setKind] = useState<Kind>("seite");
+  const fields = useEarlyInput<HTMLDivElement>();
   if (!slug) return <p className="text-sm text-muted">Lege zuerst einen Meeting-Typ an, der auf der Buchungsseite sichtbar ist.</p>;
   const value = code(kind, base, `${orgSlug}/${slug}`);
   return (
-    <>
+    <div ref={fields} className="space-y-5">
       <div>
         <label className="label" htmlFor="embedEvent">Meeting-Typ</label>
         <Select id="embedEvent" value={slug} onChange={(e) => setSlug(e.target.value)}>
@@ -48,6 +50,6 @@ export function EmbedCode({ base, orgSlug, events }: { base: string; orgSlug: st
         <pre className="mb-2 whitespace-pre-wrap rounded-lg bg-raised p-3 text-xs leading-relaxed [overflow-wrap:anywhere]"><code>{value}</code></pre>
         <CopyButton value={value} label="Code kopieren" className="btn-secondary" />
       </div>
-    </>
+    </div>
   );
 }

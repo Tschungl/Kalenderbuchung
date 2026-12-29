@@ -10,6 +10,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
 - **Eigene Fragen** im Buchungsformular pro Meeting-Typ: Text, Telefonnummer, Auswahl, Häkchen oder eine weitere Person, Pflicht oder freiwillig. Die Antworten stehen im Kalender, in der Mail an den Gastgeber, in der Übersicht, im Webhook und im Export.
 - Bestätigungsmail mit Link zum Verschieben oder Absagen, auf Wunsch nur bis zu einer Frist vor dem Termin; Erinnerungsmails vorher (Zeitpunkte wählbar)
+- **Mit Bestätigung** (pro Meeting-Typ): Kunden stellen eine Anfrage, die Zeit ist sofort reserviert, und der Termin steht mit der Zusage. Gastgeber antworten im Dashboard oder über den Link in der Mail, ohne Antwort verfällt die Anfrage. Beim Verschieben gilt der alte Termin, bis die neue Zeit bestätigt ist.
 - Nach der Buchung mit einem Klick in den eigenen Kalender: Google, Outlook, Apple und andere
 - Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
@@ -184,7 +185,7 @@ Im Dashboard unter „Integrationen“ steht fertiger Code, zum Beispiel:
 <script src="https://termine.example.com/embed.js" async></script>
 ```
 
-Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht gibt es mit `<a href="…/firma/beratung" data-kalender-popup>Termin buchen</a>`. Nach einer Buchung löst die Seite das Ereignis `kalender:booked` auf `window` aus.
+Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht gibt es mit `<a href="…/firma/beratung" data-kalender-popup>Termin buchen</a>`. Nach einer Buchung löst die Seite das Ereignis `kalender:booked` auf `window` aus. Muss der Gastgeber noch zustimmen, steht darin `pending: true`.
 
 Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
 
@@ -200,7 +201,11 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 | POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `answers`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
+| POST | `/api/v1/bookings/:id/confirm` | Anfrage bestätigen |
+| POST | `/api/v1/bookings/:id/decline` | Anfrage ablehnen. `reason` (optional) steht in der Mail an den Kunden |
 | DELETE | `/api/v1/bookings/:id?reason=…` | Absagen, Kalender-Event wird mitgelöscht. Der Grund (optional) steht in den Mails |
+
+Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting-Typen mit `requiresConfirmation` zuerst `PENDING` und ohne Zusage `DECLINED`. `closedBy` sagt, wer sie beendet hat: `HOST`, `CUSTOMER` oder bei abgelaufener Frist `TIMEOUT`.
 
 `answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
 
@@ -208,7 +213,7 @@ Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Er
 
 ## Webhooks
 
-Ereignisse: `booking.created`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`.
+Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
 
 Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden.
@@ -232,6 +237,8 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/holidays.ts` | Gesetzliche Feiertage |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
+| `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
+| `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
 | `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |
 | `src/lib/bookingExport.ts`, `src/lib/csv.ts` | Buchungen als Tabelle |

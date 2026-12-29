@@ -1,4 +1,7 @@
-/** Zahlen für die Statistik. Gezählt wird in der Datenbank, damit die Seite auch bei sehr vielen Buchungen schnell bleibt. */
+/**
+ * Zahlen für die Statistik. Gezählt wird in der Datenbank, damit die Seite auch bei sehr vielen Buchungen schnell
+ * bleibt. Anfragen zählen erst mit, wenn ein Gastgeber zugesagt hat.
+ */
 import { addDays, addMonths, formatDay, formatMonth, monthOf } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { dateFormat } from "@/lib/format";
@@ -92,17 +95,18 @@ export async function loadStats(organizationId: string, key: PeriodKey, timeZone
              date_part('isodow', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS weekday,
              date_part('hour', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS hour,
              count(*)::int AS count
-      FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${since}
+      FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${since} AND "status" IN ('CONFIRMED', 'CANCELLED')
       GROUP BY 1, 2, 3, 4, 5, 6`,
     db.$queryRaw<Day[]>`
       SELECT day::text, count FROM (
         SELECT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::date AS day, count(*)::int AS count
-        FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${midnight(period.previous.from)} AND "rescheduledFromId" IS NULL
+        FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${midnight(period.previous.from)} AND "rescheduledFromId" IS NULL AND "status" IN ('CONFIRMED', 'CANCELLED')
         GROUP BY 1
       ) d`,
     db.$queryRaw<[{ count: number }]>`
       SELECT count(*)::int AS count FROM "Booking" r JOIN "Booking" b ON b."id" = r."rescheduledFromId"
-      WHERE r."organizationId" = ${organizationId} AND r."createdAt" >= ${since} AND b."createdAt" >= ${since} AND b."status" = 'CANCELLED'`,
+      WHERE r."organizationId" = ${organizationId} AND r."createdAt" >= ${since} AND b."createdAt" >= ${since}
+        AND r."status" IN ('CONFIRMED', 'CANCELLED') AND b."status" = 'CANCELLED'`,
     db.negotiation.groupBy({ by: ["status"], where: { organizationId, createdAt: { gte: since } }, _count: true }),
   ]);
   const inState = (status?: string) => sum(negotiations.filter((n) => !status || n.status === status), (n) => n._count);
