@@ -1,7 +1,19 @@
 import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
-import { decideApproval } from "@/lib/negotiation/approval";
+import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
+
+const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
+  gebucht: { title: "Freigegeben und gebucht", text: "Der Termin steht im Kalender, der Kunde ist eingeladen." },
+  abgelehnt: { title: "Abgelehnt", text: "Der Kunde ist informiert und kann eine andere Zeit wählen." },
+  belegt: {
+    title: "Diese Zeit ist inzwischen belegt",
+    text: "Der Termin wurde nicht gebucht. Der Kunde ist informiert und kann eine andere Zeit wählen.",
+  },
+  erledigt: { title: "Schon erledigt", text: "Diese Anfrage ist nicht mehr offen. Du musst nichts weiter tun." },
+};
+
+export const metadata = { title: "Ausnahmezeit freigeben" };
 
 /**
  * Freigabe-Seite für den Gastgeber. Die Entscheidung läuft über Buttons (POST),
@@ -16,24 +28,28 @@ export default async function ApprovalPage({
 }) {
   const { token } = await params;
   const { ergebnis } = await searchParams;
-  if (ergebnis) {
-    return (
-      <main className="mx-auto max-w-lg px-6 py-16">
-        <div className="card"><p>{ergebnis}</p></div>
-      </main>
-    );
-  }
   const neg = await db.negotiation.findUnique({
     where: { approvalToken: token },
     include: { eventType: { include: { hosts: { include: { user: true } } } } },
   });
-  if (!neg || !neg.pendingStart) notFound();
+  if (!neg?.pendingStart) {
+    // Nach der Entscheidung gibt es das Token nicht mehr, dann zählt nur noch das Ergebnis
+    const result = Object.hasOwn(RESULT, ergebnis ?? "") ? RESULT[ergebnis as ApprovalResult] : null;
+    if (!result) notFound();
+    return (
+      <main className="mx-auto max-w-lg px-6 py-16">
+        <div className="card space-y-2">
+          <h1 className="text-xl font-semibold">{result.title}</h1>
+          <p className="text-soft">{result.text}</p>
+        </div>
+      </main>
+    );
+  }
   const hostTz = neg.eventType.hosts[0]?.user.timeZone ?? "Europe/Berlin";
 
   async function decide(approve: boolean) {
     "use server";
-    const result = await decideApproval(token, approve);
-    redirect(`/verhandlung/freigabe/${token}?ergebnis=${encodeURIComponent(result.message)}`);
+    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve)}`);
   }
 
   return (

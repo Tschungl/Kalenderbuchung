@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSlotsForEventType, loadEventTypeById } from "@/lib/slots";
 import { withApiKey } from "@/lib/integrations/api";
+import { dayOrInstantSchema } from "@/lib/validation";
 
-const Query = z.object({ eventTypeId: z.string().min(1), from: z.coerce.date(), to: z.coerce.date() });
+const Query = z.object({ eventTypeId: z.string().min(1), from: dayOrInstantSchema, to: dayOrInstantSchema });
 
 /** GET /api/v1/slots?eventTypeId=...&from=ISO&to=ISO */
 export const GET = withApiKey(async (req, org) => {

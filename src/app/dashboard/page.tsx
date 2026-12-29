@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { appUrl } from "@/lib/booking";
 import { db } from "@/lib/db";
+import { mailEnabled } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
 import { toggleEventType } from "./actions";
 
@@ -35,6 +36,13 @@ export default async function OverviewPage() {
         <h1 className="page-title">Übersicht</h1>
         <CopyButton value={base} label="Link zur Buchungsseite kopieren" className="btn-secondary" />
       </div>
+
+      {manager && !mailEnabled() && (
+        <p className="rounded-xl bg-warn-wash p-4 text-sm text-warn">
+          Auf diesem Server ist kein E-Mail-Versand eingerichtet. Kunden bekommen deshalb keine Bestätigungen und Erinnerungen,
+          nur die Einladung aus dem Kalender. Zum Einrichten SMTP_HOST und die zugehörigen Werte setzen.
+        </p>
+      )}
 
       <section>
         <div className="mb-3 flex items-baseline justify-between">

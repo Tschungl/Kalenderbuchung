@@ -5,10 +5,12 @@ import { createBooking } from "@/lib/booking";
 import { loadEventTypeById } from "@/lib/slots";
 import { withApiKey } from "@/lib/integrations/api";
 import { bookingPayload } from "@/lib/integrations/webhooks";
+import { readJson } from "@/lib/security/http";
+import { bookingFields, dayOrInstantSchema } from "@/lib/validation";
 
 const ListQuery = z.object({
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  from: dayOrInstantSchema.optional(),
+  to: dayOrInstantSchema.optional(),
   status: z.enum(["CONFIRMED", "CANCELLED"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -31,28 +33,11 @@ export const GET = withApiKey(async (req, org) => {
   return NextResponse.json({ data: bookings.map(bookingPayload) });
 });
 
-const CreateBody = z.object({
-  eventTypeId: z.string().min(1),
-  start: z.coerce.date(),
-  name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email(),
-  timeZone: z.string().min(1).default("Europe/Berlin"),
-  // Gäste als E-Mail oder als { name, email }
-  guests: z
-    .array(
-      z.union([
-        z.string().trim().email(),
-        z.object({ email: z.string().trim().email(), name: z.string().trim().max(120).optional() }),
-      ]),
-    )
-    .max(20)
-    .default([]),
-  notes: z.string().max(2000).optional(),
-});
+const CreateBody = z.object({ eventTypeId: z.string().min(1), ...bookingFields });
 
 /** POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen) */
 export const POST = withApiKey(async (req, org) => {
-  const parsed = CreateBody.safeParse(await req.json().catch(() => null));
+  const parsed = CreateBody.safeParse(await readJson(req));
   if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });
   const { eventTypeId, ...data } = parsed.data;
   const et = await loadEventTypeById(eventTypeId);

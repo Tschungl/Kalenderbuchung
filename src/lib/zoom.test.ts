@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { decryptSecret } from "@/lib/security/crypto";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -91,7 +92,8 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
     expect(calInput).toMatchObject({ withMeet: false, location: "https://zoom.us/j/81234567890" });
     expect(calInput.description).toContain("Zoom: https://zoom.us/j/81234567890");
     const conn = await db.zoomConnection.findUnique({ where: { userId } });
-    expect(conn?.accessToken).toBe("neu");
+    expect(conn?.accessToken).toMatch(/^enc1:/); // verschlüsselt gespeichert
+    expect(decryptSecret(conn?.accessToken)).toBe("neu");
 
     await cancelBooking(booking.manageToken);
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).includes("/meetings/81234567890") && i?.method === "DELETE")).toBe(true);

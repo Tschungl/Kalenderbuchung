@@ -56,14 +56,26 @@ cp .env.example .env
 # In .env setzen:
 #   APP_URL=https://termine.example.com   AUTH_URL=https://termine.example.com
 #   APP_DOMAIN=termine.example.com        ACME_EMAIL=du@example.com
-#   AUTH_SECRET=$(openssl rand -base64 32)
+#   AUTH_SECRET und ENCRYPTION_KEY: je ein eigener Wert aus  openssl rand -base64 32
+#   POSTGRES_PASSWORD: eigenes Passwort, vor dem ersten Start
+#   APP_BIND=127.0.0.1
 #   Google- (und optional Microsoft-)Zugangsdaten, SMTP, ANTHROPIC_API_KEY
 docker compose --profile proxy up -d --build
 ```
 
 Das startet Datenbank, App und den Reverse Proxy Caddy. Caddy holt die HTTPS-Zertifikate automatisch, auch für die eigenen Domains der Kunden (nur für geprüfte Domains). Datenbank-Migrationen laufen beim Start der App. Updates: `git pull && docker compose --profile proxy up -d --build`.
 
-Datensicherung: `docker compose exec db pg_dump -U kalender kalender > backup.sql`.
+Beim Start schreibt die App Hinweise ins Protokoll (`docker compose logs app`), falls eine wichtige Einstellung fehlt oder unsicher ist. `/api/health` antwortet mit 200, solange App und Datenbank laufen, und eignet sich für Überwachungsdienste.
+
+Datensicherung: `docker compose exec db pg_dump -U kalender kalender > backup.sql`. `AUTH_SECRET` und `ENCRYPTION_KEY` getrennt davon aufbewahren.
+
+## Sicherheit
+
+- **Zugänge verschlüsselt:** Kalender- und Zoom-Zugänge sowie Webhook-Geheimnisse liegen mit AES-256-GCM verschlüsselt in der Datenbank, von Anmeldungen nur Prüfsummen. Bestehende Daten stellt die App beim Start selbst um. Wer danach zu einer Version vor dieser Umstellung zurückgeht, muss sich neu anmelden und Zoom neu verbinden.
+- **Schutz vor Massenanfragen:** Buchen, Absagen, KI-Gespräche, freie Zeiten und REST-API sind pro Anschluss oder Organisation begrenzt (`src/lib/security/rateLimit.ts`). Damit die Adresse der Besucher stimmt, muss `TRUSTED_PROXIES` zur Zahl der Reverse Proxys passen.
+- **Kopfzeilen:** Jede Seite läuft mit strenger Content Security Policy: Nur Skripte der App mit Einmal-Kennung werden ausgeführt. Nur `/embed/…` darf in fremde Webseiten eingebettet werden.
+- **Webhooks** erreichen nur öffentliche https-Adressen. Geprüft wird die tatsächlich benutzte IP-Adresse.
+- **Einladungen** nimmt die App nur dann von selbst an, wenn die E-Mail-Adresse bewiesen ist. Das ist sie bei Google, bei Microsoft nur mit fester Mandanten-ID in `AUTH_MICROSOFT_ENTRA_ID_ISSUER`. Sonst zählt der Link aus der Einladungsmail.
 
 ## Google einrichten
 
@@ -144,6 +156,8 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
 | DELETE | `/api/v1/bookings/:id` | Absagen, Kalender-Event wird mitgelöscht |
 
+Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
+
 ## Webhooks
 
 Ereignisse: `booking.created`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`.
@@ -165,7 +179,8 @@ Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `
 | `src/lib/negotiation/` | KI-Verhandlung: Regeln, Agent, Freigaben |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
 | `src/lib/reminders.ts` | Erinnerungsmails (Takt startet in `src/instrumentation.ts`) |
-| `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains |
+| `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
+| `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains, Sicherheits-Kopfzeilen pro Aufruf |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
 | `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |

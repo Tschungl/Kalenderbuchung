@@ -29,16 +29,25 @@ export async function uniqueOrgSlug(base: string): Promise<string> {
 
 /**
  * Wird beim ersten Login aufgerufen.
- * Wer eingeladen wurde, tritt den einladenden Organisationen bei.
+ * Wer eingeladen wurde, tritt den einladenden Organisationen bei. Das geht nur von selbst, wenn die
+ * E-Mail-Adresse bewiesen ist; sonst zählt allein der Link aus der Einladungsmail.
  * Alle anderen bekommen eine eigene Organisation mit erstem Meeting-Typ.
  */
-export async function bootstrapNewUser(user: { id: string; name?: string | null; email?: string | null }) {
+export async function bootstrapNewUser(
+  user: { id: string; name?: string | null; email?: string | null },
+  { emailProven = true }: { emailProven?: boolean } = {},
+) {
   await db.schedule.create({
     data: { userId: user.id, timeZone: "Europe/Berlin", weekly: DEFAULT_WEEKLY },
   });
 
-  const accepted = user.email ? await acceptPendingInvitations(user.id, user.email) : 0;
-  if (accepted > 0) return null;
+  if (user.email) {
+    if (emailProven) {
+      if ((await acceptPendingInvitations(user.id, user.email)) > 0) return null;
+    } else if (await db.invitation.count({ where: openInvitation(user.email) })) {
+      return null;
+    }
+  }
 
   const displayName = user.name || user.email?.split("@")[0] || "Mein Team";
   const slug = await uniqueOrgSlug(displayName);
@@ -60,29 +69,43 @@ export async function bootstrapNewUser(user: { id: string; name?: string | null;
   });
 }
 
+const openInvitation = (email: string) => ({ email: email.toLowerCase(), acceptedAt: null, expiresAt: { gt: new Date() } });
+
 /** Nimmt alle offenen, gültigen Einladungen für diese E-Mail an. Gibt die Anzahl zurück. */
 export async function acceptPendingInvitations(userId: string, email: string) {
-  const invitations = await db.invitation.findMany({
-    where: { email: email.toLowerCase(), acceptedAt: null, expiresAt: { gt: new Date() } },
-  });
-  for (const inv of invitations) {
-    await acceptInvitation(inv.id, userId);
+  let accepted = 0;
+  for (const inv of await db.invitation.findMany({ where: openInvitation(email), select: { id: true } })) {
+    if (await acceptInvitation(inv.id, userId)) accepted++;
   }
-  return invitations.length;
+  return accepted;
 }
 
+/** Jede Einladung gilt genau einmal, auch wenn zwei Personen den Link gleichzeitig benutzen. */
 export async function acceptInvitation(invitationId: string, userId: string) {
-  const inv = await db.invitation.findUnique({ where: { id: invitationId } });
-  if (!inv || inv.acceptedAt || inv.expiresAt < new Date()) return null;
   return db.$transaction(async (tx) => {
-    const membership = await tx.membership.upsert({
+    const { count } = await tx.invitation.updateMany({
+      where: { id: invitationId, acceptedAt: null, expiresAt: { gt: new Date() } },
+      data: { acceptedAt: new Date() },
+    });
+    if (!count) return null;
+    const inv = await tx.invitation.findUniqueOrThrow({ where: { id: invitationId } });
+    return tx.membership.upsert({
       where: { userId_organizationId: { userId, organizationId: inv.organizationId } },
       create: { userId, organizationId: inv.organizationId, role: inv.role },
       update: {},
     });
-    await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } });
-    return membership;
   });
 }
 
 export const CURRENT_ORG_COOKIE = "current_org";
+
+/** Merkt sich, in welcher Organisation jemand gerade arbeitet (für cookies().set) */
+export const currentOrgCookie = (organizationId: string) => ({
+  name: CURRENT_ORG_COOKIE,
+  value: organizationId,
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: (process.env.APP_URL ?? process.env.AUTH_URL ?? "").startsWith("https://"),
+  path: "/",
+  maxAge: 31536000,
+});

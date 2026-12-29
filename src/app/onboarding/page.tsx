@@ -3,18 +3,24 @@ import { auth } from "@/auth";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { createOrganization } from "../dashboard/team/actions";
 
+export const metadata = { title: "Organisation anlegen" };
+
 export default async function OnboardingPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   return (
-    <main className="mx-auto max-w-md px-6 py-24">
-      <ActionForm action={createOrganization} className="card space-y-4">
-        <h1 className="text-2xl font-semibold">Organisation anlegen</h1>
-        <p className="text-sm text-soft">
-          Du bist aktuell in keiner Organisation. Lege eine eigene an oder nimm eine Einladung per E-Mail an.
+    <main className="mx-auto max-w-md space-y-6 px-6 py-24">
+      <div className="card space-y-2">
+        <h1 className="text-2xl font-semibold">Wurdest du eingeladen?</h1>
+        <p className="text-soft">
+          Dann öffne den Link in deiner Einladungsmail. Danach bist du im Team. Angemeldet bist du als {session.user.email}.
         </p>
-        <input className="input" name="name" placeholder="Name deiner Firma oder deines Teams" required />
-        <SubmitButton className="btn w-full">Anlegen</SubmitButton>
+      </div>
+      <ActionForm action={createOrganization} className="card space-y-4">
+        <h2 className="text-xl font-semibold">Oder eine eigene Organisation anlegen</h2>
+        <label className="label" htmlFor="name">Name deiner Firma oder deines Teams</label>
+        <input className="input" id="name" name="name" required maxLength={120} />
+        <SubmitButton className="btn w-full" busy="Wird angelegt…">Anlegen</SubmitButton>
       </ActionForm>
     </main>
   );

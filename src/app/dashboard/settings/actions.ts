@@ -46,12 +46,14 @@ export const setCustomDomain = formAction(async (formData: FormData) => {
   const domain = normalizeDomain(String(formData.get("domain") ?? ""));
   if (!domain) throw new UserError("Bitte eine gültige Domain angeben, z.B. termine.firma.de");
   if (domain === appHost().replace(/:\d+$/, "")) throw new UserError("Das ist die Adresse der App selbst.");
+  if (domain === org.customDomain) return "Diese Domain ist schon eingetragen";
   const taken = await db.organization.findFirst({ where: { customDomain: domain, id: { not: org.id } } });
-  if (taken) throw new UserError("Diese Domain wird bereits von einer anderen Organisation benutzt.");
-  await db.organization.update({
-    where: { id: org.id },
-    data: { customDomain: domain, domainVerifiedAt: null },
-  });
+  if (taken?.domainVerifiedAt) throw new UserError("Diese Domain wird bereits von einer anderen Organisation benutzt.");
+  await db.$transaction([
+    // Nur eingetragen, aber nie bestätigt: das darf den echten Besitzer nicht aussperren
+    db.organization.updateMany({ where: { customDomain: domain, domainVerifiedAt: null }, data: { customDomain: null } }),
+    db.organization.update({ where: { id: org.id }, data: { customDomain: domain, domainVerifiedAt: null } }),
+  ]);
   revalidatePath("/dashboard/settings");
   return "Domain hinzugefügt";
 });

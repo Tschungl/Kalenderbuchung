@@ -3,5 +3,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { environment: "node" },
+  test: {
+    environment: "node",
+    // Unabhängig von der lokalen .env, damit Tests überall gleich laufen
+    env: { AUTH_SECRET: "nur-fuer-tests-nur-fuer-tests-nur-fuer-tests", ENCRYPTION_KEY: "", DEMO_CALENDAR: "", SMTP_HOST: "" },
+  },
 });

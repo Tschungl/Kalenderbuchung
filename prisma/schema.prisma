@@ -71,7 +71,7 @@ model Invitation {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   email          String
   role           Role         @default(MEMBER)
-  token          String       @unique @default(cuid())
+  token          String       @unique @default(nanoid(32))
   invitedById    String?
   expiresAt      DateTime
   acceptedAt     DateTime?
@@ -247,7 +247,7 @@ model Booking {
   // Gesetzt, wenn diese Buchung eine verschobene ersetzt
   rescheduledFromId String?
   // Geheimer Token für Absage/Verschiebung per Link
-  manageToken    String        @unique @default(cuid())
+  manageToken    String        @unique @default(nanoid(32))
   notes          String?       @db.Text
   attendees      Attendee[]
   reminders      ReminderLog[]
@@ -298,7 +298,7 @@ enum NegotiationStatus {
 model Negotiation {
   id             String            @id @default(cuid())
   // Geheimer Link für den Kunden, um das Gespräch fortzusetzen
-  token          String            @unique @default(cuid())
+  token          String            @unique @default(nanoid(32))
   organizationId String
   eventTypeId    String
   eventType      EventType         @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)

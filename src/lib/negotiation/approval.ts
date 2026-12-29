@@ -17,14 +17,23 @@ async function addSystemNote(negotiationId: string, transcript: unknown, text: s
   });
 }
 
+/** Ergebnis einer Freigabe. Die Seite zeigt dazu einen festen Text, nie Text aus der Adresszeile. */
+export type ApprovalResult = "gebucht" | "abgelehnt" | "belegt" | "erledigt";
+
 /** Gastgeber gibt eine Ausnahmezeit frei oder lehnt sie ab. */
-export async function decideApproval(approvalToken: string, approve: boolean) {
+export async function decideApproval(approvalToken: string, approve: boolean): Promise<ApprovalResult> {
   const neg = await db.negotiation.findUnique({ where: { approvalToken } });
   if (!neg || neg.status !== "AWAITING_APPROVAL" || !neg.pendingStart) {
-    return { ok: false, message: "Diese Anfrage ist nicht mehr offen." };
+    return "erledigt";
   }
   const et = await loadEventTypeById(neg.eventTypeId);
-  if (!et) return { ok: false, message: "Meeting-Typ nicht gefunden." };
+  if (!et) return "erledigt";
+  // Nur eine Entscheidung zählt, auch wenn zwei Gastgeber gleichzeitig klicken
+  const claimed = await db.negotiation.updateMany({
+    where: { id: neg.id, status: "AWAITING_APPROVAL", approvalToken },
+    data: { approvalToken: null },
+  });
+  if (!claimed.count) return "erledigt";
   const when = formatDateTime(neg.pendingStart, neg.timeZone);
   const link = `${appUrl()}/verhandlung/${neg.token}`;
 
@@ -55,20 +64,23 @@ export async function decideApproval(approvalToken: string, approve: boolean) {
       );
       await db.negotiation.update({
         where: { id: neg.id },
-        data: { status: "BOOKED", bookingId: booking.id, approvalToken: null },
+        data: { status: "BOOKED", bookingId: booking.id },
       });
       await addSystemNote(neg.id, neg.transcript, `Der Gastgeber hat ${when} freigegeben. Der Termin ist gebucht.`);
-      return { ok: true, message: `Freigegeben. Der Termin am ${when} ist gebucht und ${neg.customerName} wurde eingeladen.` };
+      return "gebucht";
     } catch (err) {
-      if (!(err instanceof BookingError)) throw err;
-      // Zeit inzwischen belegt: wie Ablehnung behandeln
-      approve = false;
+      if (!(err instanceof BookingError)) {
+        // Technischer Fehler: der Link soll danach noch einmal funktionieren
+        await db.negotiation.update({ where: { id: neg.id }, data: { approvalToken } });
+        throw err;
+      }
+      // Zeit inzwischen belegt: der Kunde bekommt dieselbe Nachricht wie bei einer Ablehnung
     }
   }
 
   await db.negotiation.update({
     where: { id: neg.id },
-    data: { status: "DECLINED", approvalToken: null, pendingStart: null },
+    data: { status: "DECLINED", pendingStart: null },
   });
   await addSystemNote(neg.id, neg.transcript, `Die Zeit ${when} ist leider nicht möglich.`);
   await sendMail(
@@ -81,5 +93,5 @@ export async function decideApproval(approvalToken: string, approve: boolean) {
       t(et.organization.salutation).findOtherTime(link),
     ].join("\n"),
   ).catch((e) => console.error("[negotiation] Absage-Mail fehlgeschlagen", e));
-  return { ok: true, message: "Abgelehnt. Der Kunde wurde informiert und kann eine andere Zeit wählen." };
+  return approve ? "belegt" : "abgelehnt";
 }

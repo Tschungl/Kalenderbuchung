@@ -35,6 +35,9 @@ const EventTypeForm = z.object({
 function parseEventTypeForm(formData: FormData) {
   const raw = Object.fromEntries(formData);
   const data = EventTypeForm.parse({ ...raw, active: raw.active === "on" });
+  if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue?.trim() ?? "")) {
+    throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
+  }
   const hostIds = formData.getAll("hostIds").map(String);
   const hostSettings = Object.fromEntries(
     hostIds.map((id) => [

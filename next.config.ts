@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
+// Die Sicherheits-Kopfzeilen der Seiten setzt src/proxy.ts, weil sie bei jedem Aufruf neu berechnet werden.
 const nextConfig: NextConfig = {
   output: "standalone", // schlankes Docker-Image
   poweredByHeader: false,
@@ -9,15 +10,7 @@ const nextConfig: NextConfig = {
     return [
       // Das Einbettungsskript darf von jeder Webseite geladen werden
       { source: "/embed.js", headers: [{ key: "Cache-Control", value: "public, max-age=3600" }] },
-      // Nur die Einbettungsseiten dürfen in fremde Seiten eingebettet werden, alles andere nicht
-      { source: "/embed/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
-      {
-        source: "/((?!embed/).*)",
-        headers: [
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
-        ],
-      },
+      { source: "/_next/static/:path*", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }] },
     ];
   },
 };

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
 /**
  * Zoom über OAuth (Zoom Marketplace, "General App", user-managed).
@@ -46,14 +47,17 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
 /** OAuth-Callback: Code gegen Tokens tauschen und Verbindung speichern. */
 export async function connectZoom(userId: string, code: string, appUrl: string) {
   const t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: zoomRedirectUri(appUrl) });
-  const me = await fetch(`${API}/users/me`, { headers: { Authorization: `Bearer ${t.access_token}` } }).then(
+  const me = await fetch(`${API}/users/me`, {
+    headers: { Authorization: `Bearer ${t.access_token}` },
+    signal: AbortSignal.timeout(10_000),
+  }).then(
     (r) => r.json() as Promise<{ id?: string; email?: string }>,
   );
   const data = {
     zoomUserId: me.id ?? "me",
     email: me.email ?? null,
-    accessToken: t.access_token,
-    refreshToken: t.refresh_token,
+    accessToken: encryptSecret(t.access_token),
+    refreshToken: encryptSecret(t.refresh_token),
     expiresAt: new Date(Date.now() + t.expires_in * 1000),
   };
   return db.zoomConnection.upsert({ where: { userId }, create: { userId, ...data }, update: data });
@@ -62,11 +66,11 @@ export async function connectZoom(userId: string, code: string, appUrl: string) 
 async function accessToken(userId: string) {
   const conn = await db.zoomConnection.findUnique({ where: { userId } });
   if (!conn) throw new ZoomNotConnected();
-  if (conn.expiresAt.getTime() > Date.now() + 60_000) return conn.accessToken;
-  const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: conn.refreshToken });
+  if (conn.expiresAt.getTime() > Date.now() + 60_000) return decryptSecret(conn.accessToken);
+  const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: decryptSecret(conn.refreshToken) });
   await db.zoomConnection.update({
     where: { userId },
-    data: { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: new Date(Date.now() + t.expires_in * 1000) },
+    data: { accessToken: encryptSecret(t.access_token), refreshToken: encryptSecret(t.refresh_token), expiresAt: new Date(Date.now() + t.expires_in * 1000) },
   });
   return t.access_token;
 }
@@ -122,7 +126,8 @@ export async function disconnectZoom(userId: string) {
   await fetch(`${OAUTH}/revoke`, {
     method: "POST",
     headers: { Authorization: basicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ token: conn.refreshToken }),
+    body: new URLSearchParams({ token: decryptSecret(conn.refreshToken) }),
+    signal: AbortSignal.timeout(10_000),
   }).catch(() => {});
   await db.zoomConnection.delete({ where: { userId } });
 }

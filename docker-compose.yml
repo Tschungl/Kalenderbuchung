@@ -4,7 +4,8 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: kalender
-      POSTGRES_PASSWORD: kalender
+      # Gilt nur beim ersten Start. Später ändern: ALTER USER kalender PASSWORD '…'
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kalender}
       POSTGRES_DB: kalender
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -12,18 +13,25 @@ services:
       test: ["CMD-SHELL", "pg_isready -U kalender"]
       interval: 5s
       retries: 10
+    security_opt: ["no-new-privileges:true"]
 
   app:
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://kalender:kalender@db:5432/kalender
+      DATABASE_URL: postgresql://kalender:${POSTGRES_PASSWORD:-kalender}@db:5432/kalender
     ports:
-      - "3000:3000"
+      # Läuft der Reverse Proxy auf demselben Server: APP_BIND=127.0.0.1 setzen, dann ist die App nur über ihn erreichbar
+      - "${APP_BIND:-0.0.0.0}:3000:3000"
     depends_on:
       db:
         condition: service_healthy
+    # Die App braucht keine besonderen Rechte im Container
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Zeit, um laufende Buchungen und Mails vor einem Update abzuschließen
+    stop_grace_period: 30s
 
   # Reverse Proxy mit HTTPS, auch für eigene Domains: docker compose --profile proxy up -d
   caddy:
@@ -41,7 +49,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
 volumes:
   pgdata:

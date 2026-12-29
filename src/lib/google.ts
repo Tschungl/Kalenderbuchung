@@ -1,6 +1,7 @@
 import { auth, calendar as googleCalendar, type calendar_v3 } from "@googleapis/calendar";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
+import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
 /** OAuth-Client für einen User, mit automatischer Token-Erneuerung und Speicherung. */
 async function getAuthClient(userId: string) {
@@ -10,16 +11,16 @@ async function getAuthClient(userId: string) {
   }
   const client = new auth.OAuth2(process.env.AUTH_GOOGLE_ID, process.env.AUTH_GOOGLE_SECRET);
   client.setCredentials({
-    access_token: account.access_token ?? undefined,
-    refresh_token: account.refresh_token ?? undefined,
+    access_token: decryptSecret(account.access_token) ?? undefined,
+    refresh_token: decryptSecret(account.refresh_token) ?? undefined,
     expiry_date: account.expires_at ? account.expires_at * 1000 : undefined,
   });
   client.on("tokens", async (tokens) => {
     await db.account.update({
       where: { provider_providerAccountId: { provider: "google", providerAccountId: account.providerAccountId } },
       data: {
-        access_token: tokens.access_token ?? undefined,
-        refresh_token: tokens.refresh_token ?? undefined,
+        access_token: encryptSecret(tokens.access_token) ?? undefined,
+        refresh_token: encryptSecret(tokens.refresh_token) ?? undefined,
         expires_at: tokens.expiry_date ? Math.floor(tokens.expiry_date / 1000) : undefined,
       },
     });

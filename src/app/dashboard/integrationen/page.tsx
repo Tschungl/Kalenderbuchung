@@ -7,6 +7,7 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ApiKeyForm } from "./ApiKeyForm";
 import { CopyField } from "./CopyField";
 import { PROVIDER_LABEL, providerFor } from "@/lib/calendar";
+import { readableSecret } from "@/lib/security/crypto";
 import { zoomEnabled } from "@/lib/zoom";
 import { createWebhook, deleteApiKey, disconnectZoomAction, deleteWebhook, saveReminders, testWebhook, toggleWebhook } from "./actions";
 
@@ -181,7 +182,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 </div>
                 <details className="mt-2">
                   <summary className="cursor-pointer text-muted">Geheimnis und letzte Aufrufe</summary>
-                  <code className="mt-2 block break-all rounded bg-raised p-2 text-xs">{h.secret}</code>
+                  <code className="mt-2 block break-all rounded bg-raised p-2 text-xs">{readableSecret(h.secret) ?? "nicht mehr lesbar, bitte den Webhook neu anlegen"}</code>
                   <ul className="mt-2 space-y-1 text-xs text-soft">
                     {h.deliveries.length === 0 && <li>Noch keine Aufrufe.</li>}
                     {h.deliveries.map((d) => (
