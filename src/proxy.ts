@@ -12,7 +12,7 @@ function appUrl() {
   return (process.env.APP_URL ?? process.env.AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").toLowerCase().split(",")[0].trim();
   const appHost = new URL(appUrl()).host.toLowerCase();
   const hostname = host.replace(/:\d+$/, "");

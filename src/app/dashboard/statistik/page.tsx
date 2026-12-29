@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { computeStats } from "@/lib/stats";
@@ -12,7 +13,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const { org, user } = await requireMember();
   const { tage = "30" } = await searchParams;
   const days = tage in RANGES ? Number(tage) : 30;
-  const since = new Date(Date.now() - days * 86400_000);
+  const since = new Date(nowMs() - days * 86400_000);
 
   const [bookings, negotiations, eventTypes, members] = await Promise.all([
     db.booking.findMany({

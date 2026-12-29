@@ -1,6 +1,7 @@
 import { ScheduleEditor } from "@/components/dashboard/ScheduleEditor";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { dayInZone } from "@/lib/calendarGrid";
+import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
 import { groupOverrides } from "@/lib/schedule";
 import { requireMember } from "@/lib/session";
@@ -14,7 +15,7 @@ export default async function AvailabilityPage() {
   const { user } = await requireMember();
   const schedule = await db.schedule.findUnique({ where: { userId: user.id } });
   const tz = schedule?.timeZone ?? user.timeZone;
-  const today = dayInZone(Date.now(), tz);
+  const today = dayInZone(nowMs(), tz);
   return (
     <div className="space-y-6">
       <div>
