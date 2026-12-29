@@ -6,18 +6,15 @@ import { forgetBusy } from "@/lib/busyCache";
 import { createCalendarEvent } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
 import { db } from "@/lib/db";
-import { UserError } from "@/lib/formAction";
 import { answerLines, parseIntake, readAnswers } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
+import { CustomerError } from "@/lib/texts/errors";
+import { mailTexts } from "@/lib/texts/mail";
+import { pageTexts } from "@/lib/texts/page";
+import { voiceOf } from "@/lib/texts/voice";
 
 /** Was zu einer Buchung außerhalb der eigenen Datenbank gehört: Kalender, Videokonferenz, Mails und Webhooks. */
-
-export class BookingError extends UserError {
-  constructor(message: string, public status = 400) {
-    super(message);
-  }
-}
 
 /** Was Mails, Webhooks und das Aufräumen über eine Buchung wissen müssen */
 export const BOOKING_DETAILS = { eventType: true, organization: true, attendees: true, host: true } satisfies Prisma.BookingInclude;
@@ -127,8 +124,11 @@ export async function complete(booking: BookingDetails, { replaces, approvedBy, 
   const [, ...coHosts] = await hostsOf(booking);
   const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
   const guests = booking.attendees.filter((a) => a !== customer);
+  // Den Kalender-Eintrag sehen alle Eingeladenen
+  const voice = voiceOf(booking.language, booking.organization.salutation);
   const answers = readAnswers(booking.intakeAnswers);
   const phoneQuestion = parseIntake(et.intake).questions.find((q) => q.kind === "phone");
+  const phone = answers.find((a) => a.questionId === phoneQuestion?.id)?.answer;
   // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
   const details = [booking.notes, answerLines(answers).join("\n")].filter(Boolean).join("\n\n") || undefined;
   let conference: ConferencePlan | null = null;
@@ -142,7 +142,7 @@ export async function complete(booking: BookingDetails, { replaces, approvedBy, 
       durationMin: (end.getTime() - start.getTime()) / 60_000,
       timeZone: organizer.timeZone,
       agenda: details,
-      phone: answers.find((a) => a.questionId === phoneQuestion?.id)?.answer,
+      phone: phone && `${pageTexts(voice).location.PHONE}: ${phone}`,
       seed: booking.id,
     });
     event = await createCalendarEvent(organizer.id, {
@@ -150,8 +150,8 @@ export async function complete(booking: BookingDetails, { replaces, approvedBy, 
       description: [
         conference.descriptionLine,
         details,
-        // Die Beschreibung sehen alle Eingeladenen. Absagen soll nur können, wer gebucht hat.
-        guests.length ? null : `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
+        // Absagen soll nur können, wer gebucht hat
+        guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`,
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -203,11 +203,11 @@ export async function complete(booking: BookingDetails, { replaces, approvedBy, 
         zoomMeetingId: conference?.zoomMeetingId ?? null,
       }),
     );
-    throw new BookingError("Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.", 502);
+    throw new CustomerError((tx) => tx.calendarFailed, 502);
   }
   for (const id of [organizer.id, ...booking.coHostIds, ...(replaces ? [replaces.hostId, ...replaces.coHostIds] : [])]) forgetBusy(id);
   await runSoon(jobIds);
   // Während der Eintrag entstand, hat jemand abgesagt. Aufgeräumt ist schon.
-  if (!stillWanted) throw new BookingError("Dieser Termin wurde in diesem Moment abgesagt.", 409);
+  if (!stillWanted) throw new CustomerError((tx) => tx.cancelledMeanwhile, 409);
   return booking;
 }

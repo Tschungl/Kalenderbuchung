@@ -1,5 +1,9 @@
 /** Termin in den eigenen Kalender eintragen: Links für Google und Outlook, Datei für alle anderen. */
+import type { Language } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
+import { mailTexts } from "@/lib/texts/mail";
+import { pageTexts } from "@/lib/texts/page";
+import { voiceOf } from "@/lib/texts/voice";
 
 type BookedEntry = {
   id: string;
@@ -8,17 +12,20 @@ type BookedEntry = {
   endTime: Date;
   meetingUrl: string | null;
   calendarUid: string | null;
+  language: Language;
   eventType: { title: string; locationValue: string | null };
-  organization: { name: string };
+  organization: { name: string; salutation: string };
 };
 type Entry = { title: string; start: Date; end: Date; place: string; details: string; uid: string };
+
+const voiceFor = (b: BookedEntry) => voiceOf(b.language, b.organization.salutation);
 
 const entryOf = (b: BookedEntry): Entry => ({
   title: `${b.eventType.title} (${b.organization.name})`,
   start: b.startTime,
   end: b.endTime,
   place: b.meetingUrl ?? b.eventType.locationValue ?? "",
-  details: `Verschieben oder absagen: ${appUrl()}/booking/${b.manageToken}`,
+  details: `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`,
   // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht
   uid: b.calendarUid ?? `${b.id}@${new URL(appUrl()).hostname}`,
 });
@@ -31,7 +38,7 @@ export function calendarLinks(booking: BookedEntry): CalendarLink[] {
     { label: "Google", href: googleLink(entry) },
     { label: "Outlook.com", href: outlookLink("live", entry) },
     { label: "Microsoft 365", href: outlookLink("office", entry) },
-    { label: "Apple und andere", href: `/api/bookings/${booking.manageToken}/termin.ics` },
+    { label: pageTexts(voiceFor(booking)).otherCalendars, href: `/api/bookings/${booking.manageToken}/termin.ics` },
   ];
 }
 

@@ -1,23 +1,23 @@
 import { notFound } from "next/navigation";
-import { BrandedPage } from "@/components/BrandedPage";
-import { EventBookingView } from "@/components/EventBookingView";
+import { EventPage } from "@/components/EventPage";
 import { eventMetadata } from "@/lib/orgPage";
 import { loadEventType } from "@/lib/slots";
+import { visitorOf, type PageProps } from "@/lib/visitor";
 
-type Props = { params: Promise<{ org: string; event: string }> };
+type Props = PageProps<{ org: string; event: string }>;
 
-export async function generateMetadata({ params }: Props) {
+async function load({ params, searchParams }: Props) {
   const { org, event } = await params;
-  return eventMetadata(await loadEventType(org, event));
+  const et = (await loadEventType(org, event)) ?? notFound();
+  return { et, visitor: await visitorOf(et.organization, searchParams, et) };
 }
 
-export default async function EventPage({ params }: Props) {
-  const { org, event } = await params;
-  const et = await loadEventType(org, event);
-  if (!et) notFound();
-  return (
-    <BrandedPage org={et.organization}>
-      <EventBookingView et={et} />
-    </BrandedPage>
-  );
+export async function generateMetadata(props: Props) {
+  const { et, visitor } = await load(props);
+  return eventMetadata(et, visitor.voice);
+}
+
+export default async function Page(props: Props) {
+  const { et, visitor } = await load(props);
+  return <EventPage et={et} visitor={visitor} homePath={`/${et.organization.slug}`} />;
 }

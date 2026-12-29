@@ -1,3 +1,4 @@
+import type { Language } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { calendarFile, calendarLinks } from "./calendarLinks";
 
@@ -8,8 +9,9 @@ const booking = {
   endTime: new Date("2030-01-14T09:45:00Z"),
   meetingUrl: null,
   calendarUid: "abc@google.com",
+  language: "DE" as Language,
   eventType: { title: "Beratung, Teil 1; Überblick", locationValue: "Hauptstr. 1\nBerlin" },
-  organization: { name: "Müller & Söhne GmbH" },
+  organization: { name: "Müller & Söhne GmbH", salutation: "SIE" },
 };
 
 describe("Termin in den eigenen Kalender eintragen", () => {

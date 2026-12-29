@@ -204,10 +204,26 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
     expect(await links()).toEqual({ imprintUrl: "https://firma.de/impressum", privacyUrl: null });
   });
 
+  it("merkt sich die Sprache für Kunden, bei Bedarf je Meeting-Typ eine andere", async () => {
+    await signIn(0);
+    const style = { brandColor: "#17604b", fontStyle: "sans", buttonStyle: "rounded", pageTheme: "light", salutation: "SIE" };
+    for (const [language, stored] of [["EN", "EN"], ["BROWSER", null], ["DE", "DE"]] as const) {
+      expect(await branding.updateBranding(null, form({ ...style, language }))).toMatchObject({ ok: true });
+      expect((await db.organization.findUniqueOrThrow({ where: { id: f.org.id } })).language).toBe(stored);
+    }
+    expect(await branding.updateBranding(null, form({ ...style, language: "FR" }))).toMatchObject({ ok: false });
+
+    const et = await f.eventType({ slug: "sprache" });
+    for (const [language, stored] of [["EN", "EN"], ["", null]] as const) {
+      expect(await actions.updateEventType(et.id, null, eventForm({ title: "Sprache", slug: "sprache", language }))).toMatchObject({ ok: true });
+      expect((await db.eventType.findUniqueOrThrow({ where: { id: et.id } })).language).toBe(stored);
+    }
+  });
+
   it("speichert Logos nur als echtes PNG und räumt sie beim Entfernen weg", async () => {
     await signIn(0);
     const { GET } = await import("@/app/api/logo/[org]/[version]/route");
-    const style = { brandColor: "#17604b", fontStyle: "sans", buttonStyle: "rounded", pageTheme: "light", salutation: "SIE" };
+    const style = { brandColor: "#17604b", fontStyle: "sans", buttonStyle: "rounded", pageTheme: "light", language: "DE", salutation: "SIE" };
     const save = (logo: string) => branding.updateBranding(null, form({ ...style, logo }));
     const logoUrl = async () => (await db.organization.findUniqueOrThrow({ where: { id: f.org.id } })).logoUrl;
     const url = (type: string, data: Buffer) => `data:${type};base64,${data.toString("base64")}`;

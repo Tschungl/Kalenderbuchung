@@ -1,8 +1,9 @@
 import { createHmac, randomBytes, randomUUID } from "crypto";
-import type { ClosedBy } from "@prisma/client";
+import type { ClosedBy, Language } from "@prisma/client";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import { postToCustomer } from "@/lib/security/outbound";
+import { langTag } from "@/lib/texts/voice";
 
 export const WEBHOOK_EVENTS = [
   "booking.requested",
@@ -41,6 +42,7 @@ type BookingForPayload = {
   status: string;
   meetingUrl: string | null;
   notes: string | null;
+  language: Language;
   hostId: string;
   eventTypeId: string;
   attendees?: { name: string; email: string; isGuest: boolean }[];
@@ -60,6 +62,8 @@ export function bookingPayload(b: BookingForPayload) {
     status: b.status,
     meetingUrl: b.meetingUrl,
     notes: b.notes,
+    /** In dieser Sprache wurde gebucht: "de" oder "en" */
+    language: langTag(b.language),
     intakeAnswers: Array.isArray(b.intakeAnswers) ? b.intakeAnswers : undefined,
     attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, isGuest: a.isGuest })),
     rescheduledFromId: b.rescheduledFromId,

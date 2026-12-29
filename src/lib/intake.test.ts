@@ -60,15 +60,14 @@ describe("Fragen an den Kunden", () => {
 
   it("sammelt alle Antworten und nennt, was fehlt", () => {
     const person = { name: "Ida", email: "IDA@firma.de" };
-    expect(collectAnswers(config, {})).toEqual({ error: "Bitte noch beantworten: „Wer aus der IT nimmt teil?“, „Was ist das Ziel des Projekts?“" });
-    expect(collectAnswers(config, { it: "Ida", ziel: "CRM" })).toEqual({ error: expect.stringContaining("Name und E-Mail") });
-    expect(collectAnswers(config, { it: person, ziel: person })).toEqual({ error: expect.stringContaining("einen Text") });
-    expect(collectAnswers(config, { it: person, ziel: "CRM", budget: "viel" })).toEqual({ error: expect.stringContaining("bis 10.000 €, mehr") });
+    expect(() => collectAnswers(config, {})).toThrow("Bitte noch beantworten: „Wer aus der IT nimmt teil?“, „Was ist das Ziel des Projekts?“");
+    expect(() => collectAnswers(config, { it: "Ida", ziel: "CRM" })).toThrow("Name und E-Mail");
+    expect(() => collectAnswers(config, { it: person, ziel: person })).toThrow("einen Text");
+    expect(() => collectAnswers(config, { it: person, ziel: "CRM", budget: "viel" })).toThrow("bis 10.000 €, mehr");
     // Geerbte Eigenschaften von Objekten sind keine Antworten
-    expect(collectAnswers(parseIntake({ enabled: true, questions: [{ id: "constructor", text: "Firma?" }] }), {})).toHaveProperty("error");
+    expect(() => collectAnswers(parseIntake({ enabled: true, questions: [{ id: "constructor", text: "Firma?" }] }), {})).toThrow("Firma?");
 
     const collected = collectAnswers(config, { it: person, ziel: "CRM", budget: "MEHR" });
-    if ("error" in collected) throw new Error(collected.error);
     expect(collected.participants).toEqual([{ name: "Ida", email: "ida@firma.de", questionId: "it" }]);
     const stored = storedAnswers(config, collected.answers, collected.participants);
     expect(answerLines(stored)).toEqual(["Wer aus der IT nimmt teil? Ida <ida@firma.de>", "Was ist das Ziel des Projekts? CRM", "Budget: mehr"]);

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeGuests } from "./booking";
 import { calendarAccount } from "@/test/fixtures";
+import { CustomerError } from "./texts/errors";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({
@@ -22,7 +23,7 @@ describe("normalizeGuests", () => {
 
 describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
   const { db } = await import("@/lib/db");
-  const { createBooking, BookingError } = await import("./booking");
+  const { createBooking } = await import("./booking");
   const { loadEventTypeById } = await import("./slots");
   const suffix = Date.now().toString(36);
   let orgId = "";
@@ -81,7 +82,7 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
     // Standard-Anrede der Organisation ist "Sie"
     expect(benMail[2]).toContain("Guten Tag Ben Kollege");
     expect(benMail[2]).toContain("Kundin hat Sie");
-    expect(mailTo("kundin@firma.de")[2]).toContain('Ihr Termin "Beratung"');
+    expect(mailTo("kundin@firma.de")[2]).toContain("Ihr Termin „Beratung“");
     const attendees = await db.attendee.findMany({ where: { bookingId: booking.id, isGuest: true }, orderBy: { email: "asc" } });
     expect(attendees.map((a) => a.name)).toEqual(["Ben Kollege", "cara@firma.de"]);
   });
@@ -91,8 +92,8 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
     const et = (await loadEventTypeById(etId))!;
     mail.sendMail.mockClear();
     await createBooking(et, { start: at(12), name: "Kim", email: "kim@firma.de", timeZone: "UTC", guests: ["lea@firma.de"] });
-    expect(mailTo("kim@firma.de")[2]).toContain('Hallo Kim,');
-    expect(mailTo("kim@firma.de")[2]).toContain('dein Termin "Beratung"');
+    expect(mailTo("kim@firma.de")[2]).toContain("Hallo Kim,");
+    expect(mailTo("kim@firma.de")[2]).toContain("dein Termin „Beratung“");
     expect(mailTo("lea@firma.de")[2]).toContain("Kim hat dich");
     await db.organization.update({ where: { id: orgId }, data: { salutation: "SIE" } });
   });
@@ -101,6 +102,6 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
     const et = (await loadEventTypeById(etId))!;
     await expect(
       createBooking(et, { start: at(14), name: "K", email: "k@firma.de", timeZone: "UTC", guests: ["a@x.de", "b@x.de", "c@x.de"] }),
-    ).rejects.toBeInstanceOf(BookingError);
+    ).rejects.toBeInstanceOf(CustomerError);
   });
 });

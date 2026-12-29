@@ -1,15 +1,37 @@
 import { LegalLinks } from "@/components/LegalLinks";
+import { VoiceProvider } from "@/components/booking/VoiceProvider";
 import { brandingStyle, type Branding } from "@/lib/branding";
+import { langOf, type Voice } from "@/lib/texts/voice";
 
 type Org = Branding & { name: string; imprintUrl: string | null; privacyUrl: string | null };
 
-/** Rahmen für alle öffentlichen Buchungsseiten: Farben, Schrift, Hintergrund, Pflichtangaben. `compact`: eingebettet in eine fremde Webseite. */
-export function BrandedPage({ org, children, compact }: { org: Org; children: React.ReactNode; compact?: boolean }) {
+/** Rahmen für alle öffentlichen Buchungsseiten: Farben, Schrift, Hintergrund, Sprache und Pflichtangaben. */
+export function BrandedPage({
+  org,
+  voice,
+  canSwitch,
+  compact,
+  children,
+}: {
+  org: Org;
+  voice: Voice;
+  /** Bietet am Ende der Seite die andere Sprache an */
+  canSwitch?: boolean;
+  /** Eingebettet in eine fremde Webseite */
+  compact?: boolean;
+  children: React.ReactNode;
+}) {
   const { className, style } = brandingStyle(org);
   return (
-    <div className={`branded flex flex-col ${className}`} style={compact ? { ...style, minHeight: 0 } : style}>
-      <main className={compact ? "px-3 py-3" : "mx-auto w-full max-w-5xl grow px-3 py-4 sm:px-6 sm:py-12"}>{children}</main>
-      {!compact && <LegalLinks {...org} className="px-6 pb-8" />}
+    <div lang={langOf(voice)} className={`branded flex flex-col ${className}`} style={compact ? { ...style, minHeight: 0 } : style}>
+      <main className={compact ? "px-3 py-3" : "mx-auto w-full max-w-5xl grow px-3 py-4 sm:px-6 sm:py-12"}>
+        <VoiceProvider voice={voice}>{children}</VoiceProvider>
+      </main>
+      {!compact && (
+        <LegalLinks {...org} voice={voice} className="px-6 pb-8">
+          {canSwitch && (voice === "EN" ? <a href="?lang=de" lang="de" className="hover:underline">Deutsch</a> : <a href="?lang=en" lang="en" className="hover:underline">English</a>)}
+        </LegalLinks>
+      )}
     </div>
   );
 }

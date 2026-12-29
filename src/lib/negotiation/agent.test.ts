@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { errorTexts } from "@/lib/texts/errors";
 import { calendarAccount } from "@/test/fixtures";
 
 /**
@@ -149,6 +150,29 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect((apiMessages as { role: string }[]).at(-1)?.role).toBe("assistant");
   });
 
+  it("spricht mit Kunden, die Englisch lesen, englisch", async () => {
+    const neg = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
+    const { id } = await db.negotiation.create({
+      data: { organizationId: orgId, eventTypeId: neg.eventTypeId, customerName: "Alex", customerEmail: `alex-${suffix}@example.com`, timeZone: "Europe/London", language: "EN" },
+    });
+    let system = "";
+    create
+      .mockImplementationOnce(async (request) => {
+        system = request.system;
+        return toolUse("e1", "propose_times", { starts: [`${monday} 09:00`] });
+      })
+      .mockResolvedValueOnce({ stop_reason: "end_turn", content: [] })
+      .mockResolvedValueOnce({ stop_reason: "end_turn", content: [] });
+    const last = (await runNegotiationTurn(id, "Monday?")).transcript.at(-1)!;
+    expect(system).toContain("Schreib Englisch");
+    // Datum mit Monatsnamen: „14/01“ lesen Kunden aus den USA anders herum
+    expect(last.proposals?.[0].label).toMatch(/^Mon,? \d+ [A-Z][a-z]+,? 0?\d:00$/);
+    expect(last.text).toBe("Sorry, that didn’t work just now. Would you like to try again?");
+    create.mockRejectedValueOnce(new Error("überlastet"));
+    const error = await runNegotiationTurn(id, "Hello?").catch((e) => e);
+    expect(error.text(errorTexts("EN"))).toContain("can’t be reached");
+  });
+
   it("beantwortet immer nur eine Nachricht auf einmal", async () => {
     create.mockClear();
     let release = () => {};
@@ -162,7 +186,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(transcript.some((e) => e.text === "Hallo?")).toBe(false);
     // Auch nach einem Ausfall geht es weiter
     create.mockRejectedValueOnce(new Error("überlastet"));
-    await expect(runNegotiationTurn(negId, "Noch da?")).rejects.toThrow("überlastet");
+    await expect(runNegotiationTurn(negId, "Noch da?")).rejects.toThrow("gerade nicht erreichbar");
     expect((await db.negotiation.findUniqueOrThrow({ where: { id: negId } })).busyUntil).toBeNull();
   });
 

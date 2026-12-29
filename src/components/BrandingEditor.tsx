@@ -7,7 +7,8 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { BUTTON_STYLES, FONT_FAMILY, FONT_STYLES, PAGE_THEMES, brandingStyle, type Branding } from "@/lib/branding";
 import type { ActionState } from "@/lib/formAction";
-import { SALUTATIONS } from "@/lib/salutation";
+import { pageTexts } from "@/lib/texts/page";
+import { LANGUAGES, SALUTATIONS, voiceOf, type Voice } from "@/lib/texts/voice";
 
 type Props = {
   initial: Branding;
@@ -28,13 +29,28 @@ const PRESET_COLORS = {
 };
 const RADIUS_CLASS: Record<string, string> = { rounded: "rounded-md", square: "", pill: "rounded-full" };
 const THEME_CLASS: Record<string, string> = { light: "bg-white", tinted: "bg-accent-wash", dark: "bg-[#0f1614]" };
+const LANGUAGE_CHOICES = { ...LANGUAGES, BROWSER: "Nach Browser" };
+const LANGUAGE_HINTS = {
+  DE: "Gilt für alle festen Texte auf der Buchungsseite, im Chat und in E-Mails.",
+  EN: "Gilt für alle festen Texte auf der Buchungsseite, im Chat und in E-Mails. Deine eigenen Texte schreibst du dann auch auf Englisch.",
+  BROWSER: "Wer einen deutschen Browser hat, sieht Deutsch, alle anderen Englisch. Deine eigenen Texte werden nicht übersetzt.",
+};
+/** Beispiele für die eigenen Texte */
+const EXAMPLES: Record<Voice, { event: string; welcome: string; thanks: string }> = {
+  SIE: { event: "Erstgespräch", welcome: "Wählen Sie ein passendes Gespräch. Wir freuen uns auf Sie!", thanks: "Vielen Dank! Bitte halten Sie Ihre Unterlagen bereit." },
+  DU: { event: "Erstgespräch", welcome: "Such dir ein passendes Gespräch aus. Wir freuen uns auf dich!", thanks: "Vielen Dank! Bitte halte deine Unterlagen bereit." },
+  EN: { event: "Introductory call", welcome: "Choose the meeting that suits you. We look forward to talking to you!", thanks: "Thank you! Please have your documents ready." },
+};
 
 export function BrandingEditor({ initial, orgName, sampleEvents, disabled, action }: Props) {
   const [b, setB] = useState<Branding>(initial);
   const [savedLogo, setSavedLogo] = useState(initial.logoUrl);
   const set = <K extends keyof Branding>(k: K, v: Branding[K]) => setB((x) => ({ ...x, [k]: v }));
   const { className, style } = brandingStyle(b);
-  const events = sampleEvents.length ? sampleEvents.slice(0, 3) : [{ title: "Erstgespräch", durationMin: 30 }];
+  const voice = voiceOf(b.language ?? "DE", b.salutation);
+  const tx = pageTexts(voice);
+  const examples = EXAMPLES[voice];
+  const events = sampleEvents.length ? sampleEvents.slice(0, 3) : [{ title: examples.event, durationMin: 30 }];
 
   return (
     <ActionForm action={action} hideMessage onSuccess={() => setSavedLogo(b.logoUrl)}>
@@ -78,20 +94,25 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
             {(key) => <span className={`h-5 w-10 rounded-md border border-line-strong ${THEME_CLASS[key]}`} />}
           </Choice>
           <div>
+            <Choice label="Sprache der Kunden" name="language" options={LANGUAGE_CHOICES} value={b.language ?? "BROWSER"} onChange={(v) => set("language", v === "BROWSER" ? null : (v as Branding["language"]))} />
+            <p className="hint">{LANGUAGE_HINTS[b.language ?? "BROWSER"]}</p>
+          </div>
+          {b.language === "EN" ? (
+            <input type="hidden" name="salutation" value={b.salutation} />
+          ) : (
+            <Choice label="Anrede der Kunden" name="salutation" options={SALUTATIONS} value={b.salutation} onChange={(v) => set("salutation", v)} />
+          )}
+          <div>
             <label className="label" htmlFor="welcomeTitle">Überschrift</label>
-            <input className="input" id="welcomeTitle" name="welcomeTitle" maxLength={120} value={b.welcomeTitle ?? ""} placeholder={`Termin mit ${orgName} buchen`} onChange={(e) => set("welcomeTitle", e.target.value || null)} />
+            <input className="input" id="welcomeTitle" name="welcomeTitle" maxLength={120} value={b.welcomeTitle ?? ""} placeholder={tx.bookWith(orgName)} onChange={(e) => set("welcomeTitle", e.target.value || null)} />
           </div>
           <div>
             <label className="label" htmlFor="welcomeText">Begrüßung</label>
-            <textarea className="input" id="welcomeText" name="welcomeText" rows={3} maxLength={2000} value={b.welcomeText ?? ""} placeholder="Wählen Sie ein passendes Gespräch. Wir freuen uns auf Sie!" onChange={(e) => set("welcomeText", e.target.value || null)} />
+            <textarea className="input" id="welcomeText" name="welcomeText" rows={3} maxLength={2000} value={b.welcomeText ?? ""} placeholder={examples.welcome} onChange={(e) => set("welcomeText", e.target.value || null)} />
           </div>
           <div>
             <label className="label" htmlFor="confirmationText">Text nach der Buchung</label>
-            <textarea className="input" id="confirmationText" name="confirmationText" rows={2} maxLength={1000} value={b.confirmationText ?? ""} placeholder="Vielen Dank! Bitte halten Sie Ihre Unterlagen bereit." onChange={(e) => set("confirmationText", e.target.value || null)} />
-          </div>
-          <div>
-            <Choice label="Anrede der Kunden" name="salutation" options={SALUTATIONS} value={b.salutation} onChange={(v) => set("salutation", v)} />
-            <p className="hint">Gilt für alle festen Texte auf der Buchungsseite, im Chat und in E-Mails. Deine eigenen Texte passt du selbst an.</p>
+            <textarea className="input" id="confirmationText" name="confirmationText" rows={2} maxLength={1000} value={b.confirmationText ?? ""} placeholder={examples.thanks} onChange={(e) => set("confirmationText", e.target.value || null)} />
           </div>
         </fieldset>
 
@@ -102,7 +123,7 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
               <div className="space-y-5 p-6">
                 <OrgMark name={orgName} logoUrl={b.logoUrl} />
                 <div>
-                  <p className="text-2xl font-bold tracking-tight">{b.welcomeTitle || `Termin mit ${orgName} buchen`}</p>
+                  <p className="text-2xl font-bold tracking-tight">{b.welcomeTitle || tx.bookWith(orgName)}</p>
                   {b.welcomeText && <p className="mt-2 line-clamp-4 whitespace-pre-line text-sm text-soft">{b.welcomeText}</p>}
                 </div>
                 <div className="space-y-2">
@@ -110,7 +131,7 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
                     <div key={e.title} className="flex items-stretch overflow-hidden rounded-xl bg-surface text-ink shadow-sm">
                       <p className="grid w-16 shrink-0 place-content-center bg-accent py-3 text-center text-on-accent">
                         <span className="font-bold leading-none">{e.durationMin}</span>
-                        <span className="text-xs">Min.</span>
+                        <span className="text-xs">{tx.min}</span>
                       </p>
                       <p className="self-center px-4 font-semibold">{e.title}</p>
                     </div>
@@ -121,7 +142,7 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
                     <span key={t} className="slot-btn grid place-content-center bg-surface text-sm">{t}</span>
                   ))}
                 </div>
-                <span className="btn w-full">Termin buchen</span>
+                <span className="btn w-full">{tx.book}</span>
               </div>
             </div>
           </div>

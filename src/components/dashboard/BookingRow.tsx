@@ -6,13 +6,14 @@ import { statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { formatDateTime } from "@/lib/mail";
+import { LANGUAGES } from "@/lib/texts/voice";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
 
 type RowBooking = Pick<
   Booking,
   | "id" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt"
+  | "intakeAnswers" | "anonymizedAt" | "language"
 > & {
   eventType: { title: string };
   host: { name: string | null; email: string | null };
@@ -93,6 +94,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
+                {b.language !== "DE" && <Detail label="Sprache">{LANGUAGES[b.language]}</Detail>}
                 {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
                 {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>

@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
 import type { IntakeQuestion } from "@/lib/intake";
-import { t, type Anrede } from "@/lib/salutation";
 import { BackButton } from "./BackButton";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields, answersFrom } from "./QuestionFields";
-import { fromLink, postJson } from "./request";
+import { fromLink, usePostJson } from "./request";
+import { useTexts } from "./VoiceProvider";
 
 type Guest = { id: number; name: string; email: string };
 
@@ -20,7 +20,6 @@ export function BookingForm({
   maxGuests,
   questions,
   privacyUrl,
-  anrede,
   asRequest,
   onBack,
   onDone,
@@ -32,12 +31,13 @@ export function BookingForm({
   maxGuests: number;
   questions: IntakeQuestion[];
   privacyUrl?: string | null;
-  anrede?: Anrede;
   asRequest?: boolean;
   /** taken = die Zeit wurde inzwischen vergeben */
   onBack: (taken: boolean) => void;
   onDone: (result: Booked) => void;
 }) {
+  const tx = useTexts();
+  const postJson = usePostJson();
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ start: number; text: string; taken: boolean } | null>(null);
@@ -66,7 +66,7 @@ export function BookingForm({
         answers: answersFrom(form, questions),
         timeZone,
       },
-      "Die Buchung hat nicht geklappt. Bitte erneut versuchen.",
+      tx.bookingFailed,
     );
     setBusy(false);
     if (res.ok) onDone(res.data);
@@ -75,33 +75,33 @@ export function BookingForm({
 
   return (
     <form className="max-w-md" onSubmit={submit}>
-      <BackButton onClick={() => onBack(!!error?.taken)}>Andere Zeit wählen</BackButton>
-      <h2 className="text-xl font-bold">Kontaktdaten</h2>
+      <BackButton onClick={() => onBack(!!error?.taken)}>{tx.otherTime}</BackButton>
+      <h2 className="text-xl font-bold">{tx.contact}</h2>
       <div className="mt-5 space-y-4">
         <div>
-          <label className="label" htmlFor="name">Name</label>
+          <label className="label" htmlFor="name">{tx.name}</label>
           <input className="input" id="name" name="name" autoComplete="name" maxLength={120} required defaultValue={fromLink("name")} />
         </div>
         <div>
-          <label className="label" htmlFor="email">E-Mail</label>
+          <label className="label" htmlFor="email">{tx.email}</label>
           <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={fromLink("email")} />
         </div>
         <QuestionFields questions={questions} />
         <div>
           <label className="label" htmlFor="notes">
-            {questions.length ? "Weitere Hinweise" : "Worum geht es?"} <span className="font-normal text-muted">(optional)</span>
+            {questions.length ? tx.furtherNotes : tx.whatAbout} <span className="font-normal text-muted">{tx.optional}</span>
           </label>
           <textarea className="input" id="notes" name="notes" rows={3} maxLength={2000} />
         </div>
         {maxGuests > 0 && (
           <fieldset className="space-y-2">
-            {guests.length > 0 && <legend className="label">Kollegen einladen</legend>}
+            {guests.length > 0 && <legend className="label">{tx.inviteColleagues}</legend>}
             {guests.map((g, i) => (
               <div key={g.id} className="flex gap-2">
                 <input
                   className="input min-w-0 flex-1"
-                  aria-label={`Name Kollege ${i + 1}`}
-                  placeholder="Name (optional)"
+                  aria-label={tx.colleagueName(i + 1)}
+                  placeholder={`${tx.name} ${tx.optional}`}
                   value={g.name}
                   onChange={(e) => updateGuest(g.id, { name: e.target.value })}
                 />
@@ -109,12 +109,12 @@ export function BookingForm({
                   className="input min-w-0 flex-1"
                   type="email"
                   required
-                  aria-label={`E-Mail Kollege ${i + 1}`}
-                  placeholder="E-Mail"
+                  aria-label={tx.colleagueEmail(i + 1)}
+                  placeholder={tx.email}
                   value={g.email}
                   onChange={(e) => updateGuest(g.id, { email: e.target.value })}
                 />
-                <button type="button" className="btn-icon" aria-label={`Kollege ${i + 1} entfernen`} onClick={() => setGuests((all) => all.filter((x) => x.id !== g.id))}>
+                <button type="button" className="btn-icon" aria-label={tx.removeColleague(i + 1)} onClick={() => setGuests((all) => all.filter((x) => x.id !== g.id))}>
                   <Icon name="close" className="h-4 w-4" />
                 </button>
               </div>
@@ -122,12 +122,10 @@ export function BookingForm({
             {guests.length < maxGuests && (
               <button type="button" className="link inline-flex items-center gap-1 text-sm" onClick={() => setGuests((all) => [...all, { id: Date.now(), name: "", email: "" }])}>
                 <Icon name="plus" className="h-4 w-4" />
-                {guests.length ? "Weitere Person" : "Kollegen einladen"}
+                {guests.length ? tx.anotherPerson : tx.inviteColleagues}
               </button>
             )}
-            {guests.length > 0 && (
-              <p className="text-xs text-muted">Eingeladene Personen bekommen eine Kalendereinladung und eine E-Mail mit allen Infos.</p>
-            )}
+            {guests.length > 0 && <p className="text-xs text-muted">{tx.colleaguesNote}</p>}
           </fieldset>
         )}
         {error && (
@@ -135,16 +133,16 @@ export function BookingForm({
             <p>{error.text}</p>
             {error.taken && (
               <button type="button" className="mt-1 font-semibold underline underline-offset-4" onClick={() => onBack(true)}>
-                Freie Zeiten neu laden
+                {tx.reloadTimes}
               </button>
             )}
           </div>
         )}
-        {asRequest && <p className="text-sm text-soft">{t(anrede).waitForConfirmation}</p>}
+        {asRequest && <p className="text-sm text-soft">{tx.waitForConfirmation}</p>}
         <button className="btn min-h-12 w-full text-base" disabled={busy || error?.taken}>
-          {asRequest ? (busy ? "Wird gesendet…" : "Termin anfragen") : busy ? "Wird gebucht…" : "Termin buchen"}
+          {asRequest ? (busy ? tx.sending : tx.request) : busy ? tx.booking : tx.book}
         </button>
-        <PrivacyNote url={privacyUrl} anrede={anrede} />
+        <PrivacyNote url={privacyUrl} />
       </div>
     </form>
   );

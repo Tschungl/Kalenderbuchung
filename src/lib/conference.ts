@@ -22,15 +22,6 @@ export type ConferencePlan = {
   descriptionLine?: string;
 };
 
-export const LOCATION_LABEL: Record<LocationType, string> = {
-  GOOGLE_MEET: "Videokonferenz",
-  MS_TEAMS: "Microsoft Teams",
-  ZOOM: "Zoom",
-  PHONE: "Telefon",
-  IN_PERSON: "Vor Ort",
-  CUSTOM_LINK: "Online",
-};
-
 /**
  * Ort, den Kunden schon vor der Buchung sehen dürfen: Adresse oder Hinweis zum Telefonat. Feste Links zu
  * Videokonferenzen gehören nicht dazu, die sollen nur gebuchte Teilnehmer kennen.
@@ -47,7 +38,7 @@ function demoDigits(seed: string, n: number) {
 export async function planConference(
   et: { locationType: LocationType; locationValue: string | null },
   organizerId: string,
-  /** phone: Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
+  /** phone: „Telefon: “ und die Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
   meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string },
 ): Promise<ConferencePlan> {
   const fixed = et.locationValue?.trim() || undefined;
@@ -86,7 +77,7 @@ export async function planConference(
       return { withMeet: false, location: fixed, meetingUrl: fixedLink };
 
     case "PHONE":
-      return { withMeet: false, location: fixed ?? (meeting.phone && `Telefon: ${meeting.phone}`) };
+      return { withMeet: false, location: fixed ?? meeting.phone };
 
     default:
       return { withMeet: false, location: fixed };

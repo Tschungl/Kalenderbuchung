@@ -8,6 +8,7 @@ import { MonthCalendar } from "./MonthCalendar";
 import { TimeList } from "./TimeList";
 import { TimeZoneSelect } from "./TimeZoneSelect";
 import { useStartTimes } from "./useStartTimes";
+import { useTexts } from "./VoiceProvider";
 
 const DAY_MS = 86_400_000;
 const noSubscription = () => () => {};
@@ -29,7 +30,6 @@ export function TimePicker({
   rendered,
   move,
   reloadSignal,
-  zoneLabel,
   onPick,
 }: {
   org: string;
@@ -39,9 +39,9 @@ export function TimePicker({
   rendered: RenderedWith;
   move?: string;
   reloadSignal: number;
-  zoneLabel: string;
   onPick: (start: number, timeZone: string) => void;
 }) {
+  const tx = useTexts();
   const ownZone = useSyncExternalStore(noSubscription, browserZone, () => rendered.timeZone);
   const [chosenZone, setChosenZone] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export function TimePicker({
 
   const timeZone = chosenZone ?? ownZone;
   const lastBookable = (now: number) => now + maxDaysAhead * DAY_MS;
-  const { starts, coveredTo, loadedAt, error, reload } = useStartTimes({
+  const { starts, coveredTo, loadedAt, failed, reload } = useStartTimes({
     org,
     event,
     first: use(initial),
@@ -88,7 +88,7 @@ export function TimePicker({
             today={today}
             freeDays={byDay}
             selectedDay={shownDay}
-            loading={!monthLoaded && !error}
+            loading={!monthLoaded && !failed}
             canGoBack={shownMonth > thisMonth}
             canGoForward={shownMonth < lastMonth}
             onMonth={(delta) => {
@@ -97,22 +97,22 @@ export function TimePicker({
             }}
             onDay={pickDay}
           />
-          <TimeZoneSelect label={zoneLabel} value={timeZone} now={loadedAt} onChange={setChosenZone} />
+          <TimeZoneSelect value={timeZone} now={loadedAt} onChange={setChosenZone} />
         </>
       }
       times={
         <div ref={timesRef} className="scroll-mb-6">
-          {error ? (
+          {failed ? (
             <div className="space-y-3 text-sm">
-              <p className="text-bad" role="alert">{error}</p>
-              <button type="button" className="btn-secondary" onClick={reload}>Erneut versuchen</button>
+              <p className="text-bad" role="alert">{tx.timesFailed}</p>
+              <button type="button" className="btn-secondary" onClick={reload}>{tx.tryAgain}</button>
             </div>
           ) : shownDay ? (
             // Beim Anklicken zählt die Zeitzone des Browsers, auch wenn noch die Anzeige des Servers steht
             <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, chosenZone ?? browserZone())} />
           ) : monthLoaded ? (
             <div className="space-y-3 text-sm text-soft">
-              <p>In diesem Monat ist nichts mehr frei.</p>
+              <p>{tx.monthFull}</p>
               {nextFree && (
                 <button
                   type="button"
@@ -122,7 +122,7 @@ export function TimePicker({
                     setDay(nextFree);
                   }}
                 >
-                  Nächster freier Tag: {formatDay(nextFree)}
+                  {tx.nextFree(formatDay(nextFree, tx.locale))}
                 </button>
               )}
             </div>
@@ -164,7 +164,7 @@ const PickerGrid = ({ calendar, times }: { calendar: React.ReactNode; times: Rea
 );
 
 const TimesSkeleton = () => (
-  <div className="space-y-2" role="status" aria-label="Freie Zeiten werden geladen">
+  <div className="space-y-2" role="status" aria-label={useTexts().timesLoading}>
     <div className="skeleton mb-4 h-5 w-32" />
     {Array.from({ length: 6 }, (_, i) => (
       <div key={i} className="skeleton h-11" />

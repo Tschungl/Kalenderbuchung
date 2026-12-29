@@ -1,5 +1,6 @@
 /** Reine Datumsfunktionen für den Monatskalender. Tage sind "YYYY-MM-DD", Monate "YYYY-MM". */
 import { dateFormat } from "@/lib/format";
+import type { Locale } from "@/lib/texts/voice";
 import { dayInZone } from "@/lib/zone";
 
 const utcNoon = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -47,7 +48,11 @@ export function groupByDay(starts: number[], timeZone: string): Map<string, numb
   return days;
 }
 
-export const formatMonth = (month: string) =>
-  dateFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" }).format(utcNoon(`${month}-01`));
-export const formatDay = (day: string) =>
-  dateFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(utcNoon(day));
+export const formatMonth = (month: string, locale: Locale = "de-DE") =>
+  dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(utcNoon(`${month}-01`));
+
+/** „Mittwoch, 13. Januar“ oder „Wednesday 13 January“. Manche Browser setzen im Englischen noch ein Komma, der Server nicht. */
+export const formatDay = (day: string, locale: Locale = "de-DE") => {
+  const text = dateFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(utcNoon(day));
+  return locale === "de-DE" ? text : text.replaceAll(",", "");
+};

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarAccount } from "@/test/fixtures";
+import { CustomerError } from "./texts/errors";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -11,7 +12,7 @@ vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mai
 
 describe.skipIf(!hasDb)("Termin verschieben", async () => {
   const { db } = await import("@/lib/db");
-  const { createBooking, rescheduleBooking, BookingError } = await import("./booking");
+  const { createBooking, rescheduleBooking } = await import("./booking");
   const { loadEventTypeById } = await import("./slots");
   const suffix = Date.now().toString(36);
   let orgId = "";
@@ -61,6 +62,6 @@ describe.skipIf(!hasDb)("Termin verschieben", async () => {
       ["k@example.com", false],
     ]);
     // Ein abgesagter Termin kann nicht noch einmal verschoben werden
-    await expect(rescheduleBooking(old.manageToken, at(15))).rejects.toBeInstanceOf(BookingError);
+    await expect(rescheduleBooking(old.manageToken, at(15))).rejects.toBeInstanceOf(CustomerError);
   });
 });

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import type { TranscriptEntry } from "@/lib/negotiation/agent";
+import { LANGUAGES } from "@/lib/texts/voice";
 
 type Org = { id: string; name: string; privacyUrl: string | null; retentionMonths: number | null };
 
@@ -68,12 +69,13 @@ export async function customerReport(org: Org, email: string, timeZone: string, 
   ]);
 
   const calendars = new Set(bookings.filter((b) => b.googleEventId).map((b) => PROVIDER_LABEL[b.calendarProvider as CalendarProvider]));
+  const all = (value: (entry: (typeof entries)[number]) => string) => [...new Set(entries.map(value))].join(", ");
   const names = [...new Set(entries.map((e) => e.own.name))].filter((name) => name !== email);
   return [
     `Gespeicherte Daten zu ${email}`,
     `${org.name}, Stand ${at(now)}`,
     "",
-    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Zeitzone", [...new Set(entries.map((e) => e.own.timeZone))].join(", ")]])),
+    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Zeitzone", all((e) => e.own.timeZone)], ["Sprache", all((e) => LANGUAGES[e.booking.language])]])),
     ...section("Termine", appointments.slice(0, -1)),
     ...section("Gespräche mit dem KI-Assistenten", chats.slice(0, -1)),
     ...section(

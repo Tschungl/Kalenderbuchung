@@ -1,4 +1,5 @@
-/** Deutsche Namen für Zeitzonen: „Europe/Vienna“ → „Wien“, gruppiert nach „Europa“ */
+/** Namen für Zeitzonen: „Europe/Vienna“ → „Wien“, gruppiert nach „Europa“, auf Englisch „Vienna“ und „Europe“ */
+import type { Locale } from "@/lib/texts/voice";
 
 const REGIONS: Record<string, string> = {
   Europe: "Europa",
@@ -20,21 +21,23 @@ const CITIES: Record<string, string> = {
   Mexico_City: "Mexiko-Stadt", Sao_Paulo: "São Paulo", Canary: "Kanaren", Azores: "Azoren",
 };
 
-export function zoneName(zone: string) {
+export function zoneName(zone: string, locale: Locale = "de-DE") {
   const place = zone.slice(zone.indexOf("/") + 1);
-  return CITIES[place] ?? place.replace(/_/g, " ").replace(/\//g, ", ");
+  return (locale === "de-DE" && CITIES[place]) || place.replace(/_/g, " ").replace(/\//g, ", ");
 }
 
 /** Alle Zeitzonen des Browsers nach Weltgegend, die eigene Gegend zuerst */
-export function zoneGroups(current: string) {
+export function zoneGroups(current: string, locale: Locale = "de-DE") {
   const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
   const groups = new Map<string, string[]>();
-  const own = region(current);
+  const own = region(current, locale);
   groups.set(own, all.includes(current) ? [] : [current]);
-  for (const zone of all) groups.set(region(zone), [...(groups.get(region(zone)) ?? []), zone]);
-  return [...groups].map(([label, zones]) => ({ label, zones: zones.sort((a, b) => zoneName(a).localeCompare(zoneName(b), "de")) }));
+  for (const zone of all) groups.set(region(zone, locale), [...(groups.get(region(zone, locale)) ?? []), zone]);
+  return [...groups].map(([label, zones]) => ({ label, zones: zones.sort((a, b) => zoneName(a, locale).localeCompare(zoneName(b, locale), locale)) }));
 }
 
-function region(zone: string) {
-  return REGIONS[zone.split("/")[0]] ?? "Weitere";
+function region(zone: string, locale: Locale) {
+  const key = zone.split("/")[0];
+  if (!REGIONS[key]) return locale === "de-DE" ? "Weitere" : "Other";
+  return locale === "de-DE" ? REGIONS[key] : key === "Indian" ? "Indian Ocean" : key;
 }

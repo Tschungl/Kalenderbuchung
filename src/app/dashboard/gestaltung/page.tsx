@@ -13,7 +13,7 @@ export default async function BrandingPage() {
     take: 3,
     select: { title: true, durationMin: true },
   });
-  const { brandColor, logoUrl, welcomeTitle, welcomeText, confirmationText, fontStyle, buttonStyle, pageTheme, salutation } = org;
+  const { brandColor, logoUrl, welcomeTitle, welcomeText, confirmationText, fontStyle, buttonStyle, pageTheme, language, salutation } = org;
   return (
     <div className="space-y-6">
       <div>
@@ -21,7 +21,7 @@ export default async function BrandingPage() {
         <p className="mt-2 max-w-prose text-soft">So sehen Kunden deine Buchungsseite und deine E-Mails.</p>
       </div>
       <BrandingEditor
-        initial={{ brandColor, logoUrl, welcomeTitle, welcomeText, confirmationText, fontStyle, buttonStyle, pageTheme, salutation }}
+        initial={{ brandColor, logoUrl, welcomeTitle, welcomeText, confirmationText, fontStyle, buttonStyle, pageTheme, language, salutation }}
         orgName={org.name}
         sampleEvents={events}
         disabled={!canManage(membership.role)}

@@ -18,6 +18,7 @@ const BrandingSchema = z.object({
   fontStyle: z.enum(Object.keys(FONT_STYLES) as [keyof typeof FONT_STYLES]),
   buttonStyle: z.enum(Object.keys(BUTTON_STYLES) as [keyof typeof BUTTON_STYLES]),
   pageTheme: z.enum(Object.keys(PAGE_THEMES) as [keyof typeof PAGE_THEMES]),
+  language: z.enum(["DE", "EN", "BROWSER"]),
   salutation: z.enum(["SIE", "DU"]),
 });
 
@@ -36,6 +37,7 @@ export const updateBranding = formAction(async (formData: FormData) => {
       fontStyle: data.fontStyle,
       buttonStyle: data.buttonStyle,
       pageTheme: data.pageTheme,
+      language: data.language === "BROWSER" ? null : data.language,
       salutation: data.salutation,
     },
   });

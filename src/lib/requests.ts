@@ -1,18 +1,19 @@
 import type { ClosedBy, Prisma } from "@prisma/client";
-import { BOOKING_DETAILS, BookingError, closeRequest, complete, giveBackTurn, hostsOf, mailJobs, type Actor, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, closeRequest, complete, giveBackTurn, hostsOf, mailJobs, type Actor, type BookingDetails } from "@/lib/bookingEffects";
 import { getBusyCached } from "@/lib/busyCache";
 import { db } from "@/lib/db";
 import { requestDeadline, requestReminderAt } from "@/lib/deadline";
 import { cutOut } from "@/lib/ignoredEvent";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
+import { CustomerError } from "@/lib/texts/errors";
 
 /**
  * Anfragen: Bei Meeting-Typen mit Bestätigung reserviert eine Buchung erst einmal nur die Zeit. In die Kalender
  * kommt der Termin, sobald ein Gastgeber zusagt. Antwortet niemand, verfällt die Anfrage (siehe requestDeadline).
  */
 
-const CHANGED = "Diese Anfrage wurde inzwischen beantwortet oder geändert.";
+const changed = () => new CustomerError((tx) => tx.requestChanged, 409);
 
 /** Der feste Termin, den eine Anfrage verschieben soll. Er gilt, bis jemand zusagt. */
 export async function originalOf(request: BookingDetails, client: Prisma.TransactionClient = db) {
@@ -24,16 +25,16 @@ export const findRequest = (where: Prisma.BookingWhereInput) => db.booking.findF
 
 /** Sagt zu: Der Termin kommt in die Kalender, und alle Beteiligten bekommen die Bestätigung. */
 export async function confirmRequest(request: BookingDetails, by?: Partial<Actor>) {
-  if (request.status !== "PENDING") throw new BookingError(CHANGED, 409);
-  if (request.startTime <= new Date()) throw new BookingError("Diese Zeit ist schon vorbei.", 409);
+  if (request.status !== "PENDING") throw changed();
+  if (request.startTime <= new Date()) throw new CustomerError((tx) => tx.timeOver, 409);
   const replaces = (await originalOf(request)) ?? undefined;
   await db.$transaction(async (tx) => {
     // Die Zeit gehört zur Bedingung: Bestätigt wird nur, was der Gastgeber gesehen hat
     const { count } = await tx.booking.updateMany({ where: { id: request.id, status: "PENDING", startTime: request.startTime }, data: { status: "CONFIRMED" } });
-    if (!count) throw new BookingError(CHANGED, 409);
+    if (!count) throw changed();
     if (!replaces) return;
     const moved = await tx.booking.updateMany({ where: { id: replaces.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    if (!moved.count) throw new BookingError(CHANGED, 409);
+    if (!moved.count) throw changed();
     if (replaces.hostId !== request.hostId) await giveBackTurn(tx, replaces);
   });
   return complete({ ...request, status: "CONFIRMED" }, {
@@ -50,12 +51,12 @@ export async function confirmRequest(request: BookingDetails, by?: Partial<Actor
 
 /** Aus der Anfrage wird nichts: abgelehnt, zurückgezogen oder nicht rechtzeitig beantwortet. */
 export async function declineRequest(request: BookingDetails, { closedBy, by, reason }: { closedBy: ClosedBy; by?: Partial<Actor>; reason?: string }) {
-  if (request.status !== "PENDING") throw new BookingError(CHANGED, 409);
+  if (request.status !== "PENDING") throw changed();
   const cancelReason = reason?.trim() || null;
   const declined = { ...request, status: "DECLINED" as const, cancelledAt: new Date(), closedBy, cancelReason };
   const [hosts, original] = await Promise.all([hostsOf(request), originalOf(request)]);
   const jobIds = await db.$transaction(async (tx) => {
-    if (!(await closeRequest(tx, request, { closedBy, cancelReason }))) throw new BookingError(CHANGED, 409);
+    if (!(await closeRequest(tx, request, { closedBy, cancelReason }))) throw changed();
     return enqueue(tx, request.organizationId, [
       ...mailJobs(declined, hosts, { type: "declined", closedBy, by, reason: cancelReason ?? undefined, previousStart: original?.startTime }),
       ...(await webhookJobs(tx, request.organizationId, [{ event: "booking.declined", data: bookingPayload(declined) }])),
@@ -102,7 +103,7 @@ export async function settleRequests({ organizationId, now = new Date() }: { org
       else if (!needsReminder(request, now) || !(await remindHosts(request, now))) continue;
       settled++;
     } catch (err) {
-      if (!(err instanceof BookingError)) console.error(`[anfragen] ${id} nicht bearbeitet`, err);
+      if (!(err instanceof CustomerError)) console.error(`[anfragen] ${id} nicht bearbeitet`, err);
     }
   }
   return settled;

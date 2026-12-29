@@ -1,0 +1,125 @@
+import type { ClosedBy } from "@prisma/client";
+import type { Locale, Voice } from "./voice";
+
+/** Mails an Kunden und ihre Gäste. Mails an Gastgeber stehen in src/lib/bookingMails.ts, sie sind immer deutsch. */
+const DE = {
+  locale: "de-DE" as Locale,
+  at: (title: string, when: string) => `${title} am ${when}`,
+  offset(min: number) {
+    if (min % 1440 === 0) return min === 1440 ? "morgen" : `in ${min / 1440} Tagen`;
+    if (min % 60 === 0) return min === 60 ? "in einer Stunde" : `in ${min / 60} Stunden`;
+    return `in ${min} Minuten`;
+  },
+  facts: { when: "Wann", previous: "Bisher", current: "Bisheriger Termin", video: "Video", place: "Ort", reason: "Grund" },
+  change: "Verschieben oder absagen",
+  changeUntil: (when: string) => `Verschieben oder absagen ist bis ${when} möglich.`,
+  joinVideo: "An der Videokonferenz teilnehmen",
+
+  requested: { subject: "Anfrage erhalten", title: "Die Anfrage ist da", newTime: "Neue Zeit angefragt", change: "Anfrage ändern oder zurückziehen" },
+  declined: { subject: "Leider nicht möglich", title: "Der Termin kommt leider nicht zustande", again: "Andere Zeit wählen" },
+  withdrawn: { subject: "Anfrage zurückgezogen", title: "Die Anfrage ist zurückgezogen" },
+  created: { subject: "Bestätigt", title: "Der Termin steht" },
+  moved: { subject: "Verschoben", title: "Der Termin ist verschoben" },
+  invited: { subject: "Einladung", title: (title: string) => `Einladung zu „${title}“` },
+  cancelled: { subject: "Abgesagt", title: "Der Termin ist abgesagt", again: "Neuen Termin buchen" },
+  reminded: { subject: "Erinnerung" },
+  /** Der Gastgeber hat eine Zeit abgelehnt, die der KI-Assistent angefragt hat */
+  timeDeclined: { subject: (when: string) => `Termin am ${when} leider nicht möglich`, title: "Diese Zeit geht leider nicht", again: "Andere Zeit finden" },
+};
+
+const SIE = {
+  ...DE,
+  hello: (name?: string) => (name ? `Guten Tag ${name},` : "Guten Tag,"),
+  requestReceived: (title: string, host: string) => `Ihre Anfrage für „${title}“ mit ${host} ist angekommen. Sie bekommen eine E-Mail, sobald der Termin bestätigt ist.`,
+  requestClosed: {
+    HOST: (title, host) => `${host} kann Ihre Anfrage für „${title}“ leider nicht annehmen.`,
+    CUSTOMER: (title, host) => `Sie haben Ihre Anfrage für „${title}“ mit ${host} zurückgezogen.`,
+    TIMEOUT: (title, host) => `Ihre Anfrage für „${title}“ mit ${host} wurde leider nicht rechtzeitig bestätigt.`,
+  } as Record<ClosedBy, (title: string, host: string) => string>,
+  oldTimeStands: "Ihr bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
+  oldTimeRemains: "Ihr bisheriger Termin bleibt bestehen.",
+  confirmed: (title: string, host: string, moved: boolean) => `Ihr Termin „${title}“ mit ${host} ist ${moved ? "verschoben und neu " : ""}bestätigt.`,
+  cancelledByYou: (title: string, host: string) => `Sie haben den Termin „${title}“ mit ${host} abgesagt.`,
+  cancelledByHost: (title: string, host: string) => `Ihr Termin „${title}“ mit ${host} wurde leider abgesagt.`,
+  reminder: (title: string, org: string) => `wir erinnern Sie an den Termin „${title}“ (${org}).`,
+  requestedTimeDeclined: (title: string, when: string) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
+
+  guestInvited: (booker: string, title: string, host: string, moved: boolean) =>
+    `${booker} hat Sie zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
+  guestCalendarNote: (booker: string) => `Die Einladung für Ihren Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  guestCancelled: (title: string, host: string) => `der Termin „${title}“ mit ${host}, zu dem Sie eingeladen waren, wurde abgesagt.`,
+  guestCannotChange: (booker: string) => `Verschieben oder absagen kann ${booker}. Wenn Sie nicht teilnehmen können, geben Sie bitte dort Bescheid.`,
+};
+
+export type MailTexts = typeof SIE;
+
+const DU: MailTexts = {
+  ...DE,
+  hello: (name) => (name ? `Hallo ${name},` : "Hallo,"),
+  requestReceived: (title, host) => `deine Anfrage für „${title}“ mit ${host} ist angekommen. Du bekommst eine E-Mail, sobald der Termin bestätigt ist.`,
+  requestClosed: {
+    HOST: (title, host) => `${host} kann deine Anfrage für „${title}“ leider nicht annehmen.`,
+    CUSTOMER: (title, host) => `du hast deine Anfrage für „${title}“ mit ${host} zurückgezogen.`,
+    TIMEOUT: (title, host) => `deine Anfrage für „${title}“ mit ${host} wurde leider nicht rechtzeitig bestätigt.`,
+  },
+  oldTimeStands: "Dein bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
+  oldTimeRemains: "Dein bisheriger Termin bleibt bestehen.",
+  confirmed: (title, host, moved) => `dein Termin „${title}“ mit ${host} ist ${moved ? "verschoben und neu " : ""}bestätigt.`,
+  cancelledByYou: (title, host) => `du hast den Termin „${title}“ mit ${host} abgesagt.`,
+  cancelledByHost: (title, host) => `dein Termin „${title}“ mit ${host} wurde leider abgesagt.`,
+  reminder: (title, org) => `kurze Erinnerung an den Termin „${title}“ (${org}).`,
+  requestedTimeDeclined: (title, when) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
+
+  guestInvited: (booker, title, host, moved) => `${booker} hat dich zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
+  guestCalendarNote: (booker) => `Die Einladung für deinen Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  guestCancelled: (title, host) => `der Termin „${title}“ mit ${host}, zu dem du eingeladen warst, wurde abgesagt.`,
+  guestCannotChange: (booker) => `Verschieben oder absagen kann ${booker}. Wenn du nicht teilnehmen kannst, gib bitte dort Bescheid.`,
+};
+
+const EN: MailTexts = {
+  locale: "en-GB",
+  at: (title, when) => `${title} on ${when}`,
+  offset(min) {
+    if (min % 1440 === 0) return min === 1440 ? "tomorrow" : `in ${min / 1440} days`;
+    if (min % 60 === 0) return min === 60 ? "in one hour" : `in ${min / 60} hours`;
+    return `in ${min} minutes`;
+  },
+  facts: { when: "When", previous: "Previously", current: "Current time", video: "Video", place: "Location", reason: "Reason" },
+  change: "Reschedule or cancel",
+  changeUntil: (when) => `You can reschedule or cancel until ${when}.`,
+  joinVideo: "Join the video call",
+
+  requested: { subject: "Request received", title: "We have received your request", newTime: "New time requested", change: "Change or withdraw the request" },
+  declined: { subject: "Unfortunately not possible", title: "Unfortunately, this appointment can’t take place", again: "Choose another time" },
+  withdrawn: { subject: "Request withdrawn", title: "Your request has been withdrawn" },
+  created: { subject: "Confirmed", title: "Your appointment is booked" },
+  moved: { subject: "Rescheduled", title: "The appointment has been moved" },
+  invited: { subject: "Invitation", title: (title) => `Invitation to “${title}”` },
+  cancelled: { subject: "Cancelled", title: "The appointment has been cancelled", again: "Book a new appointment" },
+  reminded: { subject: "Reminder" },
+  timeDeclined: { subject: (when) => `Appointment on ${when} is unfortunately not possible`, title: "Unfortunately, this time is not possible", again: "Find another time" },
+
+  hello: (name) => (name ? `Hello ${name},` : "Hello,"),
+  requestReceived: (title, host) => `Your request for “${title}” with ${host} has arrived. You will receive an email as soon as the appointment is confirmed.`,
+  requestClosed: {
+    HOST: (title, host) => `Unfortunately, ${host} is unable to accept your request for “${title}”.`,
+    CUSTOMER: (title, host) => `You have withdrawn your request for “${title}” with ${host}.`,
+    TIMEOUT: (title, host) => `Unfortunately, your request for “${title}” with ${host} was not confirmed in time.`,
+  },
+  oldTimeStands: "Your current appointment stands until the new time is confirmed.",
+  oldTimeRemains: "Your current appointment remains unchanged.",
+  confirmed: (title, host, moved) => `Your appointment “${title}” with ${host} ${moved ? "has been moved and is" : "is"} confirmed.`,
+  cancelledByYou: (title, host) => `You have cancelled the appointment “${title}” with ${host}.`,
+  cancelledByHost: (title, host) => `Unfortunately, your appointment “${title}” with ${host} has been cancelled.`,
+  reminder: (title, org) => `This is a reminder of the appointment “${title}” (${org}).`,
+  requestedTimeDeclined: (title, when) => `Unfortunately, the requested time for “${title}” (${when}) is not possible.`,
+
+  guestInvited: (booker, title, host, moved) => `${booker} has invited you to the appointment “${title}” with ${host}.${moved ? " The appointment has been moved." : ""}`,
+  guestCalendarNote: (booker) => `The invitation for your calendar will arrive in a separate email. Only ${booker} can reschedule or cancel.`,
+  guestCancelled: (title, host) => `The appointment “${title}” with ${host}, to which you were invited, has been cancelled.`,
+  guestCannotChange: (booker) => `Only ${booker} can reschedule or cancel. If you are unable to attend, please let them know.`,
+};
+
+const TEXTS: Record<Voice, MailTexts> = { SIE, DU, EN };
+
+export const mailTexts = (voice: Voice) => TEXTS[voice];

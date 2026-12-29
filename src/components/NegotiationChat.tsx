@@ -3,10 +3,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/booking/BackButton";
 import { PrivacyNote } from "@/components/booking/PrivacyNote";
-import { fromLink, postJson } from "@/components/booking/request";
+import { fromLink, usePostJson } from "@/components/booking/request";
+import { useTexts } from "@/components/booking/VoiceProvider";
 import { useEarlyInput } from "@/components/ui/useEarlyInput";
 import type { Booked } from "@/lib/bookedResult";
-import { t, type Anrede } from "@/lib/salutation";
 
 type Entry = {
   role: "customer" | "assistant" | "system";
@@ -18,7 +18,7 @@ type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
 type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
 type Start = { org: string; event: string; onBack: () => void; onBooked: (result: Booked) => void };
-type Props = { anrede?: Anrede; privacyUrl?: string | null } & (
+type Props = { privacyUrl?: string | null } & (
   /** Keine freie Zeit passt */
   | ({ mode: "new" } & Start)
   /** Fragen vor der Buchung; start ist die vorab gewählte Zeit */
@@ -28,8 +28,9 @@ type Props = { anrede?: Anrede; privacyUrl?: string | null } & (
 );
 
 export function NegotiationChat(props: Props) {
-  const { mode, anrede, privacyUrl } = props;
-  const tx = t(anrede);
+  const { mode, privacyUrl } = props;
+  const tx = useTexts();
+  const postJson = usePostJson();
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
   const [token, setToken] = useState(mode === "resume" ? props.token : null);
   const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
@@ -55,15 +56,17 @@ export function NegotiationChat(props: Props) {
     setInput("");
     const before = transcript;
     if (text) setTranscript([...before, { role: "customer", text, at: new Date().toISOString() }]);
-    const failed = "Das hat nicht geklappt. Bitte noch einmal versuchen.";
     const res =
       token || mode === "resume"
-        ? await postJson<Turn>(`/api/negotiations/${token}/messages`, { message: text }, failed)
-        : await postJson<Turn>(
-            "/api/negotiations",
-            { org: props.org, event: props.event, ...contact, timeZone, message: text || undefined, start: mode === "intake" ? props.start : undefined },
-            failed,
-          );
+        ? await postJson<Turn>(`/api/negotiations/${token}/messages`, { message: text })
+        : await postJson<Turn>("/api/negotiations", {
+            org: props.org,
+            event: props.event,
+            ...contact,
+            timeZone,
+            message: text || undefined,
+            start: mode === "intake" ? props.start : undefined,
+          });
     setBusy(false);
     if (!res.ok) {
       // Die Nachricht steht wieder im Eingabefeld und lässt sich noch einmal senden
@@ -90,7 +93,7 @@ export function NegotiationChat(props: Props) {
   const notes = (
     <div className="space-y-1 text-xs text-muted">
       <p>{tx.aiNotice}</p>
-      <PrivacyNote url={privacyUrl} anrede={anrede} />
+      <PrivacyNote url={privacyUrl} />
     </div>
   );
 
@@ -98,19 +101,19 @@ export function NegotiationChat(props: Props) {
     const asking = mode === "new";
     return (
       <form className="max-w-md" onSubmit={submit}>
-        <BackButton onClick={props.onBack}>{asking ? "Zurück zu den Zeiten" : "Andere Zeit wählen"}</BackButton>
-        <h2 className="text-xl font-bold">{asking ? "Keine passende Zeit dabei?" : "Noch ein paar Fragen vor der Buchung"}</h2>
+        <BackButton onClick={props.onBack}>{asking ? tx.backToTimes : tx.otherTime}</BackButton>
+        <h2 className="text-xl font-bold">{asking ? tx.nothingSuits : tx.chatIntakeIntro}</h2>
         <p className="mt-1 text-soft">
-          {!asking && <>Gewählt: <span className="font-medium text-ink">{props.startLabel}</span>. </>}
+          {!asking && <>{tx.chosen} <span className="font-medium text-ink">{props.startLabel}</span>. </>}
           {asking ? tx.negotiationIntro : props.intro || tx.intakeIntroDefault}
         </p>
         <div className="mt-5 space-y-4">
           <div>
-            <label className="label" htmlFor={`${id}name`}>Name</label>
+            <label className="label" htmlFor={`${id}name`}>{tx.name}</label>
             <input className="input" id={`${id}name`} autoComplete="name" maxLength={120} required value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
           </div>
           <div>
-            <label className="label" htmlFor={`${id}email`}>E-Mail</label>
+            <label className="label" htmlFor={`${id}email`}>{tx.email}</label>
             <input className="input" id={`${id}email`} type="email" autoComplete="email" inputMode="email" required value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
           </div>
           {asking && (
@@ -118,12 +121,12 @@ export function NegotiationChat(props: Props) {
               <label className="label" htmlFor={`${id}text`}>{tx.whenSuitsYou}</label>
               <textarea
                 className="input" id={`${id}text`} rows={3} maxLength={1000} required value={input} onChange={(e) => setInput(e.target.value)}
-                placeholder="z.B. nächste Woche nur vormittags, Donnerstag ginge auch abends"
+                placeholder={tx.chatExample}
               />
             </div>
           )}
           {problem}
-          <button className="btn min-h-12 w-full text-base">{asking ? "Nachricht senden" : "Weiter zu den Fragen"}</button>
+          <button className="btn min-h-12 w-full text-base">{asking ? tx.sendMessage : tx.toQuestions}</button>
           {notes}
         </div>
       </form>
@@ -134,19 +137,19 @@ export function NegotiationChat(props: Props) {
   const lastAssistant = transcript.findLast((e) => e.role === "assistant");
   return (
     <div ref={fields} className="space-y-4">
-      {mode !== "resume" && <h2 className="text-xl font-bold">{mode === "intake" ? "Fragen vor der Buchung" : "Passende Zeit finden"}</h2>}
-      <div ref={logRef} role="log" aria-label="Gespräch" aria-busy={busy} tabIndex={0} className="max-h-[26rem] min-h-40 space-y-3 overflow-y-auto rounded-xl bg-raised p-3 sm:p-4">
+      {mode !== "resume" && <h2 className="text-xl font-bold">{mode === "intake" ? tx.chatIntake : tx.chatNew}</h2>}
+      <div ref={logRef} role="log" aria-label={tx.conversation} aria-busy={busy} tabIndex={0} className="max-h-[26rem] min-h-40 space-y-3 overflow-y-auto rounded-xl bg-raised p-3 sm:p-4">
         {transcript.map((e, i) =>
           e.role === "system" ? (
             <p key={i} className="px-4 text-center text-sm text-muted">{e.text}</p>
           ) : (
             <div key={i} className={`chat-bubble ${e.role === "customer" ? "ml-auto bg-accent text-on-accent" : "border border-line bg-surface"}`}>
-              <span className="sr-only">{e.role === "customer" ? "Nachricht: " : "KI-Assistent: "}</span>
+              <span className="sr-only">{e.role === "customer" ? tx.message : tx.assistant} </span>
               {e.text}
               {e.proposals && e === lastAssistant && !closed && (
                 <span className="mt-3 flex flex-wrap gap-2">
                   {e.proposals.map((p) => (
-                    <button key={p.start} type="button" disabled={busy} className="btn-secondary btn-sm" onClick={() => send(`Ich nehme ${p.label}.`)}>
+                    <button key={p.start} type="button" disabled={busy} className="btn-secondary btn-sm" onClick={() => send(tx.iTake(p.label))}>
                       {p.label}
                     </button>
                   ))}
@@ -157,7 +160,7 @@ export function NegotiationChat(props: Props) {
         )}
         {busy && (
           <p className="chat-bubble typing border border-line bg-surface">
-            <span className="sr-only">KI-Assistent schreibt…</span>
+            <span className="sr-only">{tx.assistantTyping}</span>
             <i /><i /><i />
           </p>
         )}
@@ -165,8 +168,8 @@ export function NegotiationChat(props: Props) {
 
       {status === "BOOKED" && (
         <p className="font-medium text-good">
-          {booking?.pending ? tx.requestSent : "Termin gebucht. Die Einladung kommt per E-Mail."}
-          {booking && <> <a href={`/booking/${booking.manageToken}`} className="link">{booking.pending ? "Anfrage" : "Termin"} ansehen</a></>}
+          {booking?.pending ? tx.requestSent : tx.bookedInChat}
+          {booking && <> <a href={`/booking/${booking.manageToken}`} className="link">{booking.pending ? tx.viewRequest : tx.viewBooking}</a></>}
         </p>
       )}
       {status === "AWAITING_APPROVAL" && <p className="font-medium text-warn">{tx.waitingForHost}</p>}
@@ -174,7 +177,7 @@ export function NegotiationChat(props: Props) {
       {!closed && (
         <form className="flex gap-2" onSubmit={submit}>
           <input className="input min-w-0 flex-1" aria-label={tx.yourAnswer} placeholder={tx.yourAnswer} autoComplete="off" maxLength={1000} value={input} onChange={(e) => setInput(e.target.value)} />
-          <button className="btn" disabled={busy || !input.trim()}>Senden</button>
+          <button className="btn" disabled={busy || !input.trim()}>{tx.send}</button>
         </form>
       )}
       {notes}

@@ -7,6 +7,7 @@ import { loadEventTypeById } from "@/lib/slots";
 import { withApiKey } from "@/lib/integrations/api";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { readJson } from "@/lib/security/http";
+import { readLanguage } from "@/lib/texts/voice";
 import { bookingFields, dayOrInstantSchema } from "@/lib/validation";
 
 const ListQuery = z.object({
@@ -47,16 +48,17 @@ export const GET = withApiKey(async (req, org) => {
   return NextResponse.json({ data: page.map(bookingPayload), nextCursor: bookings.length > limit ? toCursor(page[page.length - 1]) : null });
 });
 
-const CreateBody = z.object({ eventTypeId: z.string().min(1), ...bookingFields });
+const CreateBody = z.object({ eventTypeId: z.string().min(1), ...bookingFields, language: z.enum(["de", "en"]).optional() });
 
 /**
  * POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen, auch der Pflichtfragen).
- * Verlangt der Meeting-Typ eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING).
+ * Verlangt der Meeting-Typ eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING). `language` ist die
+ * Sprache der Mails an den Kunden, ohne Angabe die übliche des Meeting-Typs.
  */
 export const POST = withApiKey(async (req, org) => {
   const parsed = CreateBody.safeParse(await readJson(req));
   if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });
-  const { eventTypeId, answers, ...data } = parsed.data;
+  const { eventTypeId, answers, language, ...data } = parsed.data;
   const et = await loadEventTypeById(eventTypeId);
   if (!et || et.organizationId !== org.id || !et.active) {
     return NextResponse.json({ error: "Meeting-Typ nicht gefunden" }, { status: 404 });
@@ -64,7 +66,7 @@ export const POST = withApiKey(async (req, org) => {
   const known = new Set(askedQuestions(et.intake).map((q) => q.id));
   const unknown = Object.keys(answers).filter((id) => !known.has(id));
   if (unknown.length) return NextResponse.json({ error: `Diese Fragen gibt es nicht: ${unknown.join(", ")}` }, { status: 400 });
-  const booking = await createBookingWithAnswers(et, data, answers);
+  const booking = await createBookingWithAnswers(et, { ...data, language: readLanguage(language) ?? undefined }, answers);
   const full = await db.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { attendees: true } });
   return NextResponse.json({ data: bookingPayload(full) }, { status: 201 });
 });

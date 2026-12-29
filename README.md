@@ -44,7 +44,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo (Datei auswählen genügt), Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
 - Impressum und Datenschutz am Ende jeder Buchungsseite verlinkt
 - Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts
-- Anrede der Kunden pro Organisation: Sie (Standard) oder Du, gilt für Buchungsseite, KI-Chat und Mails
+- **Deutsch und Englisch für Kunden:** Buchungsseite, KI-Chat, Mails, Kalendereintrag und Fehlermeldungen. Die Sprache steht fest oder richtet sich nach dem Browser, pro Organisation und pro Meeting-Typ. Auf Deutsch mit Sie (Standard) oder Du. Dashboard und Mails an Gastgeber bleiben deutsch.
 - Eigene Domain pro Organisation (z.B. `termine.firma.de`) mit automatischem HTTPS
 - Einbettung auf Firmenwebseiten (Skript, Popup-Button oder iframe)
 - Webhooks und REST-API mit API-Schlüsseln
@@ -189,6 +189,8 @@ Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht g
 
 Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
 
+Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-lang="en"` (oder `de`). Das geht vor allen Einstellungen, und auch die Mails kommen dann in dieser Sprache.
+
 ## REST-API
 
 Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: Bearer kb_…` aufrufen.
@@ -198,7 +200,7 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 | GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern und eigenen Fragen (`questions`) |
 | GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) |
 | GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
-| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `answers`) |
+| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
 | POST | `/api/v1/bookings/:id/confirm` | Anfrage bestätigen |
@@ -208,6 +210,8 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting-Typen mit `requiresConfirmation` zuerst `PENDING` und ohne Zusage `DECLINED`. `closedBy` sagt, wer sie beendet hat: `HOST`, `CUSTOMER` oder bei abgelaufener Frist `TIMEOUT`.
 
 `answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
+
+Sprachen sind `de` und `en`. Bei einem Meeting-Typ heißt `language: null`, dass der Browser des Kunden entscheidet.
 
 Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
 
@@ -228,7 +232,9 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/busyCache.ts` | Belegt-Zeiten kurz zwischenspeichern (nur für die Anzeige, 30 Sekunden frisch, höchstens 3 Minuten alt) |
 | `src/lib/jobs.ts` | Nacharbeiten: Mails, Webhooks, Aufräumen im Kalender, mit Wiederholung |
 | `src/lib/loop.ts` | Minutentakt für Erinnerungen und Wiederholungen, tägliches Aufräumen (startet in `src/instrumentation.ts`) |
-| `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Texte und Gestaltung der Mails |
+| `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Mails zu Buchungen und ihre Gestaltung |
+| `src/lib/texts/` | Alles, was Kunden lesen, auf Deutsch (Sie und Du) und Englisch. Eine weitere Sprache kommt hier dazu |
+| `src/lib/visitor.ts` | In welcher Sprache eine Buchungsseite mit dem Besucher spricht |
 | `src/lib/background.ts` | Arbeit nach der Antwort an den Browser ausführen |
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
 | `src/lib/calendar.ts` | Kalender-Schicht: führt alle Konten einer Person zusammen, Google und Outlook |

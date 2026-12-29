@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { MAX_OPTIONS, MAX_QUESTIONS, QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
+import { CustomerError, type ErrorText } from "@/lib/texts/errors";
 
 export const IntakeQuestionSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]{1,40}$/),
@@ -60,7 +61,7 @@ const PHONE = /^\+?[\d\s()/.-]+$/;
 const isPhone = (s: string) => PHONE.test(s) && s.length <= 30 && s.replace(/\D/g, "").length >= 5;
 
 /** Prüft eine Antwort und bringt sie in die Form, in der sie gespeichert wird. Leer = nicht beantwortet. */
-export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string } | { problem: string } {
+export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string } | { problem: ErrorText } {
   if (q.kind === "checkbox") return { answer: input === true || /^(ja|yes|true)\b/i.test(String(input ?? "")) ? "Ja" : q.required ? "" : "Nein" };
   const values = (Array.isArray(input) ? input : [input ?? ""]).map((v) => String(v).trim()).filter(Boolean);
   if (!values.length) return { answer: "" };
@@ -69,40 +70,41 @@ export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string
     // Der Assistent schickt mehrere Antworten als einen Text
     const picked = q.kind === "multi" && !values.every(find) ? values.flatMap((v) => v.split(/[;,\n]/)).map((v) => v.trim()).filter(Boolean) : values;
     if (!picked.every(find) || (q.kind === "select" && picked.length > 1)) {
-      return { problem: `Bitte ${q.kind === "multi" ? "nur" : "genau eine"} von diesen Möglichkeiten wählen: ${q.options.join(", ")}` };
+      return { problem: (tx) => (q.kind === "multi" ? tx.onlyFrom : tx.onlyOneOf)(q.options) };
     }
     const chosen = new Set(picked.map(find));
     return { answer: q.options.filter((o) => chosen.has(o)).join(", ") };
   }
   const text = values.join(", ");
-  if (q.kind === "phone") return isPhone(text) ? { answer: text } : { problem: "Bitte eine vollständige Telefonnummer angeben, z.B. +49 30 123456" };
+  if (q.kind === "phone") return isPhone(text) ? { answer: text } : { problem: (tx) => tx.phoneIncomplete };
   const max = q.kind === "long" ? 2000 : 500;
-  if (text.length > max) return { problem: `Bitte höchstens ${max} Zeichen` };
+  if (text.length > max) return { problem: (tx) => tx.tooLong(max) };
   return { answer: q.kind === "long" ? text : text.replace(/\s+/g, " ") };
 }
 
 /** Antworten aus dem Buchungsformular oder der REST-API. Bei `participant` ist es eine Person mit E-Mail. */
 export type AnswerInputs = Record<string, string | boolean | string[] | { name?: string; email: string }>;
 
-/** Prüft alle Antworten auf einmal. `error` ist ein Text für den Kunden. */
-export function collectAnswers(config: IntakeConfig, input: AnswerInputs): { error: string } | { answers: IntakeAnswer[]; participants: Participant[] } {
+/** Prüft alle Antworten auf einmal. Passt etwas nicht, erfährt es der Kunde über einen `CustomerError`. */
+export function collectAnswers(config: IntakeConfig, input: AnswerInputs): { answers: IntakeAnswer[]; participants: Participant[] } {
   const answers: IntakeAnswer[] = [];
   const participants: Participant[] = [];
+  const wrong = (q: IntakeQuestion, problem: ErrorText) => new CustomerError((tx) => tx.aboutQuestion(q.text, problem(tx)));
   for (const q of config.questions) {
     const value = Object.hasOwn(input, q.id) ? input[q.id] : undefined;
     if (typeof value === "object" && !Array.isArray(value)) {
-      if (q.kind !== "participant") return { error: `„${q.text}“: Bitte einen Text angeben` };
+      if (q.kind !== "participant") throw wrong(q, (tx) => tx.textExpected);
       participants.push({ ...value, email: value.email.toLowerCase(), questionId: q.id });
     } else if (q.kind === "participant") {
-      if (value) return { error: `„${q.text}“: Bitte Name und E-Mail der Person angeben` };
+      if (value) throw wrong(q, (tx) => tx.personExpected);
     } else {
       const checked = checkAnswer(q, value);
-      if ("problem" in checked) return { error: `„${q.text}“: ${checked.problem}` };
+      if ("problem" in checked) throw wrong(q, checked.problem);
       if (checked.answer) answers.push({ questionId: q.id, question: q.text, answer: checked.answer });
     }
   }
   const missing = missingIntake(config, answers, participants);
-  if (missing.length) return { error: `Bitte noch beantworten: ${missing.map((q) => `„${q.text}“`).join(", ")}` };
+  if (missing.length) throw new CustomerError((tx) => tx.unanswered(missing.map((q) => q.text)));
   return { answers, participants };
 }
 

@@ -45,6 +45,8 @@ const EventTypeForm = z.object({
   locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
   locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
   maxGuests: int(0, 20),
+  /** Leer = wie in der Gestaltung */
+  language: z.enum(["", "DE", "EN"]).default("").transform((value) => value || null),
   visibility: z.enum(["public", "link", "off"]),
 });
 

@@ -1,4 +1,7 @@
+import type { Language } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { errorTexts } from "@/lib/texts/errors";
+import { chooseLanguage } from "@/lib/texts/voice";
 import { isPrivateAddress } from "./outbound";
 import { RULES, take } from "./rateLimit";
 
@@ -26,17 +29,17 @@ export function normalizeIp(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-export function tooManyRequests(retryAfter: number) {
-  return NextResponse.json(
-    { error: "Das waren sehr viele Anfragen in kurzer Zeit. Bitte in ein paar Minuten noch einmal versuchen." },
-    { status: 429, headers: { "Retry-After": String(retryAfter) } },
-  );
-}
+type Languages = { language: Language | null; organization: { language: Language | null } };
+
+/** Sprache einer Anfrage. Die Buchungsseite schickt mit, welche sie gerade anzeigt (?lang=en). */
+export const pageLanguage = (req: Request, et?: Languages) =>
+  chooseLanguage({ lang: new URL(req.url).searchParams.get("lang"), eventType: et, org: et?.organization, accept: req.headers.get("accept-language") });
 
 /** Antwort 429, wenn das Kontingent aufgebraucht ist, sonst null. Ohne `key` zählt die Adresse des Besuchers. */
 export function limited(req: Request, rule: keyof typeof RULES, key = clientIp(req.headers)): NextResponse | null {
   const result = take(rule, key);
-  return result.ok ? null : tooManyRequests(result.retryAfter);
+  if (result.ok) return null;
+  return NextResponse.json({ error: errorTexts(pageLanguage(req)).tooManyRequests }, { status: 429, headers: { "Retry-After": String(result.retryAfter) } });
 }
 
 const MAX_BODY_BYTES = 64 * 1024;

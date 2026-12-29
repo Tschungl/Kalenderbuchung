@@ -1,7 +1,6 @@
 import { Icon } from "@/components/ui/Icon";
 import { formatDay, formatMonth, monthGrid } from "@/lib/calendarGrid";
-
-const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+import { useTexts } from "./VoiceProvider";
 
 export function MonthCalendar({
   month,
@@ -24,21 +23,22 @@ export function MonthCalendar({
   onMonth: (delta: 1 | -1) => void;
   onDay: (day: string) => void;
 }) {
+  const tx = useTexts();
   return (
     <div aria-busy={loading}>
       <div className="mb-3 flex items-center justify-between">
-        <p className="font-semibold" aria-live="polite">{formatMonth(month)}</p>
+        <p className="font-semibold" aria-live="polite">{formatMonth(month, tx.locale)}</p>
         <div className="flex">
-          <button type="button" className="btn-icon" aria-label="Vorheriger Monat" disabled={!canGoBack} onClick={() => onMonth(-1)}>
+          <button type="button" className="btn-icon" aria-label={tx.previousMonth} disabled={!canGoBack} onClick={() => onMonth(-1)}>
             <Icon name="left" />
           </button>
-          <button type="button" className="btn-icon" aria-label="Nächster Monat" disabled={!canGoForward} onClick={() => onMonth(1)}>
+          <button type="button" className="btn-icon" aria-label={tx.nextMonth} disabled={!canGoForward} onClick={() => onMonth(1)}>
             <Icon name="right" />
           </button>
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1">
-        {WEEKDAYS.map((d) => (
+        {tx.weekdays.map((d) => (
           <span key={d} className="pb-1 text-center text-xs font-medium text-muted" aria-hidden="true">{d}</span>
         ))}
         {monthGrid(month).map((day, i) => {
@@ -52,7 +52,7 @@ export function MonthCalendar({
               className={classes.filter(Boolean).join(" ")}
               disabled={!count}
               aria-pressed={day === selectedDay}
-              aria-label={`${formatDay(day)}, ${count ? `${count} freie Zeiten` : "nichts frei"}`}
+              aria-label={`${formatDay(day, tx.locale)}, ${tx.freeTimes(count)}`}
               onClick={() => onDay(day)}
             >
               {Number(day.slice(8))}

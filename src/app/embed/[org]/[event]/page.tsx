@@ -1,18 +1,19 @@
 import { notFound } from "next/navigation";
 import { BrandedPage } from "@/components/BrandedPage";
-import { EventBookingView } from "@/components/EventBookingView";
 import { EmbedBridge } from "@/components/EmbedBridge";
+import { EventBookingView } from "@/components/EventBookingView";
 import { loadEventType } from "@/lib/slots";
+import { visitorOf, type PageProps } from "@/lib/visitor";
 
 export const metadata = { robots: { index: false } };
 
 /** Schlanke Buchungsseite zum Einbetten per iframe (siehe public/embed.js). */
-export default async function EmbedPage({ params }: { params: Promise<{ org: string; event: string }> }) {
+export default async function EmbedPage({ params, searchParams }: PageProps<{ org: string; event: string }>) {
   const { org, event } = await params;
   const et = await loadEventType(org, event);
   if (!et) notFound();
   return (
-    <BrandedPage org={et.organization} compact>
+    <BrandedPage org={et.organization} voice={(await visitorOf(et.organization, searchParams, et)).voice} compact>
       <EmbedBridge />
       <EventBookingView et={et} embed />
     </BrandedPage>

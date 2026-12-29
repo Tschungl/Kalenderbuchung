@@ -90,6 +90,20 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect((await answer(decline, "gibt-es-nicht")).status).toBe(404);
   });
 
+  it("bucht in der gewünschten Sprache", async () => {
+    const et = await f.eventType({ language: "EN" });
+    const { data } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(data.find((t: { id: string }) => t.id === et.id)).toMatchObject({ language: "en" });
+    const book = async (time: string, language?: string) => {
+      const body = JSON.stringify({ eventTypeId: et.id, start: inDays(24, time).toISOString(), name: "Alex", email: `alex-${time.slice(0, 2)}@example.com`, language });
+      return (await (await list.POST(req("bookings", { method: "POST", body }), undefined)).json()).data?.language;
+    };
+    expect([await book("09:00"), await book("11:00", "de"), await book("13:00", "fr")]).toEqual(["en", "de", undefined]);
+    const texts = Object.fromEntries(mail.sendMail.mock.calls.map(([to, , text]) => [to, text]));
+    expect(texts["alex-09@example.com"]).toContain("Hello Alex,");
+    expect(texts["alex-11@example.com"]).toContain("Guten Tag Alex,");
+  });
+
   it("zeigt gelöschte Meeting-Typen nicht mehr", async () => {
     const et = await f.eventType({ active: false, archivedAt: new Date() });
     const { data } = await (await types.GET(req("event-types"), undefined)).json();

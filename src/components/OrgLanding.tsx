@@ -4,6 +4,8 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import type { Branding } from "@/lib/branding";
 import { warmUpOrganization } from "@/lib/slots";
+import { pageTexts } from "@/lib/texts/page";
+import type { Visitor } from "@/lib/visitor";
 
 type Org = Branding & {
   id: string;
@@ -15,25 +17,26 @@ type Org = Branding & {
 };
 
 /** Startseite einer Organisation mit allen buchbaren Meeting-Typen. basePath "" bei eigener Domain. */
-export function OrgLanding({ org, basePath }: { org: Org; basePath: string }) {
+export function OrgLanding({ org, basePath, visitor: { voice, canSwitch, query } }: { org: Org; basePath: string; visitor: Visitor }) {
+  const tx = pageTexts(voice);
   // Kalender schon abfragen, während der Besucher noch auswählt
   after(() => warmUpOrganization(org.id).catch((err) => console.error("[slots] Vorwärmen fehlgeschlagen", err)));
   return (
-    <BrandedPage org={org}>
+    <BrandedPage org={org} voice={voice} canSwitch={canSwitch}>
       <div className="mx-auto max-w-2xl px-2 py-4 sm:py-8">
         <OrgMark name={org.name} logoUrl={org.logoUrl} />
-        <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">{org.welcomeTitle || `Termin mit ${org.name} buchen`}</h1>
+        <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">{org.welcomeTitle || tx.bookWith(org.name)}</h1>
         {org.welcomeText && <p className="mt-4 max-w-prose whitespace-pre-line text-lg text-soft">{org.welcomeText}</p>}
         <ul className="mt-10 space-y-3">
           {org.eventTypes.map((et) => (
             <li key={et.id}>
               <WarmLink
-                href={`${basePath}/${et.slug}`}
+                href={`${basePath}/${et.slug}${query}`}
                 className="group flex items-stretch overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgb(10_30_22/0.08)] transition-shadow hover:shadow-[0_10px_28px_-12px_rgb(10_30_22/0.35)]"
               >
                 <span className="grid w-20 shrink-0 place-content-center bg-accent text-center text-on-accent sm:w-24">
                   <span className="text-2xl font-bold leading-none tabular-nums">{et.durationMin}</span>
-                  <span className="mt-1 text-xs font-medium">Min.</span>
+                  <span className="mt-1 text-xs font-medium">{tx.min}</span>
                 </span>
                 <span className="min-w-0 flex-1 px-5 py-4">
                   <span className="block text-lg font-bold">{et.title}</span>
@@ -46,7 +49,7 @@ export function OrgLanding({ org, basePath }: { org: Org; basePath: string }) {
             </li>
           ))}
         </ul>
-        {org.eventTypes.length === 0 && <p className="mt-8 text-muted">Zurzeit sind keine Termine buchbar.</p>}
+        {org.eventTypes.length === 0 && <p className="mt-8 text-muted">{tx.nothingBookable}</p>}
       </div>
     </BrandedPage>
   );

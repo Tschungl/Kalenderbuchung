@@ -1,15 +1,18 @@
-import { intakeActive, parseIntake, storedAnswers, type IntakeAnswer, type Participant } from "@/lib/intake";
-import { t } from "@/lib/salutation";
-import { db } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
-import { BookingError, createBooking } from "@/lib/booking";
+import { createBooking } from "@/lib/booking";
+import { db } from "@/lib/db";
+import { intakeActive, parseIntake, storedAnswers, type IntakeAnswer, type Participant } from "@/lib/intake";
 import { enqueueAndRun } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
 import { loadEventTypeById } from "@/lib/slots";
-import { parseRules } from "./rules";
+import { assistantTexts } from "@/lib/texts/assistant";
+import { CustomerError } from "@/lib/texts/errors";
+import { mailTexts } from "@/lib/texts/mail";
+import { langOf, voiceOf } from "@/lib/texts/voice";
 import type { TranscriptEntry } from "./agent";
-import type { Prisma } from "@prisma/client";
+import { parseRules } from "./rules";
 
 async function addSystemNote(negotiationId: string, transcript: unknown, text: string) {
   const entries = (transcript as TranscriptEntry[]) ?? [];
@@ -37,7 +40,9 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     data: { approvalToken: null },
   });
   if (!claimed.count) return "erledigt";
-  const when = formatDateTime(neg.pendingStart, neg.timeZone);
+  const voice = voiceOf(neg.language, et.organization.salutation);
+  const tx = mailTexts(voice);
+  const when = formatDateTime(neg.pendingStart, neg.timeZone, tx.locale);
 
   if (approve) {
     try {
@@ -52,6 +57,7 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
           name: neg.customerName,
           email: neg.customerEmail,
           timeZone: neg.timeZone,
+          language: neg.language,
           guests: participants,
           notes: `Per KI-Assistent vereinbart, vom Gastgeber freigegeben.${neg.pendingReason ? ` Begründung: ${neg.pendingReason}` : ""}`,
         },
@@ -66,10 +72,10 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
         where: { id: neg.id },
         data: { status: "BOOKED", bookingId: booking.id },
       });
-      await addSystemNote(neg.id, neg.transcript, `Der Gastgeber hat ${when} freigegeben. Der Termin ist gebucht.`);
+      await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(when));
       return "gebucht";
     } catch (err) {
-      if (!(err instanceof BookingError)) {
+      if (!(err instanceof CustomerError)) {
         // Technischer Fehler: der Link soll danach noch einmal funktionieren
         await db.negotiation.update({ where: { id: neg.id }, data: { approvalToken } });
         throw err;
@@ -82,15 +88,15 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     where: { id: neg.id },
     data: { status: "DECLINED", pendingStart: null },
   });
-  await addSystemNote(neg.id, neg.transcript, `Die Zeit ${when} ist leider nicht möglich.`);
-  const tx = t(et.organization.salutation);
+  await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeDeclined(when));
   const mail = renderMail(
     {
-      subject: `Termin am ${when} leider nicht möglich`,
-      title: "Diese Zeit geht leider nicht",
+      lang: langOf(voice),
+      subject: tx.timeDeclined.subject(when),
+      title: tx.timeDeclined.title,
       greeting: tx.hello(neg.customerName),
-      paragraphs: [tx.declined(et.title, when)],
-      action: { label: "Andere Zeit finden", href: `${appUrl()}/verhandlung/${neg.token}` },
+      paragraphs: [tx.requestedTimeDeclined(et.title, when)],
+      action: { label: tx.timeDeclined.again, href: `${appUrl()}/verhandlung/${neg.token}` },
     },
     et.organization,
   );

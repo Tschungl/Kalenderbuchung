@@ -41,6 +41,20 @@ test("Buchungsseite läuft eingebettet und als Fenster in einer fremden Webseite
   await expect(page.getByRole("link", { name: "Termin im Fenster" })).toBeFocused();
 });
 
+test("Auf der englischen Fassung einer Webseite spricht die Buchungsseite Englisch", async ({ page, world, baseURL }) => {
+  const { slug } = await world.eventType({ title: "Consulting" });
+  const path = `${world.org.slug}/${slug}`;
+  html = `<!doctype html><html lang="en"><title>Practice</title><div data-kalender="${path}" data-kalender-lang="en"></div>
+    <a href="${baseURL}/${path}" data-kalender-popup data-kalender-lang="en">Book now</a><script src="${baseURL}/embed.js" async></script></html>`;
+  await page.goto(siteUrl());
+  await expect(page.frameLocator('iframe[title="Book an appointment"]').getByRole("heading", { name: "Choose a time" })).toBeVisible();
+  await page.getByRole("link", { name: "Book now" }).click();
+  const dialog = page.getByRole("dialog", { name: "Book an appointment" });
+  await expect(dialog.frameLocator("iframe").getByRole("heading", { name: "Choose a time" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test.describe("Schutz", () => {
   test.use({ expectedErrors: /frame-ancestors|X-Frame-Options/ });
 

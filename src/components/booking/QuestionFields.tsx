@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Select } from "@/components/ui/Select";
 import type { AnswerInputs, IntakeQuestion } from "@/lib/intake";
+import { useTexts } from "./VoiceProvider";
 
 const fieldName = (q: IntakeQuestion) => `frage_${q.id}`;
 
@@ -31,11 +32,12 @@ export function answersFrom(form: FormData, questions: IntakeQuestion[]): Answer
 const MAX_VISIBLE = 6;
 
 function QuestionField({ question: q }: { question: IntakeQuestion }) {
+  const tx = useTexts();
   const name = fieldName(q);
   const text = (
     <>
       {q.text}
-      {!q.required && <span className="font-normal text-muted"> (optional)</span>}
+      {!q.required && <span className="font-normal text-muted"> {tx.optional}</span>}
     </>
   );
   if (q.kind === "checkbox") {
@@ -52,10 +54,10 @@ function QuestionField({ question: q }: { question: IntakeQuestion }) {
       <fieldset>
         <legend className="label">{text}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
-          <input className="input" name={`${name}_name`} aria-label={`Name: ${q.text}`} placeholder="Name" maxLength={120} required={q.required} />
-          <input className="input" name={name} type="email" aria-label={`E-Mail: ${q.text}`} placeholder="E-Mail" required={q.required} />
+          <input className="input" name={`${name}_name`} aria-label={`${tx.name}: ${q.text}`} placeholder={tx.name} maxLength={120} required={q.required} />
+          <input className="input" name={name} type="email" aria-label={`${tx.email}: ${q.text}`} placeholder={tx.email} required={q.required} />
         </div>
-        <p className="hint">Diese Person bekommt ebenfalls eine Einladung.</p>
+        <p className="hint">{tx.participantNote}</p>
       </fieldset>
     );
   }
@@ -65,13 +67,13 @@ function QuestionField({ question: q }: { question: IntakeQuestion }) {
       <label className="label" htmlFor={name}>{text}</label>
       {q.kind === "select" ? (
         <Select {...field} defaultValue="">
-          <option value="" disabled={q.required}>Bitte wählen</option>
+          <option value="" disabled={q.required}>{tx.pleaseChoose}</option>
           {q.options.map((o) => <option key={o}>{o}</option>)}
         </Select>
       ) : q.kind === "long" ? (
         <textarea {...field} className="input" rows={3} maxLength={2000} />
       ) : q.kind === "phone" ? (
-        <input {...field} className="input" type="tel" autoComplete="tel" pattern="\+?[0-9 \(\)\/.\-]{5,30}" title="Telefonnummer, z.B. +49 30 123456" />
+        <input {...field} className="input" type="tel" autoComplete="tel" pattern="\+?[0-9 \(\)\/.\-]{5,30}" title={tx.phoneExample} />
       ) : (
         <input {...field} className="input" maxLength={500} />
       )}

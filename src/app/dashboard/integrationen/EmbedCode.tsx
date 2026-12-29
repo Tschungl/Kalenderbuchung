@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Select } from "@/components/ui/Select";
 import { useEarlyInput } from "@/components/ui/useEarlyInput";
+import type { Lang } from "@/lib/texts/voice";
 
 const KINDS = {
   seite: ["In der Seite", "Der Kalender steht direkt auf deiner Webseite."],
@@ -12,27 +13,41 @@ const KINDS = {
 } as const;
 type Kind = keyof typeof KINDS;
 
-function code(kind: Kind, base: string, path: string) {
+/** `lang` ist leer, wenn die Einstellung aus der Gestaltung gilt */
+function code(kind: Kind, base: string, path: string, lang: Lang | "") {
   const script = `<script src="${base}/embed.js" async></script>`;
-  if (kind === "seite") return `<div data-kalender="${path}"></div>\n${script}`;
-  if (kind === "popup") return `<a href="${base}/${path}" data-kalender-popup>Termin buchen</a>\n${script}`;
-  return `<iframe src="${base}/embed/${path}" style="width:100%;min-height:700px;border:0" loading="lazy"></iframe>`;
+  const attribute = lang && ` data-kalender-lang="${lang}"`;
+  const query = lang && `?lang=${lang}`;
+  if (kind === "seite") return `<div data-kalender="${path}"${attribute}></div>\n${script}`;
+  if (kind === "popup") return `<a href="${base}/${path}${query}" data-kalender-popup${attribute}>${lang === "en" ? "Book an appointment" : "Termin buchen"}</a>\n${script}`;
+  return `<iframe src="${base}/embed/${path}${query}" style="width:100%;min-height:700px;border:0" loading="lazy"></iframe>`;
 }
 
 /** Fertiger Code zum Einbetten, passend zu Meeting-Typ und Art */
 export function EmbedCode({ base, orgSlug, events }: { base: string; orgSlug: string; events: { slug: string; title: string }[] }) {
   const [slug, setSlug] = useState(events[0]?.slug);
   const [kind, setKind] = useState<Kind>("seite");
+  const [lang, setLang] = useState<Lang | "">("");
   const fields = useEarlyInput<HTMLDivElement>();
   if (!slug) return <p className="text-sm text-muted">Lege zuerst einen Meeting-Typ an, der auf der Buchungsseite sichtbar ist.</p>;
-  const value = code(kind, base, `${orgSlug}/${slug}`);
+  const value = code(kind, base, `${orgSlug}/${slug}`, lang);
   return (
     <div ref={fields} className="space-y-5">
-      <div>
-        <label className="label" htmlFor="embedEvent">Meeting-Typ</label>
-        <Select id="embedEvent" value={slug} onChange={(e) => setSlug(e.target.value)}>
-          {events.map((e) => <option key={e.slug} value={e.slug}>{e.title}</option>)}
-        </Select>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <label className="label" htmlFor="embedEvent">Meeting-Typ</label>
+          <Select id="embedEvent" value={slug} onChange={(e) => setSlug(e.target.value)}>
+            {events.map((e) => <option key={e.slug} value={e.slug}>{e.title}</option>)}
+          </Select>
+        </div>
+        <div>
+          <label className="label" htmlFor="embedLang">Sprache</label>
+          <Select id="embedLang" value={lang} onChange={(e) => setLang(e.target.value as Lang | "")}>
+            <option value="">Wie eingestellt</option>
+            <option value="de">Deutsch</option>
+            <option value="en">Englisch</option>
+          </Select>
+        </div>
       </div>
       <fieldset>
         <legend className="label">Darstellung</legend>
