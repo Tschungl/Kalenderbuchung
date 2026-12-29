@@ -44,7 +44,35 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     needs: test
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kalender
+          POSTGRES_PASSWORD: kalender
+          POSTGRES_DB: kalender
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kalender"
+          --health-interval 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Docker-Image bauen
         run: docker build -t kalenderbuchung:ci .
+      - name: Image starten (Migrationen, Start, Datenbank) wie im Betrieb
+        run: |
+          docker run -d --name app --network host --cap-drop ALL --security-opt no-new-privileges \
+            -e DATABASE_URL=postgresql://kalender:kalender@localhost:5432/kalender \
+            -e AUTH_SECRET=ci-secret-nur-fuer-tests-ci-secret -e APP_URL=http://localhost:3000 -e AUTH_GOOGLE_ID=x -e AUTH_GOOGLE_SECRET=x \
+            kalenderbuchung:ci
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy ] && break
+            sleep 1
+          done
+          docker logs app
+          curl -fsS http://localhost:3000/api/health
+          curl -fsS http://localhost:3000/login | grep -q "Mit Google anmelden"
+          # Das Stopp-Signal muss bei der App ankommen, sonst bricht jedes Update laufende Buchungen ab
+          time docker stop -t 20 app
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" != 137

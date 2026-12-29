@@ -31,6 +31,14 @@ describe("Middleware für eigene Domains", () => {
     expect(res.headers.get("x-middleware-rewrite")).toBeNull();
   });
 
+  it("gibt jeder Seite eine eigene Skript-Kennung mit", () => {
+    const csp = () => run("app.example.com", "/beispiel").headers.get("content-security-policy") ?? "";
+    const nonce = (s: string) => /'nonce-([^']+)'/.exec(s)?.[1];
+    expect(nonce(csp())).toBeTruthy();
+    expect(nonce(csp())).not.toBe(nonce(csp()));
+    expect(run("termine.firma.de", "/beratung").headers.get("x-middleware-request-content-security-policy")).toContain("nonce-");
+  });
+
   it("schreibt Kunden-Domains auf /site/<host> um", () => {
     expect(run("termine.firma.de", "/").headers.get("x-middleware-rewrite")).toBe("https://termine.firma.de/site/termine.firma.de");
     expect(run("termine.firma.de", "/beratung").headers.get("x-middleware-rewrite")).toBe(
@@ -44,5 +52,6 @@ describe("Middleware für eigene Domains", () => {
     const res = run("termine.firma.de", "/dashboard");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.example.com/dashboard");
+    expect(run("termine.firma.de", "/api/auth/signin").headers.get("location")).toBe("https://app.example.com/api/auth/signin");
   });
 });

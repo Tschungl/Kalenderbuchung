@@ -1,6 +1,8 @@
 import { Avatar } from "@/components/ui/Avatar";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { appUrl } from "@/lib/booking";
 import { db } from "@/lib/db";
 import { canManage, requireMember } from "@/lib/session";
 import { changeRole, inviteMember, removeMember, revokeInvitation } from "./actions";
@@ -107,10 +109,11 @@ export default async function TeamPage() {
           <h2 className="font-semibold">Offene Einladungen</h2>
           <div className="card divide-y divide-line p-0">
             {invitations.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between px-6 py-3 text-sm">
-                <span>
+              <div key={inv.id} className="flex flex-wrap items-center gap-2 px-6 py-3 text-sm">
+                <span className="min-w-56 flex-1">
                   {inv.email} · {ROLE_LABEL[inv.role]} · gültig bis {inv.expiresAt.toLocaleDateString("de-DE")}
                 </span>
+                <CopyButton value={`${appUrl()}/invite/${inv.token}`} label="Link kopieren" />
                 <ActionForm action={revokeInvitation.bind(null, inv.id)}>
                   <SubmitButton className="btn-secondary btn-sm">Zurückziehen</SubmitButton>
                 </ActionForm>

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import type { CreateEventInput } from "@/lib/google";
+import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
 /**
  * Microsoft 365 / Outlook über Microsoft Graph.
@@ -19,7 +20,7 @@ async function accessToken(userId: string) {
   const account = await db.account.findFirst({ where: { userId, provider: MS_PROVIDER } });
   if (!account) throw new Error(`Kein Microsoft-Konto für User ${userId} verbunden`);
   const valid = account.access_token && account.expires_at && account.expires_at * 1000 > Date.now() + 60_000;
-  if (valid) return account.access_token!;
+  if (valid) return decryptSecret(account.access_token!);
   if (!account.refresh_token) throw new Error("Microsoft-Anmeldung abgelaufen, bitte neu anmelden");
 
   const res = await fetch(`https://login.microsoftonline.com/${tenant()}/oauth2/v2.0/token`, {
@@ -29,17 +30,18 @@ async function accessToken(userId: string) {
       client_id: process.env.AUTH_MICROSOFT_ENTRA_ID_ID ?? "",
       client_secret: process.env.AUTH_MICROSOFT_ENTRA_ID_SECRET ?? "",
       grant_type: "refresh_token",
-      refresh_token: account.refresh_token,
+      refresh_token: decryptSecret(account.refresh_token),
       scope: MS_SCOPES,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
   const json = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; error_description?: string };
   if (!res.ok || !json.access_token) throw new Error(`Microsoft-Token konnte nicht erneuert werden: ${json.error_description ?? res.status}`);
   await db.account.update({
     where: { provider_providerAccountId: { provider: MS_PROVIDER, providerAccountId: account.providerAccountId } },
     data: {
-      access_token: json.access_token,
-      refresh_token: json.refresh_token ?? account.refresh_token,
+      access_token: encryptSecret(json.access_token),
+      refresh_token: json.refresh_token ? encryptSecret(json.refresh_token) : account.refresh_token,
       expires_at: Math.floor(Date.now() / 1000) + (json.expires_in ?? 3600),
     },
   });

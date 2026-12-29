@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { SignInButtons } from "@/components/SignInButtons";
 import { db } from "@/lib/db";
-import { acceptInvitation, CURRENT_ORG_COOKIE } from "@/lib/org";
+import { acceptInvitation, currentOrgCookie } from "@/lib/org";
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -36,11 +36,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               const s = await auth();
               if (!s?.user?.id) redirect(`/invite/${token}`);
               const m = await acceptInvitation(invitation.id, s.user.id);
-              if (m) {
-                (await cookies()).set(CURRENT_ORG_COOKIE, m.organizationId, {
-                  httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000,
-                });
-              }
+              // Inzwischen abgelaufen oder schon benutzt: Die Seite erklärt es
+              if (!m) redirect(`/invite/${token}`);
+              (await cookies()).set(currentOrgCookie(m.organizationId));
               redirect("/dashboard");
             }}
             className="space-y-3"

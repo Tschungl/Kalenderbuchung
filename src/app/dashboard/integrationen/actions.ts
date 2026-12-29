@@ -7,14 +7,16 @@ import { UserError, formAction } from "@/lib/formAction";
 import { requireManager, requireMember } from "@/lib/session";
 import { disconnectZoom } from "@/lib/zoom";
 import { generateApiKey } from "@/lib/integrations/apiKeys";
-import { WEBHOOK_EVENTS, deliverWebhook, isAllowedWebhookUrl, newWebhookSecret } from "@/lib/integrations/webhooks";
+import { WEBHOOK_EVENTS, deliverWebhook, newWebhookSecret } from "@/lib/integrations/webhooks";
+import { isPublicUrl } from "@/lib/security/outbound";
+import { take } from "@/lib/security/rateLimit";
 
 const PATH = "/dashboard/integrationen";
 
 export const createWebhook = formAction(async (formData: FormData) => {
   const { org } = await requireManager();
   const url = z.string().trim().url().max(500).parse(formData.get("url"));
-  if (!isAllowedWebhookUrl(url)) throw new UserError("Bitte eine öffentliche https-Adresse angeben.");
+  if (!isPublicUrl(url)) throw new UserError("Bitte eine öffentliche https-Adresse angeben.");
   const events = formData.getAll("events").map(String).filter((e) => (WEBHOOK_EVENTS as readonly string[]).includes(e));
   if (events.length === 0) throw new UserError("Mindestens ein Ereignis auswählen.");
   if ((await db.webhook.count({ where: { organizationId: org.id } })) >= 10) throw new UserError("Maximal 10 Webhooks.");
@@ -39,10 +41,13 @@ export const deleteWebhook = formAction(async (id: string, _formData: FormData) 
 /** Schickt ein Testereignis an genau diesen Webhook. */
 export const testWebhook = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
+  if (!take("webhookTest", org.id).ok) throw new UserError("Das waren viele Tests. Bitte in ein paar Minuten noch einmal versuchen.");
   const hook = await db.webhook.findFirst({ where: { id, organizationId: org.id } });
-  if (hook) await deliverWebhook(hook, "test", { message: "Testaufruf aus dem Dashboard", organization: org.slug });
+  if (!hook) throw new UserError("Diesen Webhook gibt es nicht mehr.");
+  const error = await deliverWebhook(hook, "test", { message: "Testaufruf aus dem Dashboard", organization: org.slug });
   revalidatePath(PATH);
-  return "Testaufruf verschickt";
+  if (error) throw new UserError(`Der Testaufruf kam nicht an: ${error}`);
+  return "Testaufruf ist angekommen";
 });
 
 export type NewKeyState = { key?: string; error?: string };

@@ -123,8 +123,9 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
   it("Freigabe durch den Gastgeber bucht den Termin", async () => {
     const { decideApproval } = await import("./approval");
     const neg = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
-    const result = await decideApproval(neg.approvalToken!, true);
-    expect(result.message).toContain("Freigegeben");
+    // Zwei Gastgeber klicken gleichzeitig: genau eine Entscheidung zählt, der Kunde bekommt keine Absage
+    const results = await Promise.all([decideApproval(neg.approvalToken!, true), decideApproval(neg.approvalToken!, true)]);
+    expect(results.sort()).toEqual(["erledigt", "gebucht"]);
     const after = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
     expect(after.status).toBe("BOOKED");
     expect(await db.booking.count({ where: { hostId: userId, status: "CONFIRMED" } })).toBe(1);

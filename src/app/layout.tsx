@@ -15,6 +15,9 @@ export const metadata: Metadata = {
   description: "Termine buchen, direkt aus dem eigenen Kalender (Google oder Outlook)",
 };
 
+// Jeder Aufruf bekommt eine eigene Skript-Kennung (siehe src/proxy.ts), deshalb keine vorab gebauten Seiten
+export const dynamic = "force-dynamic";
+
 export const viewport: Viewport = { themeColor: "#f2f5f3" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

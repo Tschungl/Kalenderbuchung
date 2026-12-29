@@ -8,8 +8,11 @@ import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { appUrl } from "@/lib/booking";
 import { sendMail } from "@/lib/mail";
-import { CURRENT_ORG_COOKIE, slugify, uniqueOrgSlug } from "@/lib/org";
+import { currentOrgCookie, slugify, uniqueOrgSlug } from "@/lib/org";
+import { take } from "@/lib/security/rateLimit";
 import { requireManager, requireMember } from "@/lib/session";
+import { emailSchema, nameSchema } from "@/lib/validation";
+import type { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 
 const INVITE_DAYS = 7;
@@ -17,12 +20,13 @@ const RoleSchema = z.enum(["OWNER", "ADMIN", "MEMBER"]);
 
 export const inviteMember = formAction(async (formData: FormData) => {
   const { org, user, membership } = await requireManager();
-  const email = z.string().trim().toLowerCase().email().parse(formData.get("email"));
+  const email = emailSchema.parse(formData.get("email")).toLowerCase();
   const role = RoleSchema.parse(formData.get("role") ?? "MEMBER");
   if (role === "OWNER" && membership.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber einladen.");
 
   const alreadyMember = await db.membership.findFirst({ where: { organizationId: org.id, user: { email } } });
   if (alreadyMember) throw new UserError(`${email} ist bereits Mitglied.`);
+  if (!take("invite", org.id).ok) throw new UserError("Das waren sehr viele Einladungen. Bitte in einer Stunde weitermachen.");
 
   // Offene Einladung an dieselbe Adresse ersetzen
   await db.invitation.deleteMany({ where: { organizationId: org.id, email, acceptedAt: null } });
@@ -35,7 +39,8 @@ export const inviteMember = formAction(async (formData: FormData) => {
       expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 3600_000),
     },
   });
-  await sendMail(
+  revalidatePath("/dashboard/team");
+  const delivered = await sendMail(
     email,
     `Einladung zu ${org.name}`,
     [
@@ -48,9 +53,12 @@ export const inviteMember = formAction(async (formData: FormData) => {
       ``,
       `Der Link ist ${INVITE_DAYS} Tage gültig.`,
     ].join("\n"),
-  );
-  revalidatePath("/dashboard/team");
-  return "Einladung verschickt";
+  ).catch((err) => {
+    console.error("[team] Einladungsmail fehlgeschlagen", err);
+    return false;
+  });
+  // Die Einladung gilt auch ohne Mail, der Link steht unten auf der Seite
+  return delivered ? "Einladung verschickt" : "Einladung angelegt, aber die Mail ging nicht raus. Kopiere den Link unten und schicke ihn selbst.";
 });
 
 export const revokeInvitation = formAction(async (invitationId: string, _formData: FormData) => {
@@ -60,39 +68,47 @@ export const revokeInvitation = formAction(async (invitationId: string, _formDat
   return "Einladung zurückgezogen";
 });
 
-async function ownerCount(orgId: string) {
-  return db.membership.count({ where: { organizationId: orgId, role: "OWNER" } });
+/** Änderungen an Rollen einer Organisation laufen nacheinander, damit immer mindestens ein Inhaber bleibt. */
+async function lockMembers(tx: Prisma.TransactionClient, orgId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mitglieder:${orgId}`}, 0))`;
 }
+
+const ownerCount = (tx: Prisma.TransactionClient, orgId: string) =>
+  tx.membership.count({ where: { organizationId: orgId, role: "OWNER" } });
 
 export const changeRole = formAction(async (membershipId: string, formData: FormData) => {
   const { org, membership: me } = await requireManager();
   const role = RoleSchema.parse(formData.get("role"));
-  const target = await db.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
-  if (!target) throw new UserError("Nicht gefunden");
-  if ((target.role === "OWNER" || role === "OWNER") && me.role !== "OWNER") {
-    throw new UserError("Nur Inhaber können Inhaber-Rollen ändern.");
-  }
-  if (target.role === "OWNER" && role !== "OWNER" && (await ownerCount(org.id)) <= 1) {
-    throw new UserError("Die Organisation braucht mindestens einen Inhaber.");
-  }
-  await db.membership.update({ where: { id: target.id }, data: { role } });
+  await db.$transaction(async (tx) => {
+    await lockMembers(tx, org.id);
+    const target = await tx.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
+    if (!target) throw new UserError("Diese Person ist nicht mehr im Team.");
+    if ((target.role === "OWNER" || role === "OWNER") && me.role !== "OWNER") {
+      throw new UserError("Nur Inhaber können Inhaber-Rollen ändern.");
+    }
+    if (target.role === "OWNER" && role !== "OWNER" && (await ownerCount(tx, org.id)) <= 1) {
+      throw new UserError("Die Organisation braucht mindestens einen Inhaber.");
+    }
+    await tx.membership.update({ where: { id: target.id }, data: { role } });
+  });
   revalidatePath("/dashboard/team");
   return "Rolle geändert";
 });
 
 export const removeMember = formAction(async (membershipId: string, _formData: FormData) => {
   const { org, membership: me } = await requireManager();
-  const target = await db.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
-  if (!target) throw new UserError("Nicht gefunden");
-  if (target.role === "OWNER" && me.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber entfernen.");
-  if (target.role === "OWNER" && (await ownerCount(org.id)) <= 1) {
-    throw new UserError("Der letzte Inhaber kann nicht entfernt werden.");
-  }
-  await db.$transaction([
+  const target = await db.$transaction(async (tx) => {
+    await lockMembers(tx, org.id);
+    const found = await tx.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
+    if (!found) throw new UserError("Diese Person ist nicht mehr im Team.");
+    if (found.role === "OWNER" && me.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber entfernen.");
+    if (found.role === "OWNER" && (await ownerCount(tx, org.id)) <= 1) {
+      throw new UserError("Der letzte Inhaber kann nicht entfernt werden.");
+    }
     // Aus allen Meeting-Typen dieser Organisation austragen
-    db.eventTypeHost.deleteMany({ where: { userId: target.userId, eventType: { organizationId: org.id } } }),
-    db.membership.delete({ where: { id: target.id } }),
-  ]);
+    await tx.eventTypeHost.deleteMany({ where: { userId: found.userId, eventType: { organizationId: org.id } } });
+    return tx.membership.delete({ where: { id: found.id } });
+  });
   revalidatePath("/dashboard/team");
   if (target.userId === me.userId) redirect("/dashboard");
   return "Mitglied entfernt";
@@ -104,12 +120,12 @@ export async function switchOrganization(orgId: string) {
     where: { userId_organizationId: { userId: user.id, organizationId: orgId } },
   });
   if (!m) throw new UserError("Kein Mitglied dieser Organisation");
-  (await cookies()).set(CURRENT_ORG_COOKIE, orgId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 });
+  (await cookies()).set(currentOrgCookie(orgId));
   redirect("/dashboard");
 }
 
 const OrgSettings = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: nameSchema,
   slug: z.string().trim().min(2).max(40),
 });
 
@@ -129,7 +145,8 @@ export const updateOrganization = formAction(async (formData: FormData) => {
 export const createOrganization = formAction(async (formData: FormData) => {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  const name = z.string().trim().min(1).max(120).parse(formData.get("name"));
+  const name = nameSchema.parse(formData.get("name"));
+  if (!take("organization", session.user.id).ok) throw new UserError("Heute sind keine weiteren Organisationen möglich.");
   const org = await db.organization.create({
     data: {
       name,
@@ -137,6 +154,6 @@ export const createOrganization = formAction(async (formData: FormData) => {
       memberships: { create: { userId: session.user.id, role: "OWNER" } },
     },
   });
-  (await cookies()).set(CURRENT_ORG_COOKIE, org.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 });
+  (await cookies()).set(currentOrgCookie(org.id));
   redirect("/dashboard");
 });

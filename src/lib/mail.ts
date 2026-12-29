@@ -1,6 +1,9 @@
 import nodemailer from "nodemailer";
 import { dateFormat } from "@/lib/format";
 
+/** Ist ein Mailserver eingerichtet? Ohne ihn gehen keine Bestätigungen und Erinnerungen raus. */
+export const mailEnabled = () => !!process.env.SMTP_HOST;
+
 /**
  * E-Mail-Versand über SMTP. Ohne SMTP_HOST wird nur geloggt,
  * damit die App lokal auch ohne Mailserver läuft.
@@ -15,12 +18,16 @@ const transporter = process.env.SMTP_HOST
     })
   : null;
 
+/** Liefert false, wenn kein Mailserver eingerichtet ist. Fehler beim Versand kommen als Ausnahme. */
 export async function sendMail(to: string, subject: string, text: string) {
   if (!transporter) {
-    console.info(`[mail] (kein SMTP konfiguriert) an ${to}: ${subject}\n${text}`);
-    return;
+    // Der Text enthält geheime Links und gehört im Betrieb nicht ins Protokoll
+    const body = process.env.NODE_ENV === "production" ? "" : `\n${text}`;
+    console.info(`[mail] (kein SMTP konfiguriert) an ${to}: ${subject}${body}`);
+    return false;
   }
   await transporter.sendMail({ from: process.env.MAIL_FROM ?? "termine@example.com", to, subject, text });
+  return true;
 }
 
 export function formatDateTime(date: Date, timeZone: string) {

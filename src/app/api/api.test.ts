@@ -1,0 +1,86 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { RULES, resetRateLimits } from "@/lib/security/rateLimit";
+
+const hasDb = !!process.env.DATABASE_URL;
+vi.mock("@/lib/google", () => ({
+  getGoogleBusy: vi.fn(async () => []),
+  createGoogleEvent: vi.fn(async () => ({ eventId: "ev", meetUrl: "https://meet.example/abc" })),
+  cancelGoogleEvent: vi.fn(async () => {}),
+}));
+
+describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
+  const { db } = await import("@/lib/db");
+  const bookings = await import("./bookings/route");
+  const slots = await import("./slots/route");
+  const cron = await import("./cron/reminders/route");
+  const health = await import("./health/route");
+  const suffix = Date.now().toString(36);
+  const org = `api-test-${suffix}`;
+  let userId = "";
+  let orgId = "";
+  // Nächster Montag, 10 Uhr UTC
+  const day = new Date(Date.now() + 86400_000);
+  while (day.getUTCDay() !== 1) day.setUTCDate(day.getUTCDate() + 1);
+  day.setUTCHours(10, 0, 0, 0);
+
+  const post = (body: unknown, ip = "198.51.100.1") =>
+    bookings.POST(new Request("http://x/api/bookings", { method: "POST", body: JSON.stringify(body), headers: { "x-forwarded-for": ip } }));
+  const booking = { org, event: "test", start: day.toISOString(), name: "Kim", email: `kim-${suffix}@example.com`, timeZone: "Europe/Berlin" };
+
+  beforeAll(async () => {
+    const weekly = Object.fromEntries([1, 2, 3, 4, 5].map((d) => [d, [{ start: "08:00", end: "18:00" }]]));
+    userId = (await db.user.create({ data: { email: `host-${suffix}@example.com`, schedule: { create: { weekly } } } })).id;
+    const created = await db.organization.create({
+      data: { name: "API", slug: org, eventTypes: { create: { slug: "test", title: "Test", minNoticeMin: 0, hosts: { create: { userId } } } } },
+    });
+    orgId = created.id;
+  });
+  beforeEach(resetRateLimits);
+  afterAll(async () => {
+    await db.organization.delete({ where: { id: orgId } });
+    await db.user.delete({ where: { id: userId } });
+  });
+
+  it("bucht und verrät bei Fehlern, was nicht stimmt", async () => {
+    const bad = await post({ ...booking, timeZone: "Mars/Olympus" });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toContain("Zeitzone");
+    expect(await db.booking.count({ where: { organizationId: orgId } })).toBe(0); // nichts halb angelegt
+    const ok = await post(booking);
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).manageToken).toMatch(/^[\w-]{24,}$/);
+    expect((await post(booking)).status).toBe(409);
+  });
+
+  it("bremst Massenbuchungen pro Anschluss und pro E-Mail", async () => {
+    const unknown = { ...booking, event: "gibt-es-nicht" };
+    for (let i = 0; i < RULES.bookingEmail.limit; i++) expect((await post(unknown, `203.0.113.${i}`)).status).toBe(404);
+    expect((await post(unknown, "203.0.113.200")).status).toBe(429); // gleiche E-Mail, andere Anschlüsse
+    resetRateLimits();
+    for (let i = 0; i < RULES.booking.limit; i++) await post({});
+    expect((await post(booking)).status).toBe(429);
+  });
+
+  it("liefert freie Zeiten nur für sinnvolle Zeiträume", async () => {
+    const get = (from: string, to: string) => slots.GET(new Request(`http://x/api/slots?org=${org}&event=test&from=${from}&to=${to}`));
+    const from = new Date(day.getTime() - 3600_000).toISOString();
+    const res = await get(from, new Date(day.getTime() + 3600_000).toISOString());
+    expect(res.status).toBe(200);
+    expect((await res.json()).starts.length).toBeGreaterThan(0);
+    expect((await get("1", "2")).status).toBe(400);
+    expect((await get(from, new Date(day.getTime() + 90 * 86400_000).toISOString())).status).toBe(400);
+  });
+
+  it("schützt den Erinnerungs-Aufruf und meldet den Zustand der App", async () => {
+    vi.stubEnv("CRON_SECRET", "richtig-richtig-richtig");
+    const call = (secret?: string) =>
+      cron.POST(new Request("http://x", { method: "POST", headers: secret ? { authorization: `Bearer ${secret}` } : {} }));
+    expect((await call()).status).toBe(401);
+    expect((await call("falsch")).status).toBe(401);
+    expect((await call("richtig-richtig-richtig")).status).toBe(200);
+    vi.stubEnv("CRON_SECRET", "");
+    expect((await call("")).status).toBe(401);
+    vi.unstubAllEnvs();
+    expect((await health.GET()).status).toBe(200);
+  });
+});

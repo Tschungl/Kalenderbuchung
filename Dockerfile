@@ -29,5 +29,7 @@ RUN npm install --prefix /opt/prisma --no-save --no-audit --no-fund prisma@6.19.
     && chown -R app:app /opt/prisma
 USER app
 EXPOSE 3000
-# Datenbank-Migrationen beim Start anwenden, dann App starten
-CMD ["sh", "-c", "node /opt/prisma/node_modules/prisma/build/index.js migrate deploy && node server.js"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s CMD wget -qO /dev/null "http://127.0.0.1:$PORT/api/health" || exit 1
+# Datenbank-Migrationen beim Start anwenden, dann App starten.
+# "exec" reicht das Stopp-Signal an die App weiter, damit sie laufende Anfragen noch abschließt.
+CMD ["sh", "-c", "node /opt/prisma/node_modules/prisma/build/index.js migrate deploy && exec node server.js"]

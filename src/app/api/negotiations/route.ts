@@ -4,26 +4,32 @@ import { db } from "@/lib/db";
 import { negotiationAvailable, NegotiationError, runNegotiationTurn } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
 import { intakeActive, parseIntake } from "@/lib/negotiation/intake";
-import { getSlotsForEventType } from "@/lib/slots";
-import { loadEventType } from "@/lib/slots";
+import { limited, readJson } from "@/lib/security/http";
+import { getSlotsForEventType, loadEventType } from "@/lib/slots";
+import { emailSchema, instantSchema, issueMessage, nameSchema, timeZoneSchema } from "@/lib/validation";
+
+/** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
+const DAILY_LIMIT = Number(process.env.NEGOTIATION_DAILY_LIMIT) || 200;
 
 const Body = z.object({
-  org: z.string().min(1),
-  event: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email(),
-  timeZone: z.string().min(1).max(64),
+  org: z.string().min(1).max(80),
+  event: z.string().min(1).max(80),
+  name: nameSchema,
+  email: emailSchema,
+  timeZone: timeZoneSchema,
   /** Erste Nachricht; fehlt sie, beginnt der Assistent mit den Vorabfragen */
   message: z.string().trim().min(1).max(1000).optional(),
   /** Vorab gewählte Zeit (bei Vorabfragen) */
-  start: z.coerce.date().optional(),
+  start: instantSchema.optional(),
 });
 
 /** POST /api/negotiations  ->  neue Verhandlung starten (erste Kundennachricht) */
 export async function POST(req: Request) {
   if (!negotiationAvailable()) return NextResponse.json({ error: "Verhandlung ist nicht eingerichtet." }, { status: 503 });
-  const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen" }, { status: 400 });
+  const blocked = limited(req, "negotiation");
+  if (blocked) return blocked;
+  const parsed = Body.safeParse(await readJson(req));
+  if (!parsed.success) return NextResponse.json({ error: issueMessage(parsed.error) }, { status: 400 });
   const { org, event, name, email, timeZone, message, start } = parsed.data;
 
   const et = await loadEventType(org, event);
@@ -42,11 +48,16 @@ export async function POST(req: Request) {
     if (!slot) return NextResponse.json({ error: "Dieser Termin ist leider nicht mehr frei." }, { status: 409 });
     preferred = { start: slot.start.toISOString(), end: slot.end.toISOString(), kind: "regular" };
   }
-  // Einfacher Missbrauchsschutz: höchstens 5 offene Verhandlungen pro E-Mail und Tag
-  const recent = await db.negotiation.count({
-    where: { customerEmail: email.toLowerCase(), createdAt: { gt: new Date(Date.now() - 86400_000) } },
-  });
-  if (recent >= 5) return NextResponse.json({ error: "Zu viele Anfragen. Bitte versuch es morgen wieder." }, { status: 429 });
+  // Höchstens 5 Verhandlungen pro E-Mail und Tag, dazu eine Obergrenze für die ganze Organisation
+  const createdAt = { gt: new Date(Date.now() - 86400_000) };
+  const [recent, today] = await Promise.all([
+    db.negotiation.count({ where: { customerEmail: email.toLowerCase(), createdAt } }),
+    db.negotiation.count({ where: { organizationId: et.organizationId, createdAt } }),
+  ]);
+  if (recent >= 5 || today >= DAILY_LIMIT) {
+    if (today >= DAILY_LIMIT) console.warn(`[negotiation] Tageslimit für Organisation ${et.organizationId} erreicht (${DAILY_LIMIT})`);
+    return NextResponse.json({ error: "Heute sind keine weiteren Anfragen an den Assistenten möglich. Morgen geht es wieder." }, { status: 429 });
+  }
 
   const neg = await db.negotiation.create({
     data: {

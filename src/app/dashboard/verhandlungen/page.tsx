@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { formatDateTime } from "@/lib/mail";
 import { negotiationAvailable, type TranscriptEntry } from "@/lib/negotiation/agent";
-import { requireMember } from "@/lib/session";
+import { canManage, requireMember } from "@/lib/session";
 
 const STATUS = {
   OPEN: ["läuft", "bg-accent-wash text-accent-text"],
@@ -14,12 +15,19 @@ const STATUS = {
 export const metadata = { title: "Verhandlungen" };
 
 export default async function NegotiationsPage() {
-  const { org } = await requireMember();
+  const { org, user, membership } = await requireMember();
   const negotiations = await db.negotiation.findMany({
-    where: { organizationId: org.id },
-    include: { eventType: true },
+    where: {
+      organizationId: org.id,
+      // Gespräche und Freigaben gehen nur die Gastgeber des Meeting-Typs und die Verwaltung etwas an
+      ...(canManage(membership.role) ? {} : { eventType: { hosts: { some: { userId: user.id } } } }),
+    },
+    select: {
+      id: true, status: true, customerName: true, updatedAt: true, transcript: true, approvalToken: true,
+      eventType: { select: { title: true } },
+    },
     orderBy: { updatedAt: "desc" },
-    take: 100,
+    take: 50,
   });
   return (
     <div className="space-y-6">
@@ -42,7 +50,7 @@ export default async function NegotiationsPage() {
               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-6 py-4">
                 <span>
                   <span className="font-medium">{n.customerName}</span>
-                  <span className="text-sm text-muted"> · {n.eventType.title} · {n.updatedAt.toLocaleString("de-DE")}</span>
+                  <span className="text-sm text-muted"> · {n.eventType.title} · {formatDateTime(n.updatedAt, user.timeZone)}</span>
                 </span>
                 <span className={`badge ${cls}`}>{label}</span>
               </summary>

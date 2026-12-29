@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
 import { appUrl, BookingError, createBooking } from "@/lib/booking";
 import { formatDateTime, sendMail } from "@/lib/mail";
 import { getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@/lib/slots";
-import { z } from "zod";
+import { emailSchema } from "@/lib/validation";
 import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import {
   intakeActive,
@@ -332,7 +332,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const q = ctx.intake.questions.find((x) => x.id === String(input.question_id ?? ""));
       if (!q) return JSON.stringify({ error: "Unbekannte Fragen-ID." });
       const email = String(input.email ?? "").trim().toLowerCase();
-      if (!z.string().email().safeParse(email).success) return JSON.stringify({ error: "Ungültige E-Mail-Adresse. Bitte beim Kunden nachfragen." });
+      if (!emailSchema.safeParse(email).success) return JSON.stringify({ error: "Ungültige E-Mail-Adresse. Bitte beim Kunden nachfragen." });
       if (email === ctx.customer.email.toLowerCase()) {
         return JSON.stringify({ error: "Das ist der Kunde selbst. Gefragt ist eine weitere Person." });
       }

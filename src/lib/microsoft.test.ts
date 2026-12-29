@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { decryptSecret } from "@/lib/security/crypto";
 
 const hasDb = !!process.env.DATABASE_URL;
 
@@ -67,8 +68,9 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     const busy = await ms.getMicrosoftBusy(userId, new Date("2030-03-04T00:00:00Z"), new Date("2030-03-05T00:00:00Z"));
     expect(busy).toEqual([{ start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z") }]);
     const account = await db.account.findFirst({ where: { userId } });
-    expect(account?.access_token).toBe("neu");
-    expect(account?.refresh_token).toBe("refresh-2");
+    expect(account?.access_token).toMatch(/^enc1:/); // verschlüsselt gespeichert
+    expect(decryptSecret(account?.access_token)).toBe("neu");
+    expect(decryptSecret(account?.refresh_token)).toBe("refresh-2");
     const graphCall = calls.find((c) => c.url.includes("calendarView"));
     expect((graphCall?.init?.headers as Record<string, string>).Authorization).toBe("Bearer neu");
   });
