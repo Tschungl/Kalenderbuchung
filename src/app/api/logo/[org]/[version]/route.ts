@@ -1,7 +1,10 @@
 import { db } from "@/lib/db";
+import { limited } from "@/lib/security/http";
 
 /** Hochgeladenes Logo einer Organisation, öffentlich wie die Buchungsseite selbst */
-export async function GET(_req: Request, { params }: { params: Promise<{ org: string; version: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ org: string; version: string }> }) {
+  const blocked = limited(req, "logo");
+  if (blocked) return blocked;
   const { org, version } = await params;
   const logo = await db.organizationLogo.findUnique({ where: { organizationId: org } });
   if (!logo) return new Response(null, { status: 404 });

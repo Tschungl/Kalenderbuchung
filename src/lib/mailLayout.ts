@@ -4,6 +4,8 @@ import type { Lang } from "@/lib/texts/voice";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
 export type Mail = { subject: string; text: string; html: string };
+/** `replyTo`: Dort kommt an, was jemand auf die Mail antwortet. Ohne Angabe ist es der Absender der App. */
+export type AddressedMail = Mail & { to: string; replyTo?: string };
 
 export type MailBrand = { name: string; brandColor: string; logoUrl: string | null };
 

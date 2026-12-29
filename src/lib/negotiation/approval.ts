@@ -100,6 +100,6 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     },
     et.organization,
   );
-  await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, ...mail } }]);
+  await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, replyTo: et.hosts[0]?.user.email ?? undefined, ...mail } }]);
   return approve ? "belegt" : "abgelehnt";
 }

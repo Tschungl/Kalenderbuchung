@@ -23,8 +23,11 @@ test("Kunde bucht, verschiebt und sagt ab", async ({ page, world }) => {
   expect(event.attendees?.map((a) => a.email)).toEqual(expect.arrayContaining([customer, colleague]));
   const [confirmation] = await world.mails(customer);
   expect(confirmation).toContain("https://meet.google.com/");
+  expect(confirmation).toContain(`Reply-To: ${host.email}`);
   await world.mails(colleague);
-  expect((await world.mails(host.email!))[0]).toContain("Fragen zum Umbau");
+  const [notice] = await world.mails(host.email!);
+  expect(notice).toContain("Fragen zum Umbau");
+  expect(notice).toContain(`Reply-To: ${customer}`);
 
   // Verschieben über den Link aus der Mail. Auch Zeiten, die den alten Termin überlappen, sind möglich.
   const manageUrl = confirmation.match(/http:\/\/localhost:\d+\/booking\/[\w-]+/)![0];
@@ -45,7 +48,9 @@ test("Kunde bucht, verschiebt und sagt ab", async ({ page, world }) => {
   await page.getByRole("button", { name: "Ja, absagen" }).click();
   await expect(page.getByText("Grund: Leider verhindert")).toBeVisible();
   await expect.poll(() => world.calendar(host)).toEqual([]);
-  expect((await world.mails(colleague, 3)).at(-1)).toContain("abgesagt");
+  const goodbye = (await world.mails(colleague, 3)).at(-1);
+  expect(goodbye).toContain("abgesagt");
+  expect(goodbye).not.toContain("Leider verhindert");
   await page.getByRole("link", { name: "Neuen Termin buchen" }).click();
   await expect(page).toHaveURL(new RegExp(`/${world.org.slug}/${type.slug}$`));
 });

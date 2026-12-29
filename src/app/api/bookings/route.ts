@@ -16,9 +16,11 @@ export const POST = customerRoute("booking", async (req) => {
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
   const { org, event, answers, ...data } = parsed.data;
-  // Dieselbe Adresse soll niemand mit Bestätigungsmails überschütten können
-  const tooManyMails = limited(req, "bookingEmail", data.email);
-  if (tooManyMails) return tooManyMails;
+  // Dieselbe Adresse soll niemand mit Bestätigungen und Einladungen überschütten können
+  for (const guest of [data.email, ...data.guests]) {
+    const tooManyMails = limited(req, "bookingEmail", typeof guest === "string" ? guest : guest.email);
+    if (tooManyMails) return tooManyMails;
+  }
 
   const et = await loadEventType(org, event);
   if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);

@@ -298,6 +298,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
           kind: "mail",
           payload: {
             to: user.email!,
+            replyTo: ctx.customer.email,
             ...renderMail(
               {
                 subject: `Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`,

@@ -5,7 +5,7 @@ import { cancelCalendarEvent, type EventPlace } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/integrations/webhooks";
 import { sendMail } from "@/lib/mail";
-import type { Mail } from "@/lib/mailLayout";
+import type { AddressedMail } from "@/lib/mailLayout";
 import { deleteZoomMeeting } from "@/lib/zoom";
 
 /**
@@ -17,7 +17,7 @@ import { deleteZoomMeeting } from "@/lib/zoom";
  */
 type Work = {
   /** `onlyIf`: nur schicken, solange die Buchung noch diesen Stand hat. Eine verspätete Bestätigung für einen abgesagten Termin verwirrt. */
-  mail: Mail & { to: string; onlyIf?: { bookingId: string; status: BookingStatus } };
+  mail: AddressedMail & { onlyIf?: { bookingId: string; status: BookingStatus } };
   webhook: { webhookId: string; event: WebhookEvent; createdAt: string; data: unknown };
   calendar: EventPlace;
   zoom: { userId: string; meetingId: string };
@@ -40,7 +40,7 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> }
       const booking = await db.booking.findUnique({ where: { id: onlyIf.bookingId }, select: { status: true } });
       if (booking?.status !== onlyIf.status) return;
     }
-    await sendMail(to, mail.subject, mail.text, mail.html);
+    await sendMail(to, mail.subject, mail.text, mail.html, mail.replyTo);
   },
   async webhook({ webhookId, event, createdAt, data }, jobId) {
     const hook = await db.webhook.findFirst({ where: { id: webhookId, active: true } });

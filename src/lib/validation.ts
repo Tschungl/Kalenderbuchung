@@ -46,13 +46,17 @@ export const answersSchema = z
   .refine((answers) => Object.keys(answers).length <= 50, "Zu viele Antworten")
   .default({});
 
+/** Mit Jahren weit außerhalb davon können Datenbank und Kalender nichts anfangen */
+const [FIRST_DAY, LAST_DAY] = [Date.UTC(2000, 0), Date.UTC(2200, 0)];
+
 const toDate = (pattern: RegExp, message: string) =>
   z
     .string()
     .max(40)
     .regex(pattern, message)
     .transform((s) => new Date(s))
-    .refine((d) => !Number.isNaN(d.getTime()), message);
+    // Ein ungültiges Datum (NaN) fällt hier auch durch
+    .refine((d) => d.getTime() >= FIRST_DAY && d.getTime() < LAST_DAY, message);
 
 /** Zeitpunkt als ISO-Text mit Zeitzone. Ohne Zeitzone wäre unklar, welche Uhrzeit gemeint ist. */
 export const instantSchema = toDate(
