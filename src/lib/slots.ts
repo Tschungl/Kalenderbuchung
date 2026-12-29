@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import {
   MAX_BUFFER_MIN,
   MAX_DURATION_MIN,
-  computeSlots,
+  computeStarts,
   type BusyInterval,
   type DateOverride,
   type HostAvailabilityInput,
@@ -69,19 +69,16 @@ export async function bookingsByHost(
 /** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt als frei. */
 export type MovedBooking = IgnoredEvent & { id: string; hostIds: string[] };
 
+type SlotOptions = { rules?: NegotiationRules; cached?: boolean; moved?: MovedBooking };
+
 /**
- * Sammelt Arbeitszeiten + Belegt-Zeiten (Google/Outlook + eigene Buchungen) und berechnet Slots.
+ * Sammelt Arbeitszeiten + Belegt-Zeiten (Google/Outlook + eigene Buchungen) und berechnet freie Startzeiten.
  *
  * Mit `rules` werden die erweiterten Verhandlungszeiten berücksichtigt
  * (längere Tage, ggf. Wochenende, kürzerer Vorlauf). `cached` erlaubt kurz
  * zwischengespeicherte Kalenderdaten und ist nur für die Anzeige gedacht.
  */
-export async function getSlotsForEventType(
-  et: LoadedEventType,
-  from: Date,
-  to: Date,
-  opts: { rules?: NegotiationRules; cached?: boolean; moved?: MovedBooking } = {},
-): Promise<Slot[]> {
+async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotOptions) {
   const { moved, cached } = opts;
   const rules = opts.rules?.enabled ? opts.rules : undefined;
   // Pufferzeiten reichen über den Zeitraum hinaus
@@ -121,7 +118,7 @@ export async function getSlotsForEventType(
     };
   });
 
-  return computeSlots({
+  return computeStarts({
     hosts,
     mode: et.mode,
     durationMin: et.durationMin,
@@ -135,6 +132,11 @@ export async function getSlotsForEventType(
   });
 }
 
+export async function getSlotsForEventType(et: LoadedEventType, from: Date, to: Date, opts: SlotOptions = {}): Promise<Slot[]> {
+  const starts = await freeStarts(et, from, to, opts);
+  return starts.map(({ start, hostIds }) => ({ start: new Date(start), end: new Date(start + et.durationMin * MIN_MS), hostIds }));
+}
+
 const DAY_MS = 86_400_000;
 /** Größter Zeitraum, der auf einmal abgefragt wird */
 export const MAX_RANGE_DAYS = 42;
@@ -143,10 +145,10 @@ export type StartTimes = { from: string; to: string; starts: number[] };
 
 /** Freie Startzeiten in kompakter Form (Minuten seit 1970) für das Buchungs-Widget. */
 export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, moved?: MovedBooking): Promise<StartTimes> {
-  const slots = await getSlotsForEventType(et, from, to, { cached: true, moved });
+  const free = await freeStarts(et, from, to, { cached: true, moved });
   // Auf die bisherige Zeit lässt sich nicht verschieben
-  const starts = slots.map((s) => s.start.getTime()).filter((start) => start !== moved?.start.getTime());
-  return { from: from.toISOString(), to: to.toISOString(), starts: starts.map((ms) => ms / MIN_MS) };
+  const starts = free.filter(({ start }) => start !== moved?.start.getTime());
+  return { from: from.toISOString(), to: to.toISOString(), starts: starts.map(({ start }) => start / MIN_MS) };
 }
 
 /** Erster Zeitraum einer Buchungsseite: ab heute (mit Rand für andere Zeitzonen) sechs Wochen. */

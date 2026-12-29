@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { after } from "next/server";
 import { BrandedPage, OrgMark } from "@/components/BrandedPage";
 import { Icon } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
 import type { Branding } from "@/lib/branding";
 import { warmUpOrganization } from "@/lib/slots";
 
@@ -25,7 +25,7 @@ export function OrgLanding({ org, basePath }: { org: Org; basePath: string }) {
         <ul className="mt-10 space-y-3">
           {org.eventTypes.map((et) => (
             <li key={et.id}>
-              <Link
+              <WarmLink
                 href={`${basePath}/${et.slug}`}
                 className="group flex items-stretch overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgb(10_30_22/0.08)] transition-shadow hover:shadow-[0_10px_28px_-12px_rgb(10_30_22/0.35)]"
               >
@@ -40,7 +40,7 @@ export function OrgLanding({ org, basePath }: { org: Org; basePath: string }) {
                 <span className="grid place-content-center pr-4 text-muted transition-transform group-hover:translate-x-0.5">
                   <Icon name="right" />
                 </span>
-              </Link>
+              </WarmLink>
             </li>
           ))}
         </ul>

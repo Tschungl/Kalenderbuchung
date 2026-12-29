@@ -1,78 +1,113 @@
+/** Zahlen für die Statistik. Gezählt wird in der Datenbank, damit die Seite auch bei sehr vielen Buchungen schnell bleibt. */
+import { addDays, addMonths, formatDay, formatMonth, monthOf } from "@/lib/calendarGrid";
+import { db } from "@/lib/db";
 import { dateFormat } from "@/lib/format";
+import { dayInZone, instantInZone } from "@/lib/zone";
 
-/** Reine Auswertungsfunktionen für das Statistik-Dashboard (getestet). */
+export const PERIODS = { "30": "30 Tage", "84": "12 Wochen", "365": "12 Monate" } as const;
+export type PeriodKey = keyof typeof PERIODS;
 
-export type StatBooking = {
-  id: string;
-  status: "CONFIRMED" | "CANCELLED";
-  startTime: Date;
-  eventTypeId: string;
-  hostId: string;
-  rescheduledFromId: string | null;
-};
+const DAY_MS = 86_400_000;
 
-export type StatNegotiation = { status: string };
+/** Zeitraum mit seinen Abschnitten (Tage, Wochen oder Monate). `to` zählt nicht mehr dazu. */
+type Section = { from: string; to: string; label: string; title: string };
+export type Period = { sections: Section[]; from: string; previous: { from: string; to: string } };
 
-const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const short = (day: string) => dateFormat("de-DE", { day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+const shortMonth = (month: string) => dateFormat("de-DE", { month: "short", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`)).replace(".", "");
 
-const EN_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const QUARTER_MS = 15 * 60_000;
+/** Teilt den Zeitraum bis einschließlich heute auf und bestimmt den gleich langen Zeitraum davor. */
+export function periodUntil(today: string, key: PeriodKey): Period {
+  if (key === "365") {
+    const sections = Array.from({ length: 12 }, (_, i) => {
+      const month = addMonths(monthOf(today), i - 11);
+      return { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, label: shortMonth(month), title: formatMonth(month) };
+    });
+    const { from } = sections[0];
+    // Der laufende Monat ist noch nicht vorbei, deshalb endet auch der Vergleich im Vorjahr am heutigen Tag
+    const days = (Date.parse(today) - Date.parse(from)) / DAY_MS + 1;
+    const lastYear = `${addMonths(monthOf(from), -12)}-01`;
+    return { sections, from, previous: { from: lastYear, to: addDays(lastYear, days) } };
+  }
+  const length = key === "84" ? 7 : 1;
+  const count = Number(key) / length;
+  const sections = Array.from({ length: count }, (_, i) => {
+    const from = addDays(today, -(count - i) * length + 1);
+    const last = addDays(from, length - 1);
+    return { from, to: addDays(from, length), label: short(from), title: length === 1 ? formatDay(from) : `${short(from)} bis ${short(last)}` };
+  });
+  const from = sections[0].from;
+  return { sections, from, previous: { from: addDays(from, -Number(key)), to: from } };
+}
 
-/** Wochentag und Stunde in der Zeitzone; gleiche Viertelstunden werden nur einmal berechnet. */
-function localTimeReader(timeZone: string) {
-  const weekday = dateFormat("en-US", { weekday: "short", timeZone });
-  const hour = dateFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone });
-  const known = new Map<number, { weekday: number; hour: number }>();
-  return (d: Date) => {
-    const key = Math.floor(d.getTime() / QUARTER_MS);
-    let value = known.get(key);
-    if (!value) {
-      value = { weekday: EN_WEEKDAYS.indexOf(weekday.format(d)), hour: Number(hour.format(d)) };
-      known.set(key, value);
-    }
-    return value;
+type Group = { eventTypeId: string; hostId: string; active: boolean; moved: boolean; weekday: number; hour: number; count: number };
+type Day = { day: string; count: number };
+
+const sum = <T>(items: T[], value: (item: T) => number) => items.reduce((total, item) => total + value(item), 0);
+
+/** Größte zuerst */
+function ranked(groups: Group[], key: "eventTypeId" | "hostId") {
+  const totals = new Map<string, number>();
+  for (const g of groups) totals.set(g[key], (totals.get(g[key]) ?? 0) + g.count);
+  return [...totals.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/** Termine nach Wochentag (Zeilen, Montag zuerst) und Stunde (Spalten, von der ersten bis zur letzten benutzten) */
+function busyTimes(groups: Group[]) {
+  if (!groups.length) return { hours: [], rows: [] };
+  const used = groups.map((g) => g.hour);
+  const first = Math.min(...used);
+  const hours = Array.from({ length: Math.max(...used) - first + 1 }, (_, i) => first + i);
+  const rows = Array.from({ length: 7 }, () => hours.map(() => 0));
+  for (const g of groups) rows[g.weekday - 1][g.hour - first] += g.count;
+  return { hours, rows };
+}
+
+export function summarize(period: Period, groups: Group[], days: Day[], replaced: number) {
+  const between = (from: string, to: string) => sum(days.filter((d) => d.day >= from && d.day < to), (d) => d.count);
+  const active = groups.filter((g) => g.active);
+  const booked = sum(groups.filter((g) => !g.moved), (g) => g.count);
+  // Ersetzte (verschobene) Buchungen zählen nicht als Absage
+  const cancelled = Math.max(0, sum(groups.filter((g) => !g.active), (g) => g.count) - replaced);
+  return {
+    booked,
+    bookedBefore: between(period.previous.from, period.previous.to),
+    cancelled,
+    cancelRate: booked ? cancelled / booked : 0,
+    rescheduled: sum(groups.filter((g) => g.moved), (g) => g.count),
+    timeline: period.sections.map((s) => ({ label: s.label, title: s.title, count: between(s.from, s.to) })),
+    byEventType: ranked(active, "eventTypeId"),
+    byHost: ranked(active, "hostId"),
+    busyTimes: busyTimes(active),
   };
 }
 
-export function computeStats(bookings: StatBooking[], negotiations: StatNegotiation[], timeZone = "Europe/Berlin") {
-  // Ersetzte (verschobene) Buchungen zählen nicht als Absage
-  const replaced = new Set(bookings.map((b) => b.rescheduledFromId).filter(Boolean) as string[]);
-  const original = bookings.filter((b) => !b.rescheduledFromId);
-  const cancelled = bookings.filter((b) => b.status === "CANCELLED" && !replaced.has(b.id));
-  const active = bookings.filter((b) => b.status === "CONFIRMED");
-
-  const count = <K extends string>(items: StatBooking[], key: (b: StatBooking) => K) => {
-    const m = new Map<K, number>();
-    for (const b of items) m.set(key(b), (m.get(key(b)) ?? 0) + 1);
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  };
-
-  const localTime = localTimeReader(timeZone);
-  const byWeekday = WEEKDAYS.map((label) => ({ label, value: 0 }));
-  const hours = new Map<number, number>();
-  for (const b of active) {
-    const { weekday, hour } = localTime(b.startTime);
-    byWeekday[weekday].value++;
-    hours.set(hour, (hours.get(hour) ?? 0) + 1);
-  }
-  const byHour = [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([h, value]) => ({ label: `${String(h).padStart(2, "0")} Uhr`, value }));
-
-  const negBooked = negotiations.filter((n) => n.status === "BOOKED").length;
+export async function loadStats(organizationId: string, key: PeriodKey, timeZone: string, now = Date.now()) {
+  const period = periodUntil(dayInZone(now, timeZone), key);
+  const midnight = (day: string) => new Date(instantInZone(day, "00:00", timeZone));
+  const since = midnight(period.from);
+  const [groups, days, replaced, negotiations] = await Promise.all([
+    db.$queryRaw<Group[]>`
+      SELECT "eventTypeId", "hostId", "status" = 'CONFIRMED' AS active, "rescheduledFromId" IS NOT NULL AS moved,
+             date_part('isodow', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS weekday,
+             date_part('hour', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS hour,
+             count(*)::int AS count
+      FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${since}
+      GROUP BY 1, 2, 3, 4, 5, 6`,
+    db.$queryRaw<Day[]>`
+      SELECT day::text, count FROM (
+        SELECT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::date AS day, count(*)::int AS count
+        FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${midnight(period.previous.from)} AND "rescheduledFromId" IS NULL
+        GROUP BY 1
+      ) d`,
+    db.$queryRaw<[{ count: number }]>`
+      SELECT count(*)::int AS count FROM "Booking" r JOIN "Booking" b ON b."id" = r."rescheduledFromId"
+      WHERE r."organizationId" = ${organizationId} AND r."createdAt" >= ${since} AND b."createdAt" >= ${since} AND b."status" = 'CANCELLED'`,
+    db.negotiation.groupBy({ by: ["status"], where: { organizationId, createdAt: { gte: since } }, _count: true }),
+  ]);
+  const inState = (status?: string) => sum(negotiations.filter((n) => !status || n.status === status), (n) => n._count);
   return {
-    booked: original.length,
-    active: active.length,
-    cancelled: cancelled.length,
-    rescheduled: bookings.length - original.length,
-    cancelRate: original.length ? cancelled.length / original.length : 0,
-    byEventType: count(active, (b) => b.eventTypeId),
-    byHost: count(active, (b) => b.hostId),
-    byWeekday,
-    byHour,
-    negotiations: {
-      total: negotiations.length,
-      booked: negBooked,
-      waiting: negotiations.filter((n) => n.status === "AWAITING_APPROVAL").length,
-      successRate: negotiations.length ? negBooked / negotiations.length : 0,
-    },
+    ...summarize(period, groups, days, replaced[0].count),
+    negotiations: { total: inState(), booked: inState("BOOKED"), waiting: inState("AWAITING_APPROVAL") },
   };
 }

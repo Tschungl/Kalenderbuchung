@@ -1,13 +1,16 @@
 /** Reine Datumsfunktionen für den Monatskalender. Tage sind "YYYY-MM-DD", Monate "YYYY-MM". */
 import { dateFormat } from "@/lib/format";
+import { dayInZone } from "@/lib/zone";
 
 const utcNoon = (day: string) => new Date(`${day}T12:00:00Z`);
 
-export function dayInZone(ms: number, timeZone: string): string {
-  return dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
-}
-
 export const monthOf = (day: string) => day.slice(0, 7);
+
+export function addDays(day: string, count: number): string {
+  const d = utcNoon(day);
+  d.setUTCDate(d.getUTCDate() + count);
+  return d.toISOString().slice(0, 10);
+}
 
 export function addMonths(month: string, count: number): string {
   const d = utcNoon(`${month}-01`);
@@ -48,7 +51,3 @@ export const formatMonth = (month: string) =>
   dateFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" }).format(utcNoon(`${month}-01`));
 export const formatDay = (day: string) =>
   dateFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(utcNoon(day));
-export const formatTime = (ms: number, timeZone: string) =>
-  dateFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone }).format(ms);
-export const hourInZone = (ms: number, timeZone: string) =>
-  Number(dateFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).format(ms));

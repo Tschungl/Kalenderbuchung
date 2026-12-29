@@ -1,0 +1,173 @@
+"use client";
+
+import { use, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { addMonths, endOfMonth, formatDay, groupByDay, monthOf } from "@/lib/calendarGrid";
+import type { StartTimes } from "@/lib/slots";
+import { dayInZone } from "@/lib/zone";
+import { MonthCalendar } from "./MonthCalendar";
+import { TimeList } from "./TimeList";
+import { TimeZoneSelect } from "./TimeZoneSelect";
+import { useStartTimes } from "./useStartTimes";
+
+const DAY_MS = 86_400_000;
+const noSubscription = () => () => {};
+let zoneCache: string | undefined;
+const browserZone = () => (zoneCache ??= Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+/** Was der Server beim Rendern annimmt, bis der Browser seine eigene Zeitzone einsetzt */
+export type RenderedWith = { now: number; timeZone: string };
+
+/**
+ * Kalender und Uhrzeiten. Der Server zeichnet beides schon mit, damit die freien Zeiten mit der
+ * Seite erscheinen und nicht erst, wenn alle Skripte geladen sind.
+ */
+export function TimePicker({
+  org,
+  event,
+  maxDaysAhead,
+  initial,
+  rendered,
+  move,
+  reloadSignal,
+  zoneLabel,
+  onPick,
+}: {
+  org: string;
+  event: string;
+  maxDaysAhead: number;
+  initial: Promise<StartTimes | null>;
+  rendered: RenderedWith;
+  move?: string;
+  reloadSignal: number;
+  zoneLabel: string;
+  onPick: (start: number, timeZone: string) => void;
+}) {
+  const ownZone = useSyncExternalStore(noSubscription, browserZone, () => rendered.timeZone);
+  const [chosenZone, setChosenZone] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const timesRef = useRef<HTMLDivElement>(null);
+
+  const timeZone = chosenZone ?? ownZone;
+  const lastBookable = (now: number) => now + maxDaysAhead * DAY_MS;
+  const { starts, coveredTo, loadedAt, error, reload } = useStartTimes({
+    org,
+    event,
+    first: use(initial),
+    now: rendered.now,
+    // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
+    neededUntil: (now) => Math.min(endOfMonth(addMonths(month ?? monthOf(dayInZone(now, timeZone)), 1)), lastBookable(now)),
+    move,
+    reloadSignal,
+  });
+
+  const today = dayInZone(loadedAt, timeZone);
+  const thisMonth = monthOf(today);
+  const lastMonth = monthOf(dayInZone(lastBookable(loadedAt), timeZone));
+  const byDay = useMemo(() => groupByDay(starts, timeZone), [starts, timeZone]);
+  const days = [...byDay.keys()];
+  // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
+  const shownMonth = month ?? (days.length ? monthOf(days[0]) : thisMonth);
+  const monthLoaded = coveredTo >= Math.min(endOfMonth(shownMonth), lastBookable(loadedAt));
+  const shownDay = day && byDay.has(day) && monthOf(day) === shownMonth ? day : days.find((d) => monthOf(d) === shownMonth);
+  const nextFree = days.find((d) => monthOf(d) > shownMonth);
+
+  function pickDay(d: string) {
+    setDay(d);
+    if (window.matchMedia("(max-width: 639px)").matches) {
+      requestAnimationFrame(() => timesRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    }
+  }
+
+  return (
+    <PickerGrid
+      calendar={
+        <>
+          <MonthCalendar
+            month={shownMonth}
+            today={today}
+            freeDays={byDay}
+            selectedDay={shownDay}
+            loading={!monthLoaded && !error}
+            canGoBack={shownMonth > thisMonth}
+            canGoForward={shownMonth < lastMonth}
+            onMonth={(delta) => {
+              setMonth(addMonths(shownMonth, delta));
+              setDay(null);
+            }}
+            onDay={pickDay}
+          />
+          <TimeZoneSelect label={zoneLabel} value={timeZone} onChange={setChosenZone} />
+        </>
+      }
+      times={
+        <div ref={timesRef} className="scroll-mb-6">
+          {error ? (
+            <div className="space-y-3 text-sm">
+              <p className="text-bad" role="alert">{error}</p>
+              <button type="button" className="btn-secondary" onClick={reload}>Erneut versuchen</button>
+            </div>
+          ) : shownDay ? (
+            // Beim Anklicken zählt die Zeitzone des Browsers, auch wenn noch die Anzeige des Servers steht
+            <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, chosenZone ?? browserZone())} />
+          ) : monthLoaded ? (
+            <div className="space-y-3 text-sm text-soft">
+              <p>In diesem Monat ist nichts mehr frei.</p>
+              {nextFree && (
+                <button
+                  type="button"
+                  className="btn-secondary h-auto whitespace-normal"
+                  onClick={() => {
+                    setMonth(monthOf(nextFree));
+                    setDay(nextFree);
+                  }}
+                >
+                  Nächster freier Tag: {formatDay(nextFree)}
+                </button>
+              )}
+            </div>
+          ) : (
+            <TimesSkeleton />
+          )}
+        </div>
+      }
+    />
+  );
+}
+
+/** Platzhalter, bis der Kalender geantwortet hat */
+export function PickerSkeleton() {
+  return (
+    <PickerGrid
+      calendar={
+        <div aria-hidden="true">
+          <div className="mb-3 flex h-11 items-center">
+            <div className="skeleton h-5 w-32" />
+          </div>
+          <div className="grid grid-cols-7 gap-1 pt-5">
+            {Array.from({ length: 35 }, (_, i) => (
+              <span key={i} className="skeleton h-[2.875rem]" />
+            ))}
+          </div>
+        </div>
+      }
+      times={<TimesSkeleton />}
+    />
+  );
+}
+
+const PickerGrid = ({ calendar, times }: { calendar: React.ReactNode; times: React.ReactNode }) => (
+  <div className="mt-5 grid gap-8 sm:grid-cols-[minmax(0,1fr)_11rem]">
+    <div>{calendar}</div>
+    {times}
+  </div>
+);
+
+const TimesSkeleton = () => (
+  <div className="space-y-2" role="status" aria-label="Freie Zeiten werden geladen">
+    <div className="skeleton mb-4 h-5 w-32" />
+    {Array.from({ length: 6 }, (_, i) => (
+      <div key={i} className="skeleton h-11" />
+    ))}
+  </div>
+);
