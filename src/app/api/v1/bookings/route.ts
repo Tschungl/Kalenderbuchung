@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { createBooking } from "@/lib/booking";
+import { createBookingWithAnswers } from "@/lib/booking";
+import { askedQuestions } from "@/lib/intake";
 import { loadEventTypeById } from "@/lib/slots";
 import { withApiKey } from "@/lib/integrations/api";
 import { bookingPayload } from "@/lib/integrations/webhooks";
@@ -48,16 +49,19 @@ export const GET = withApiKey(async (req, org) => {
 
 const CreateBody = z.object({ eventTypeId: z.string().min(1), ...bookingFields });
 
-/** POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen) */
+/** POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen, auch der Pflichtfragen) */
 export const POST = withApiKey(async (req, org) => {
   const parsed = CreateBody.safeParse(await readJson(req));
   if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });
-  const { eventTypeId, ...data } = parsed.data;
+  const { eventTypeId, answers, ...data } = parsed.data;
   const et = await loadEventTypeById(eventTypeId);
   if (!et || et.organizationId !== org.id || !et.active) {
     return NextResponse.json({ error: "Meeting-Typ nicht gefunden" }, { status: 404 });
   }
-  const booking = await createBooking(et, data);
+  const known = new Set(askedQuestions(et.intake).map((q) => q.id));
+  const unknown = Object.keys(answers).filter((id) => !known.has(id));
+  if (unknown.length) return NextResponse.json({ error: `Diese Fragen gibt es nicht: ${unknown.join(", ")}` }, { status: 400 });
+  const booking = await createBookingWithAnswers(et, data, answers);
   const full = await db.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { attendees: true } });
   return NextResponse.json({ data: bookingPayload(full) }, { status: 201 });
 });

@@ -15,14 +15,16 @@ const siteUrl = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}/
 test("Buchungsseite läuft eingebettet und als Fenster in einer fremden Webseite", async ({ page, world, baseURL }) => {
   const { slug } = await world.eventType();
   const path = `${world.org.slug}/${slug}`;
-  html = `<!doctype html><title>Praxis</title><h1>Praxis Müller</h1><div data-kalender="${path}"></div>
-    <a href="${baseURL}/${path}" data-kalender-popup>Termin im Fenster</a>
+  html = `<!doctype html><title>Praxis</title><h1>Praxis Müller</h1><div data-kalender="${path}" data-kalender-name="Erika Müller" data-kalender-email="erika@example.com"></div>
+    <a href="${baseURL}/${path}?name=Konrad" data-kalender-popup>Termin im Fenster</a>
     <script src="${baseURL}/embed.js" async></script>
     <script>addEventListener("kalender:booked", (e) => (window.booked = e.detail))</script>`;
   await page.goto(siteUrl());
   const frame = page.frameLocator("iframe").first();
   await chooseDay(frame);
   await chooseTime(frame);
+  await expect(frame.getByLabel("Name", { exact: true })).toHaveValue("Erika Müller");
+  await expect(frame.getByLabel("E-Mail", { exact: true })).toHaveValue("erika@example.com");
   await fillContact(frame, "Erika Beispiel", world.address("erika"));
   await frame.getByRole("button", { name: "Termin buchen" }).click();
   await expect(frame.getByRole("heading", { name: "Der Termin steht" })).toBeVisible();
@@ -30,9 +32,13 @@ test("Buchungsseite läuft eingebettet und als Fenster in einer fremden Webseite
   await expect.poll(() => page.evaluate(() => (window as unknown as { booked?: { start: string } }).booked?.start)).toBeTruthy();
 
   await page.getByRole("link", { name: "Termin im Fenster" }).click();
-  await expect(page.frameLocator("iframe").nth(1).locator(".slot-btn").first()).toBeVisible();
-  await page.keyboard.press("Escape");
+  const popup = page.frameLocator("iframe").nth(1);
+  await chooseTime(popup);
+  await expect(popup.getByLabel("Name", { exact: true })).toHaveValue("Konrad");
+  // Die Taste geht an die eingebettete Seite, das Fenster schließt trotzdem
+  await popup.getByLabel("Name", { exact: true }).press("Escape");
   await expect(page.locator("iframe")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Termin im Fenster" })).toBeFocused();
 });
 
 test.describe("Schutz", () => {

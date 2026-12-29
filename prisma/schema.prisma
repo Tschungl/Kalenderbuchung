@@ -165,6 +165,8 @@ model Schedule {
   weekly    Json
   // Ausnahmen/Urlaub als JSON: [{ "date": "2026-12-24", "intervals": [] }]
   overrides Json     @default("[]")
+  // Höchstens so viele Termine pro Tag, über alle Meeting-Typen hinweg. null = beliebig viele
+  maxPerDay Int?
   updatedAt DateTime @updatedAt
 }
 
@@ -203,16 +205,23 @@ model EventType {
   minNoticeMin    Int             @default(240)
   maxDaysAhead    Int             @default(60)
   slotStepMin     Int             @default(15)
+  // Höchstens so viele Termine dieser Art pro Tag und pro Woche (ab Montag). null = beliebig viele
+  maxPerDay       Int?
+  maxPerWeek      Int?
+  // So lange vor dem Beginn können Kunden noch selbst absagen und verschieben, 0 = bis zum Beginn
+  changeNoticeMin Int             @default(0)
   mode            SchedulingMode  @default(SINGLE)
   locationType    LocationType    @default(GOOGLE_MEET)
   locationValue   String?
   maxGuests       Int             @default(0)
   active          Boolean         @default(true)
+  // Steht auf der Übersicht. Sonst nur über den direkten Link zu finden.
+  listed          Boolean         @default(true)
   // Gelöscht, aber noch mit Buchungen: bleibt für Übersicht und Statistik erhalten
   archivedAt      DateTime?
   // Regeln für die KI-Verhandlung (siehe src/lib/negotiation/rules.ts), null = aus
   negotiation     Json?
-  // KI-Vorabfragen: Pflicht-Chat vor der Buchung (siehe src/lib/negotiation/intake.ts)
+  // Eigene Fragen an den Kunden, im Buchungsformular oder im Chat (siehe src/lib/intake.ts)
   intake          Json?
   negotiations    Negotiation[]
   hosts           EventTypeHost[]
@@ -269,7 +278,7 @@ model Booking {
   meetingUrl     String?
   // Zoom-Meeting-ID (zum Löschen bei Absage)
   zoomMeetingId  String?
-  // Antworten aus den KI-Vorabfragen [{ question, answer }]
+  // Antworten auf die Fragen des Gastgebers [{ questionId, question, answer }]
   intakeAnswers  Json?
   // Gesetzt, wenn diese Buchung eine verschobene ersetzt
   rescheduledFromId String?

@@ -1,8 +1,8 @@
-import type { Prisma } from "@prisma/client";
 import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
+import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { earliestStart } from "@/lib/availability";
+import { bookingsWhere, readBookingFilter } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { canManage, requireMember } from "@/lib/session";
 
@@ -14,28 +14,15 @@ const MAX = 500;
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const { org, user, membership } = await requireMember();
-  const { host = "", zeit = "kommend", suche = "", anzahl } = await searchParams;
-  const past = zeit === "vergangen";
-  const limit = Math.min(MAX, Math.max(PAGE, Number(anzahl) || PAGE));
-  const query = suche.trim().slice(0, 100);
-  const now = new Date();
+  const params = await searchParams;
+  const filter = readBookingFilter(params);
+  const { past, host, query } = filter;
+  const limit = Math.min(MAX, Math.max(PAGE, Math.floor(Number(params.anzahl)) || PAGE));
   const manager = canManage(membership.role);
 
-  const where: Prisma.BookingWhereInput = {
-    organizationId: org.id,
-    ...(past ? { endTime: { lt: now } } : { startTime: { gte: earliestStart(now) }, endTime: { gte: now } }),
-    ...(host ? { OR: [{ hostId: host }, { coHostIds: { has: host } }] } : {}),
-    ...(query
-      ? {
-          attendees: {
-            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }] },
-          },
-        }
-      : {}),
-  };
   const [found, hosts] = await Promise.all([
     db.booking.findMany({
-      where,
+      where: bookingsWhere(org.id, filter),
       include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
       orderBy: { startTime: past ? "desc" : "asc" },
       take: limit + 1,
@@ -48,17 +35,25 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   ]);
   const bookings = found.slice(0, limit);
 
-  const link = (change: Search) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries({ zeit, host, suche: query, ...change })) if (value) params.set(key, value);
-    return `/dashboard/bookings?${params}`;
+  const link = (change: Search, path = "/dashboard/bookings") => {
+    const next = new URLSearchParams();
+    for (const [key, value] of Object.entries({ zeit: past ? "vergangen" : "kommend", host, suche: query, ...change })) if (value) next.set(key, value);
+    return `${path}?${next}`;
   };
   const tab = (active: boolean) =>
     `rounded-lg px-4 py-2 text-sm font-semibold ${active ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`;
 
   return (
     <div className="space-y-6">
-      <h1 className="page-title">Buchungen</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="page-title">Buchungen</h1>
+        {manager && bookings.length > 0 && (
+          <a className="btn-secondary btn-sm" href={link({}, "/dashboard/bookings/export")} download title="Alle Buchungen dieser Auswahl als CSV für Excel">
+            <Icon name="download" className="h-4 w-4" />
+            Als Tabelle laden
+          </a>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           <WarmLink href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</WarmLink>

@@ -44,7 +44,7 @@ function plainText({ greeting, paragraphs, facts = [], action, links = [], note 
     greeting,
     "",
     ...paragraphs,
-    ...facts.map((f) => `${f.label}: ${f.value}`),
+    ...facts.map((f) => `${f.label}${/[?:!.]$/.test(f.label) ? "" : ":"} ${f.value}`),
     ...(action || links.length ? [""] : []),
     ...[action, ...links].filter((l) => l !== undefined).map((l) => `${l.label}: ${l.href}`),
     ...(note ? ["", note] : []),
@@ -64,11 +64,14 @@ function html({ subject, title, greeting, paragraphs, facts = [], action, links 
   const factRows = facts
     .map(({ label, value, href }) => {
       const text = escapeHtml(value).replace(/\n/g, "<br>");
+      const shown = href ? `<a href="${safeHref(href)}" style="color:${linkColor}">${text}</a>` : text;
+      const labelFont = `font:400 14px/1.5 ${FONT};color:${SOFT}`;
+      const valueFont = `font:600 15px/1.5 ${FONT};color:${INK};word-break:break-word`;
+      // Lange Beschriftungen, z.B. eigene Fragen, stehen über der Antwort statt daneben
+      if (label.length > 18) return `<tr><td colspan="2" style="padding:6px 0;${valueFont}"><span style="display:block;${labelFont}">${escapeHtml(label)}</span>${shown}</td></tr>`;
       return (
-        `<tr><td style="padding:6px 16px 6px 0;font:400 14px/1.5 ${FONT};color:${SOFT};vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>` +
-        `<td style="padding:6px 0;font:600 15px/1.5 ${FONT};color:${INK};word-break:break-word">` +
-        (href ? `<a href="${safeHref(href)}" style="color:${linkColor}">${text}</a>` : text) +
-        `</td></tr>`
+        `<tr><td style="padding:6px 16px 6px 0;${labelFont};vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>` +
+        `<td style="padding:6px 0;${valueFont}">${shown}</td></tr>`
       );
     })
     .join("");

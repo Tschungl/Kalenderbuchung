@@ -13,8 +13,8 @@ export function EventTypeMenu({ id, title, active, children }: { id: string; tit
       {children}
       <ActionForm action={toggleEventType.bind(null, id)} hideMessage>
         <SubmitButton className="menu-item" data-close>
-          <Icon name={active ? "hidden" : "eye"} className="h-4.5 w-4.5" />
-          {active ? "Ausblenden" : "Einblenden"}
+          <Icon name={active ? "pause" : "play"} className="h-4.5 w-4.5" />
+          {active ? "Pausieren" : "Wieder buchbar machen"}
         </SubmitButton>
       </ActionForm>
       <ActionForm action={duplicateEventType.bind(null, id)} hideMessage>
@@ -29,7 +29,7 @@ export function EventTypeMenu({ id, title, active, children }: { id: string; tit
         icon="trash"
         className="menu-item text-bad"
         title={`„${title}“ löschen?`}
-        text="Die Buchungsseite und alle Links darauf funktionieren dann nicht mehr. Schon gebuchte Termine finden weiterhin statt und bleiben in Übersicht und Statistik. Zum Pausieren genügt es, den Meeting-Typ auszublenden."
+        text="Die Buchungsseite und alle Links darauf funktionieren dann nicht mehr. Schon gebuchte Termine finden weiterhin statt und bleiben in Übersicht und Statistik. Soll nur vorübergehend niemand buchen, pausiere ihn stattdessen."
         confirmLabel="Endgültig löschen"
       />
     </Menu>

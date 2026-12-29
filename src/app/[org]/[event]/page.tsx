@@ -1,15 +1,14 @@
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BrandedPage } from "@/components/BrandedPage";
 import { EventBookingView } from "@/components/EventBookingView";
+import { eventMetadata } from "@/lib/orgPage";
 import { loadEventType } from "@/lib/slots";
 
 type Props = { params: Promise<{ org: string; event: string }> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props) {
   const { org, event } = await params;
-  const et = await loadEventType(org, event);
-  return et ? { title: { absolute: `${et.title} · ${et.organization.name}` }, description: et.description ?? undefined } : {};
+  return eventMetadata(await loadEventType(org, event));
 }
 
 export default async function EventPage({ params }: Props) {

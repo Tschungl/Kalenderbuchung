@@ -22,6 +22,8 @@ export type HostAvailabilityInput = {
   overrides?: DateOverride[];
   /** Belegte Zeiten (Google freeBusy + bestehende Buchungen) */
   busy: BusyInterval[];
+  /** Tage und Wochen, in denen wegen eines Limits kein weiterer Termin beginnen darf */
+  full?: Interval[];
   /** Nur für Round Robin: optional, Pflicht-Gastgeber bei Kollektiv */
   required?: boolean;
 };
@@ -151,6 +153,42 @@ function freeChecker(windows: Span[], busy: BusyInterval[], own: Buffers) {
   };
 }
 
+/** Wie viele Termine höchstens pro Tag und pro Woche beginnen dürfen. Leer = beliebig viele. */
+export type Limits = { maxPerDay?: number | null; maxPerWeek?: number | null };
+
+/** Montag der Woche, in der ein Tag liegt */
+const mondayOf = (day: string) => addDays(day, 1 - Number(isoWeekday(day)));
+
+/** Volle Tage und Wochen, wenn zu diesen Zeiten (ms seit 1970) schon Termine beginnen. */
+export function fullPeriods(starts: number[], { maxPerDay, maxPerWeek }: Limits, timeZone: string): Interval[] {
+  const days = starts.map((start) => dayInZone(start, timeZone));
+  const full = (firstDays: string[], max: number | null | undefined, length: number) => {
+    if (!max) return [];
+    const counts = new Map<string, number>();
+    for (const day of firstDays) counts.set(day, (counts.get(day) ?? 0) + 1);
+    return [...counts]
+      .filter(([, count]) => count >= max)
+      .map(([day]) => ({
+        start: new Date(instantInZone(day, "00:00", timeZone)),
+        end: new Date(instantInZone(addDays(day, length), "00:00", timeZone)),
+      }));
+  };
+  return [...full(days, maxPerDay, 1), ...full(days.map(mondayOf), maxPerWeek, 7)];
+}
+
+/** Liegt ein Zeitpunkt in einem vollen Tag oder einer vollen Woche? */
+export const isFull = (start: Date, full: Interval[]) => full.some((f) => f.start <= start && start < f.end);
+
+/** Wie isFull für viele aufsteigende Zeitpunkte, in einem Durchlauf */
+function fullChecker(full: Interval[]) {
+  const spans = mergeSpans(full.map(toSpan));
+  let next = 0;
+  return (start: number) => {
+    while (next < spans.length && spans[next][1] <= start) next++;
+    return next < spans.length && spans[next][0] <= start;
+  };
+}
+
 /**
  * Mögliche Startzeiten. Das Raster beginnt mit jedem Arbeitszeitfenster. An der Weltzeit ausgerichtet
  * lägen z.B. 45-Minuten-Termine bei Arbeitsbeginn um 9:00 Uhr auf 9:15, 10:00 und 10:45.
@@ -176,7 +214,10 @@ export function computeStarts(q: SlotQuery): { start: number; hostIds: string[] 
 
   const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => {
     const windows = workingSpans(h, earliest, latest);
-    return { id: h.id, required: q.mode === "COLLECTIVE" && h.required !== false, windows, isFree: freeChecker(windows, h.busy, q) };
+    const hasTime = freeChecker(windows, h.busy, q);
+    const isFull = fullChecker(h.full ?? []);
+    const isFree = (start: number, end: number) => !isFull(start) && hasTime(start, end);
+    return { id: h.id, required: q.mode === "COLLECTIVE" && h.required !== false, windows, isFree };
   });
   // Müssen alle dabei sein, beginnt das Raster mit der gemeinsamen Arbeitszeit, sonst hat jeder sein eigenes
   const required = hosts.filter((h) => h.required).map((h) => h.windows);

@@ -29,6 +29,7 @@ const SIE = {
     `${booker} hat Sie zum Termin "${title}" mit ${host} eingeladen.${rescheduled ? " Der Termin wurde verschoben." : ""}`,
   guestCalendarNote: (booker: string) =>
     `Die Einladung für Ihren Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  tooLateToChange: (deadline: string) => `Verschieben oder absagen war bis ${deadline} möglich. Bitte wenden Sie sich direkt an den Gastgeber:`,
   cancelledByYou: (title: string, host: string) => `Sie haben den Termin "${title}" mit ${host} abgesagt.`,
   cancelledByHost: (title: string, host: string) => `Ihr Termin "${title}" mit ${host} wurde leider abgesagt.`,
   guestCancelled: (title: string, host: string) => `der Termin "${title}" mit ${host}, zu dem Sie eingeladen waren, wurde abgesagt.`,
@@ -61,6 +62,7 @@ const DU: Texts = {
   guestInvited: (booker, title, host, rescheduled) =>
     `${booker} hat dich zum Termin "${title}" mit ${host} eingeladen.${rescheduled ? " Der Termin wurde verschoben." : ""}`,
   guestCalendarNote: (booker) => `Die Einladung für deinen Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  tooLateToChange: (deadline) => `Verschieben oder absagen war bis ${deadline} möglich. Bitte wende dich direkt an den Gastgeber:`,
   cancelledByYou: (title, host) => `du hast den Termin "${title}" mit ${host} abgesagt.`,
   cancelledByHost: (title, host) => `dein Termin "${title}" mit ${host} wurde leider abgesagt.`,
   guestCancelled: (title, host) => `der Termin "${title}" mit ${host}, zu dem du eingeladen warst, wurde abgesagt.`,

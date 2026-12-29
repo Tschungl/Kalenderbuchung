@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collides, computeSlots, rankRoundRobin, workingSpans, type RoundRobinHost, type WeeklyHours } from "./availability";
+import { collides, computeSlots, fullPeriods, rankRoundRobin, workingSpans, type RoundRobinHost, type WeeklyHours } from "./availability";
 
 const weekly: WeeklyHours = { "1": [{ start: "09:00", end: "12:00" }] }; // nur Montag 9-12
 // Montag, 7. Dezember 2026 (Winterzeit, Berlin = UTC+1)
@@ -260,5 +260,37 @@ describe("Teams", () => {
       "2026-12-07T09:00:00.000Z",
       "2026-12-07T10:00:00.000Z",
     ]);
+  });
+});
+
+describe("fullPeriods", () => {
+  const at = (iso: string) => Date.parse(iso);
+  const iso = (full: { start: Date; end: Date }[]) => full.map((f) => [f.start.toISOString(), f.end.toISOString()]);
+
+  it("zählt Tage in der Zeitzone des Gastgebers, auch bei der Zeitumstellung", () => {
+    // 23:30 Uhr Weltzeit am Samstag ist in Berlin schon Sonntag, der 28. März 2027, mit 23 Stunden
+    const starts = [at("2027-03-27T23:30:00Z"), at("2027-03-28T10:00:00Z")];
+    expect(iso(fullPeriods(starts, { maxPerDay: 2 }, "Europe/Berlin"))).toEqual([["2027-03-27T23:00:00.000Z", "2027-03-28T22:00:00.000Z"]]);
+    expect(fullPeriods(starts, { maxPerDay: 2 }, "UTC")).toEqual([]);
+  });
+
+  it("zählt Wochen von Montag bis Sonntag, auch über den Jahreswechsel", () => {
+    const starts = [at("2026-12-28T10:00:00Z"), at("2027-01-03T10:00:00Z")];
+    expect(iso(fullPeriods(starts, { maxPerWeek: 2 }, "UTC"))).toEqual([["2026-12-28T00:00:00.000Z", "2027-01-04T00:00:00.000Z"]]);
+    expect(fullPeriods([...starts, at("2027-01-04T10:00:00Z")], { maxPerDay: null, maxPerWeek: 3 }, "UTC")).toEqual([]);
+  });
+
+  it("nimmt volle Tage aus den freien Zeiten", () => {
+    const all = [{ start: "10:00", end: "11:00" }];
+    const slots = computeSlots({
+      mode: "SINGLE",
+      durationMin: 60,
+      stepMin: 60,
+      rangeStart: monday,
+      rangeEnd: new Date("2026-12-10T00:00:00Z"),
+      now,
+      hosts: [{ id: "a", timeZone: "UTC", weekly: { "1": all, "2": all, "3": all }, busy: [], full: fullPeriods([at("2026-12-08T15:00:00Z")], { maxPerDay: 1 }, "UTC") }],
+    });
+    expect(slots.map((s) => s.start.toISOString())).toEqual(["2026-12-07T10:00:00.000Z", "2026-12-09T10:00:00.000Z"]);
   });
 });

@@ -2,7 +2,8 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { inDays } from "@/test/fixtures";
 import { db } from "@/lib/db";
-import { chooseDay, chooseTime, expect, test, type World } from "./support/world";
+import { QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
+import { chooseDay, chooseTime, expect, fillContact, test, type World } from "./support/world";
 
 const ALL_RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
@@ -16,8 +17,16 @@ async function check(page: Page, name: string, onlyColors = false) {
   expect.soft(tooWide, `${name}: seitlich scrollbar`).toBeLessThanOrEqual(0);
 }
 
+/** Alle Arten von Fragen */
+const QUESTIONS = Object.keys(QUESTION_KINDS).map((kind, i) => ({
+  id: kind, text: `Frage zu ${kind}`, kind, required: i % 2 === 0, options: hasOptions(kind as QuestionKind) ? ["Erstens", "Zweitens"] : [],
+}));
+
 async function fill(world: World) {
-  const type = await world.eventType({ title: "Beratung", description: "Wir besprechen Ihr Anliegen.", maxGuests: 2 });
+  const type = await world.eventType({
+    title: "Beratung", description: "Wir besprechen Ihr Anliegen.", maxGuests: 2, changeNoticeMin: 1440, maxPerDay: 20,
+    intake: { enabled: true, mode: "form", questions: QUESTIONS },
+  });
   await world.eventType({ title: "Teamgespräch", mode: "COLLECTIVE" });
   const booking = await db.booking.create({
     data: {
@@ -46,6 +55,17 @@ test("Kundenseiten", async ({ page, world }) => {
   await chooseTime(page);
   await page.getByRole("button", { name: "Kollegen einladen" }).click();
   await check(page, "Kontaktdaten");
+});
+
+test("Bestätigung", async ({ page, world }) => {
+  const type = await world.eventType({ locationType: "IN_PERSON", locationValue: "Hauptstr. 1, Berlin" });
+  await page.goto(`/${world.org.slug}/${type.slug}`);
+  await chooseDay(page);
+  await chooseTime(page);
+  await fillContact(page, "Erika Beispiel", world.address("erika"));
+  await page.getByRole("button", { name: "Termin buchen" }).click();
+  await expect(page.getByRole("heading", { name: "Der Termin steht" })).toBeVisible();
+  await check(page, "Bestätigung");
 });
 
 test.describe("Adresse ohne Seite", () => {

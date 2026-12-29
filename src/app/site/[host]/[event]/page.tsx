@@ -1,14 +1,23 @@
 import { notFound } from "next/navigation";
 import { BrandedPage } from "@/components/BrandedPage";
 import { EventBookingView } from "@/components/EventBookingView";
-import { orgByDomain } from "@/lib/domains";
+import { eventMetadata, orgByDomain } from "@/lib/orgPage";
 import { loadEventType } from "@/lib/slots";
 
-export default async function DomainEventPage({ params }: { params: Promise<{ host: string; event: string }> }) {
+type Props = { params: Promise<{ host: string; event: string }> };
+
+async function load(params: Props["params"]) {
   const { host, event } = await params;
   const org = await orgByDomain(host);
-  if (!org) notFound();
-  const et = await loadEventType(org.slug, event);
+  return org && loadEventType(org.slug, event);
+}
+
+export async function generateMetadata({ params }: Props) {
+  return eventMetadata(await load(params));
+}
+
+export default async function DomainEventPage({ params }: Props) {
+  const et = await load(params);
   if (!et) notFound();
   return (
     <BrandedPage org={et.organization}>

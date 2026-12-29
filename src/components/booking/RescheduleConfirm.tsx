@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { Booked } from "@/lib/bookedResult";
 import { BackButton } from "./BackButton";
-import type { BookingResult } from "./BookingForm";
 import { postJson } from "./request";
 
 export function RescheduleConfirm({
@@ -14,7 +14,7 @@ export function RescheduleConfirm({
   token: string;
   start: number;
   onBack: (taken: boolean) => void;
-  onDone: (result: BookingResult) => void;
+  onDone: (result: Booked) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; taken: boolean } | null>(null);
@@ -22,13 +22,13 @@ export function RescheduleConfirm({
   async function submit() {
     setBusy(true);
     setError(null);
-    const res = await postJson<{ meetingUrl: string | null; manageToken: string }>(
+    const res = await postJson<Booked>(
       `/api/bookings/${token}/reschedule`,
       { start: new Date(start).toISOString() },
       "Das Verschieben hat nicht geklappt. Bitte erneut versuchen.",
     );
     setBusy(false);
-    if (res.ok) onDone({ ...res.data, start, guestNames: [] });
+    if (res.ok) onDone(res.data);
     else setError({ text: res.error, taken: res.status === 409 });
   }
 

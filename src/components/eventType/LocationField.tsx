@@ -18,12 +18,13 @@ const KINDS: Kind[] = [
   { type: "GOOGLE_MEET", label: "Google Meet", icon: "video", hint: "Der Link entsteht bei jeder Buchung von selbst. Bei Gastgebern mit Outlook wird es ein Teams-Termin." },
   { type: "MS_TEAMS", label: "Microsoft Teams", icon: "video", hint: "Der Link entsteht von selbst, wenn der Gastgeber mit Microsoft 365 angemeldet ist. Für alle anderen gilt der feste Link.", field: FIXED_LINK },
   { type: "ZOOM", label: "Zoom", icon: "video", hint: "Der Link entsteht von selbst, wenn der Gastgeber Zoom unter „Integrationen“ verbunden hat. Für alle anderen gilt der feste Link.", field: FIXED_LINK },
-  { type: "PHONE", label: "Telefon", icon: "phone", field: { label: "Telefonnummer oder Hinweis", placeholder: "z.B. Wir rufen Sie an" } },
+  { type: "PHONE", label: "Telefon", icon: "phone", field: { label: "Deine Telefonnummer oder ein Hinweis", placeholder: "z.B. +49 30 123456 oder: Wir rufen Sie an" } },
   { type: "IN_PERSON", label: "Vor Ort", icon: "pin", field: { label: "Adresse", placeholder: "z.B. Musterstraße 1, 10115 Berlin" } },
   { type: "CUSTOM_LINK", label: "Eigener Link", icon: "link", field: { label: "Link", type: "url", placeholder: "https://meet.firma.de/raum", required: true } },
 ];
 
-export function LocationField({ type: savedType, value }: { type: LocationType; value: string }) {
+/** `askPhone`: nimmt die Frage nach der Telefonnummer ins Buchungsformular auf. Fehlt, wenn schon danach gefragt wird. */
+export function LocationField({ type: savedType, value, askPhone }: { type: LocationType; value: string; askPhone?: () => void }) {
   const [type, setType] = useState(savedType);
   const [text, setText] = useState(value);
   const kind = KINDS.find((k) => k.type === type)!;
@@ -59,6 +60,12 @@ export function LocationField({ type: savedType, value }: { type: LocationType; 
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
+          {type === "PHONE" && (
+            <p className="hint">
+              {askPhone ? "Ruft ihr an? " : "Die Telefonnummer des Kunden wird beim Buchen abgefragt."}
+              {askPhone && <button type="button" className="link" onClick={askPhone}>Telefonnummer des Kunden abfragen</button>}
+            </p>
+          )}
         </div>
       )}
     </>

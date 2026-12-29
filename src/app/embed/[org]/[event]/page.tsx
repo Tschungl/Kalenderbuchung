@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { BrandedPage } from "@/components/BrandedPage";
 import { EventBookingView } from "@/components/EventBookingView";
-import { EmbedResizer } from "@/components/EmbedResizer";
+import { EmbedBridge } from "@/components/EmbedBridge";
 import { loadEventType } from "@/lib/slots";
 
 export const metadata = { robots: { index: false } };
@@ -13,7 +13,7 @@ export default async function EmbedPage({ params }: { params: Promise<{ org: str
   if (!et) notFound();
   return (
     <BrandedPage org={et.organization} compact>
-      <EmbedResizer />
+      <EmbedBridge />
       <EventBookingView et={et} embed />
     </BrandedPage>
   );

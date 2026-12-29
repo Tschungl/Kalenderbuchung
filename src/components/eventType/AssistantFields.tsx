@@ -3,50 +3,21 @@
 import { useState } from "react";
 import { DurationField } from "@/components/ui/DurationField";
 import { Switch } from "@/components/ui/Switch";
-import type { IntakeConfig } from "@/lib/negotiation/intake";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
-import { IntakeEditor } from "./IntakeEditor";
 
-/** KI-Assistent: Vorabfragen und Verhandlung. Ausgeschaltete Teile bleiben im Formular, damit ihre Angaben nicht verloren gehen. */
-export function AssistantFields({ intake, rules }: { intake: IntakeConfig; rules: NegotiationRules }) {
-  const [asks, setAsks] = useState(intake.enabled);
+/** Regeln, nach denen der KI-Assistent andere Zeiten aushandelt. Ausgeschaltet bleiben sie im Formular, damit sie nicht verloren gehen. */
+export function AssistantFields({ rules }: { rules: NegotiationRules }) {
   const [negotiates, setNegotiates] = useState(rules.enabled);
   const [autoBook, setAutoBook] = useState(rules.autoBookExtended);
   return (
     <>
       <Switch
-        name="intake_enabled"
-        label="Fragen vor der Buchung"
-        hint="Kunden klären im Chat, was du vorab wissen willst. Erst danach können sie buchen."
-        checked={asks}
-        onChange={(e) => setAsks(e.target.checked)}
+        name="neg_enabled"
+        label="Andere Zeiten aushandeln"
+        hint="Passt keine freie Zeit, sucht der Assistent im Chat eine Alternative in dem Rahmen, den du hier festlegst."
+        checked={negotiates}
+        onChange={(e) => setNegotiates(e.target.checked)}
       />
-      <div hidden={!asks} className="space-y-5">
-        <IntakeEditor initial={intake.questions} />
-        <div>
-          <label className="label" htmlFor="intake_intro">
-            Einleitung über dem Chat <span className="font-normal text-muted">(optional)</span>
-          </label>
-          <input
-            className="input"
-            id="intake_intro"
-            name="intake_intro"
-            maxLength={500}
-            defaultValue={intake.intro}
-            placeholder="z.B. Damit unser Gespräch gut vorbereitet ist, klären wir vorab ein paar Punkte."
-          />
-        </div>
-      </div>
-
-      <div className="border-t border-line pt-5">
-        <Switch
-          name="neg_enabled"
-          label="Andere Zeiten aushandeln"
-          hint="Passt keine freie Zeit, sucht der Assistent im Chat eine Alternative in dem Rahmen, den du hier festlegst."
-          checked={negotiates}
-          onChange={(e) => setNegotiates(e.target.checked)}
-        />
-      </div>
       <div hidden={!negotiates} className="space-y-5">
         <div className="grid gap-5 sm:grid-cols-2">
           <fieldset>

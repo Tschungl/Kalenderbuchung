@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { intakeSummary, missingIntake, parseIntake } from "./intake";
 
 const hasDb = !!process.env.DATABASE_URL;
 const create = vi.fn();
@@ -27,23 +26,6 @@ const CONFIG = {
     { id: "budget", text: "Gibt es ein Budget?", kind: "text", required: false },
   ],
 };
-
-describe("Vorabfragen-Regeln", () => {
-  it("erkennt fehlende Pflichtfragen", () => {
-    const c = parseIntake(CONFIG);
-    expect(missingIntake(c, [], []).map((q) => q.id)).toEqual(["it", "ziel"]);
-    expect(
-      missingIntake(c, [{ questionId: "ziel", question: "", answer: "CRM-Einführung" }], [{ email: "it@firma.de", questionId: "it" }]),
-    ).toEqual([]);
-    expect(intakeSummary([{ questionId: "ziel", question: "", answer: "CRM" }], [{ name: "Ida", email: "it@firma.de", questionId: "it" }], c)).toContain(
-      "Wer aus der IT nimmt teil?: Ida <it@firma.de>",
-    );
-  });
-
-  it("ungültige Konfiguration wird zu ausgeschaltet", () => {
-    expect(parseIntake({ enabled: "ja" }).enabled).toBe(false);
-  });
-});
 
 describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
   const { db } = await import("@/lib/db");
@@ -127,8 +109,10 @@ describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
       ["ida@kunde.de", true],
       ["kim@kunde.de", false],
     ]);
-    expect(booking.intakeAnswers).toEqual([{ questionId: "ziel", question: "Was ist das Ziel des Projekts?", answer: "CRM-Einführung" }]);
-    expect(booking.notes).toContain("Wer aus der IT nimmt teil?: Ida IT <ida@kunde.de>");
-    expect(google.createGoogleEvent.mock.calls.at(-1)![0].description).toContain("Vorabfragen:");
+    expect(booking.intakeAnswers).toEqual([
+      { questionId: "it", question: "Wer aus der IT nimmt teil?", answer: "Ida IT <ida@kunde.de>" },
+      { questionId: "ziel", question: "Was ist das Ziel des Projekts?", answer: "CRM-Einführung" },
+    ]);
+    expect(google.createGoogleEvent.mock.calls.at(-1)![0].description).toContain("Was ist das Ziel des Projekts? CRM-Einführung");
   });
 });

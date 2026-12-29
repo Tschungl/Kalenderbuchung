@@ -27,6 +27,21 @@ export function canManage(role: string) {
   return role === "OWNER" || role === "ADMIN";
 }
 
+/**
+ * Darf die angemeldete Person den Termin fürs Team ändern? Gastgeber dürfen das bei ihren Terminen,
+ * Inhaber und Admins bei allen. Ohne Anmeldung ist es ein Kunde.
+ */
+export async function managesBooking(manageToken: string): Promise<boolean> {
+  const userId = (await auth())?.user?.id;
+  if (!userId) return false;
+  const booking = await db.booking.findUnique({
+    where: { manageToken },
+    select: { hostId: true, coHostIds: true, organization: { select: { memberships: { where: { userId }, select: { role: true } } } } },
+  });
+  const membership = booking?.organization.memberships[0];
+  return !!membership && (canManage(membership.role) || [booking.hostId, ...booking.coHostIds].includes(userId));
+}
+
 /** Für Seiten, die nur Inhaber und Admins öffnen dürfen */
 export async function requireManagerPage() {
   const ctx = await requireMember();

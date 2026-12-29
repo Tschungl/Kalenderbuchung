@@ -12,9 +12,17 @@ import { canManage, requireManager, requireMember } from "@/lib/session";
 import { MAX_BUFFER_MIN, MAX_DURATION_MIN, type DateOverride, type WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
-import { IntakeConfigSchema, IntakeQuestionSchema } from "@/lib/negotiation/intake";
+import { IntakeConfigSchema, IntakeQuestionSchema, type IntakeQuestion } from "@/lib/intake";
+import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
 
 const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+/** Leeres Feld = kein Limit */
+const optionalInt = (min: number, max: number) =>
+  z
+    .string()
+    .default("")
+    .transform((value) => (value.trim() ? Number(value) : null))
+    .pipe(z.number().int().min(min).max(max).nullable());
 
 const EventTypeForm = z.object({
   title: z.string().trim().min(1).max(120),
@@ -26,16 +34,28 @@ const EventTypeForm = z.object({
   minNoticeMin: int(0, 60 * 24 * 30),
   maxDaysAhead: int(1, 365),
   slotStepMin: int(5, 120),
+  maxPerDay: optionalInt(1, 100),
+  maxPerWeek: optionalInt(1, 500),
+  changeNoticeMin: int(0, 60 * 24 * 30),
   mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
   locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
   locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
   maxGuests: int(0, 20),
-  active: z.coerce.boolean().default(false),
+  visibility: z.enum(["public", "link", "off"]),
 });
 
+function parseQuestions(value: FormDataEntryValue | null): IntakeQuestion[] {
+  const questions = z.array(IntakeQuestionSchema).max(MAX_QUESTIONS).safeParse(parseJson(value) ?? []);
+  if (!questions.success) throw new UserError("Bitte prüfe deine Fragen im Buchungsformular. Eine davon ist zu lang oder unvollständig.");
+  const incomplete = questions.data.find((q) => hasOptions(q.kind) && q.options.length < 2);
+  if (incomplete) throw new UserError(`Gib bei „${incomplete.text}“ mindestens zwei Möglichkeiten zur Auswahl an.`);
+  return questions.data;
+}
+
 function parseEventTypeForm(formData: FormData) {
-  const raw = Object.fromEntries(formData);
-  const data = EventTypeForm.parse({ ...raw, active: raw.active === "on" });
+  const { visibility, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
+  // Pausiert bleibt gespeichert, ob der Meeting-Typ vorher auf der Buchungsseite stand
+  const data = { ...fields, active: visibility !== "off", listed: visibility === "off" ? undefined : visibility === "public" };
   if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue ?? "")) {
     throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
   }
@@ -60,17 +80,13 @@ function parseEventTypeForm(formData: FormData) {
   if (negotiation.enabled && negotiation.extendedStart >= negotiation.extendedEnd) {
     throw new UserError("Beim Aushandeln muss das späteste Ende nach dem frühesten Beginn liegen.");
   }
-  const questions = parseJson(formData.get("intake_questions"));
   const intake = IntakeConfigSchema.parse({
     enabled: formData.get("intake_enabled") === "on",
+    mode: formData.get("intake_mode") === "chat" ? "chat" : "form",
     intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
-    questions: (Array.isArray(questions) ? questions : [])
-      .map((q) => IntakeQuestionSchema.safeParse(q))
-      .filter((r) => r.success)
-      .map((r) => r.data)
-      .slice(0, 10),
+    questions: parseQuestions(formData.get("intake_questions")),
   });
-  if (intake.enabled && !intake.questions.length) throw new UserError("Trage beim Assistenten mindestens eine Frage ein oder schalte die Fragen aus.");
+  if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.");
   return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hosts };
 }
 
@@ -118,13 +134,13 @@ export const updateEventType = formAction(async (id: string, formData: FormData)
   return "Gespeichert";
 });
 
-/** Legt eine ausgeblendete Kopie an und öffnet sie zum Bearbeiten */
+/** Legt eine pausierte Kopie an und öffnet sie zum Bearbeiten */
 export const duplicateEventType = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
   const original = await db.eventType.findFirst({
     where: { id, organizationId: org.id, archivedAt: null },
     omit: { id: true, createdAt: true, archivedAt: true },
-    include: { hosts: { select: { userId: true, required: true, weight: true } } },
+    include: { hosts: { orderBy: { id: "asc" }, select: { userId: true, required: true, weight: true } } },
   });
   if (!original) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   const slugs = new Set((await db.eventType.findMany({ where: { organizationId: org.id }, select: { slug: true } })).map((e) => e.slug));
@@ -171,6 +187,7 @@ function parseJson(value: FormDataEntryValue | null): unknown {
 export const saveSchedule = formAction(async (formData: FormData) => {
   const { user } = await requireMember();
   const timeZone = String(formData.get("timeZone") ?? "");
+  const maxPerDay = optionalInt(1, 100).parse(String(formData.get("maxPerDay") ?? ""));
   let weekly: WeeklyHours;
   let overrides: DateOverride[];
   try {
@@ -185,8 +202,8 @@ export const saveSchedule = formAction(async (formData: FormData) => {
   await db.$transaction([
     db.schedule.upsert({
       where: { userId: user.id },
-      create: { userId: user.id, timeZone, weekly, overrides },
-      update: { timeZone, weekly, overrides },
+      create: { userId: user.id, timeZone, weekly, overrides, maxPerDay },
+      update: { timeZone, weekly, overrides, maxPerDay },
     }),
     db.user.update({ where: { id: user.id }, data: { timeZone } }),
   ]);
@@ -194,7 +211,7 @@ export const saveSchedule = formAction(async (formData: FormData) => {
   return "Verfügbarkeit gespeichert";
 });
 
-/** Meeting-Typ auf der Buchungsseite ein- oder ausblenden */
+/** Buchungen für einen Meeting-Typ pausieren oder wieder zulassen */
 export const toggleEventType = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
   const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { active: true } });

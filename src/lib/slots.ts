@@ -5,9 +5,11 @@ import {
   MAX_BUFFER_MIN,
   MAX_DURATION_MIN,
   computeStarts,
+  fullPeriods,
   type BusyInterval,
   type DateOverride,
   type HostAvailabilityInput,
+  type Interval,
   type Slot,
   type WeeklyHours,
 } from "@/lib/availability";
@@ -18,7 +20,8 @@ import { extendWeekly, type NegotiationRules } from "@/lib/negotiation/rules";
 
 const withHosts = {
   organization: true,
-  hosts: { include: { user: { include: { schedule: true, accounts: { select: { provider: true } } } } } },
+  // Feste Reihenfolge: Der erste Gastgeber legt bei gemeinsamen Terminen den Kalendereintrag an
+  hosts: { orderBy: { id: "asc" }, include: { user: { include: { schedule: true, accounts: { select: { provider: true } } } } } },
 } satisfies Prisma.EventTypeInclude;
 
 /** Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide den Meeting-Typ) */
@@ -36,6 +39,7 @@ export async function loadEventTypeById(id: string) {
 export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>>;
 
 const MIN_MS = 60_000;
+const DAY_MS = 86_400_000;
 type BusyRow = { startTime: Date; endTime: Date; hostIds: string[]; bufferBeforeMin: number; bufferAfterMin: number };
 
 /**
@@ -66,6 +70,50 @@ export async function bookingsByHost(
   return result;
 }
 
+/** Zeitzone eines Meeting-Typs: die des ersten Gastgebers. In ihr zählen Tage und Wochen für Limits. */
+export function eventTimeZone(et: LoadedEventType) {
+  const host = et.hosts[0]?.user;
+  return host?.schedule?.timeZone ?? host?.timeZone ?? "Europe/Berlin";
+}
+
+type Occupancy = { busy: BusyInterval[]; full: Interval[] };
+
+/**
+ * Was bei jedem Gastgeber schon belegt ist: bestätigte Termine und dazu die Tage und Wochen, an denen das
+ * Limit des Meeting-Typs oder das eigene Tageslimit erreicht ist.
+ */
+export async function occupancy(
+  et: LoadedEventType,
+  hostIds: string[],
+  from: Date,
+  to: Date,
+  { ignoreId, client = db }: { ignoreId?: string; client?: Prisma.TransactionClient } = {},
+): Promise<Map<string, Occupancy>> {
+  const personal = new Map(et.hosts.map(({ userId, user }) => [userId, user.schedule]));
+  const byDay = hostIds.some((id) => personal.get(id)?.maxPerDay);
+  const reach = (days: number): [Date, Date] => [new Date(from.getTime() - days * DAY_MS), new Date(to.getTime() + days * DAY_MS)];
+  const [weekFrom, weekTo] = reach(8);
+  const [bookings, sameType] = await Promise.all([
+    // Für das Tageslimit zählt der ganze Tag, nicht nur die Zeit um den Termin
+    bookingsByHost(hostIds, ...(byDay ? reach(2) : ([from, to] as const)), { ignoreId, client }),
+    et.maxPerDay || et.maxPerWeek
+      ? client.booking.findMany({
+          where: { eventTypeId: et.id, status: "CONFIRMED", startTime: { gte: weekFrom, lt: weekTo }, id: { not: ignoreId } },
+          select: { startTime: true },
+        })
+      : [],
+  ]);
+  const fullForAll = fullPeriods(sameType.map((b) => b.startTime.getTime()), et, eventTimeZone(et));
+  return new Map(
+    hostIds.map((id) => {
+      const busy = bookings.get(id) ?? [];
+      const schedule = personal.get(id);
+      const own = schedule?.maxPerDay ? fullPeriods(busy.map((b) => b.start.getTime()), { maxPerDay: schedule.maxPerDay }, schedule.timeZone) : [];
+      return [id, { busy, full: [...fullForAll, ...own] }];
+    }),
+  );
+}
+
 /** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt als frei. */
 export type MovedBooking = IgnoredEvent & { id: string; hostIds: string[] };
 
@@ -91,8 +139,8 @@ async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotO
     const busy = await getBusyCached(userId, from, to, provider);
     return ignore ? cutOut(busy, ignore) : busy;
   };
-  const [ownBookings, calendars] = await Promise.all([
-    bookingsByHost(et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id }),
+  const [own, calendars] = await Promise.all([
+    occupancy(et, et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id }),
     Promise.all(
       et.hosts.map((h) =>
         loadBusy(h).catch((err) => {
@@ -114,7 +162,8 @@ async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotO
       timeZone: schedule?.timeZone ?? h.user.timeZone,
       weekly: unreachable ? {} : rules ? extendWeekly(weekly, rules) : weekly,
       overrides: unreachable ? [] : ((schedule?.overrides ?? []) as DateOverride[]),
-      busy: [...(calendarBusy ?? []), ...(ownBookings.get(h.userId) ?? [])],
+      busy: [...(calendarBusy ?? []), ...own.get(h.userId)!.busy],
+      full: own.get(h.userId)!.full,
     };
   });
 
@@ -137,7 +186,6 @@ export async function getSlotsForEventType(et: LoadedEventType, from: Date, to: 
   return starts.map(({ start, hostIds }) => ({ start: new Date(start), end: new Date(start + et.durationMin * MIN_MS), hostIds }));
 }
 
-const DAY_MS = 86_400_000;
 /** Größter Zeitraum, der auf einmal abgefragt wird */
 export const MAX_RANGE_DAYS = 42;
 

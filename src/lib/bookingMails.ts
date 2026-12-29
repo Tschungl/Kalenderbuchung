@@ -1,4 +1,6 @@
 import { appUrl, bookingPageUrl } from "@/lib/appUrl";
+import { changeDeadline } from "@/lib/deadline";
+import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail, type Mail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { t } from "@/lib/salutation";
@@ -8,9 +10,11 @@ export type MailBooking = {
   manageToken: string;
   startTime: Date;
   meetingUrl: string | null;
-  /** Nachricht des Kunden, bei KI-Vorabfragen mit allen Antworten */
+  /** Nachricht des Kunden */
   notes: string | null;
-  eventType: { title: string; slug: string; active: boolean; locationValue: string | null };
+  /** Antworten auf die Fragen des Gastgebers */
+  intakeAnswers: unknown;
+  eventType: { title: string; slug: string; active: boolean; locationValue: string | null; changeNoticeMin: number };
   organization: MailBrand & { slug: string; salutation: string; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
@@ -60,6 +64,16 @@ function times(b: MailBooking, event: BookingEvent, timeZone: string): NonNullab
   ];
 }
 
+/** Link zum Verschieben und Absagen. Nach Ablauf der Frist fällt er weg. */
+function change(b: MailBooking, timeZone: string) {
+  const deadline = changeDeadline(b);
+  if (deadline <= new Date()) return {};
+  return {
+    link: { label: "Verschieben oder absagen", href: manageUrl(b) },
+    note: b.eventType.changeNoticeMin > 0 ? `Verschieben oder absagen ist bis ${formatDateTime(deadline, timeZone)} möglich.` : undefined,
+  };
+}
+
 const reasonFact = (event: BookingEvent) => (event.type === "cancelled" && event.reason ? [{ label: "Grund", value: event.reason }] : []);
 
 function forCustomer(b: MailBooking, event: BookingEvent, { name, timeZone }: MailBooking["attendees"][number]): MailContent {
@@ -67,7 +81,7 @@ function forCustomer(b: MailBooking, event: BookingEvent, { name, timeZone }: Ma
   const { title } = b.eventType;
   const when = formatDateTime(b.startTime, timeZone);
   const greeting = tx.hello(name);
-  const change = { label: "Verschieben oder absagen", href: manageUrl(b) };
+  const { link, note } = change(b, timeZone);
   switch (event.type) {
     case "created":
     case "rescheduled": {
@@ -78,7 +92,8 @@ function forCustomer(b: MailBooking, event: BookingEvent, { name, timeZone }: Ma
         greeting,
         paragraphs: [tx.confirmed(title, hostName(b), moved)],
         facts: [...times(b, event, timeZone), ...place(b)],
-        action: change,
+        action: link,
+        note,
       };
     }
     case "cancelled":
@@ -97,8 +112,9 @@ function forCustomer(b: MailBooking, event: BookingEvent, { name, timeZone }: Ma
         greeting,
         paragraphs: [tx.reminder(title, b.organization.name)],
         facts: [...times(b, event, timeZone), ...place(b)],
-        action: b.meetingUrl ? { label: "An der Videokonferenz teilnehmen", href: b.meetingUrl } : change,
-        links: b.meetingUrl ? [change] : [],
+        action: b.meetingUrl ? { label: "An der Videokonferenz teilnehmen", href: b.meetingUrl } : link,
+        links: b.meetingUrl && link ? [link] : [],
+        note,
       };
   }
 }
@@ -153,7 +169,9 @@ function forHost(b: MailBooking, event: BookingEvent, host: MailHost, customer: 
     ...reasonFact(event),
     { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` },
     ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
-    ...(event.type === "cancelled" ? [] : [...place(b), ...(b.notes ? [{ label: "Anliegen", value: b.notes }] : [])]),
+    ...(event.type === "cancelled"
+      ? []
+      : [...place(b), ...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...readAnswers(b.intakeAnswers).map((a) => ({ label: a.question, value: a.answer }))]),
   ];
   const base = { greeting: t("DU").hello(host.name ?? undefined), facts, action: { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` } };
   switch (event.type) {

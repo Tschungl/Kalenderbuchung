@@ -37,10 +37,3 @@ export async function isServedDomain(domain: string) {
   const org = await db.organization.findUnique({ where: { customDomain: host }, select: { domainVerifiedAt: true } });
   return !!org?.domainVerifiedAt;
 }
-
-export async function orgByDomain(host: string) {
-  return db.organization.findFirst({
-    where: { customDomain: host.toLowerCase(), domainVerifiedAt: { not: null } },
-    include: { eventTypes: { where: { active: true }, orderBy: { createdAt: "asc" } } },
-  });
-}
