@@ -19,6 +19,7 @@ export default async function NegotiationsPage() {
   const negotiations = await db.negotiation.findMany({
     where: {
       organizationId: org.id,
+      anonymizedAt: null,
       // Gespräche und Freigaben gehen nur die Gastgeber des Meeting-Typs und die Verwaltung etwas an
       ...(canManage(membership.role) ? {} : { eventType: { hosts: { some: { userId: user.id } } } }),
     },
@@ -38,7 +39,7 @@ export default async function NegotiationsPage() {
         </p>
       )}
       <p className="text-sm text-soft">
-        Hier siehst du, wie der Assistent mit Kunden Alternativen ausgehandelt hat. Aktivieren lässt sich die Verhandlung
+        Hier siehst du, wie der KI-Assistent mit Kunden Alternativen ausgehandelt hat. Aktivieren lässt sich die Verhandlung
         pro Meeting-Typ.
       </p>
       <div className="space-y-3">
@@ -57,7 +58,7 @@ export default async function NegotiationsPage() {
               <div className="space-y-2 border-t border-line px-6 py-4 text-sm">
                 {transcript.map((e, i) => (
                   <p key={i} className={e.role === "system" ? "text-xs text-muted" : ""}>
-                    <span className="font-medium">{e.role === "customer" ? n.customerName : e.role === "assistant" ? "Assistent" : "System"}:</span>{" "}
+                    <span className="font-medium">{e.role === "customer" ? n.customerName : e.role === "assistant" ? "KI-Assistent" : "System"}:</span>{" "}
                     {e.text}
                   </p>
                 ))}

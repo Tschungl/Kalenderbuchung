@@ -84,24 +84,69 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     await db.$disconnect();
   });
 
-  it("schlägt nur geprüfte Zeiten vor", async () => {
-    let checked: { start: string; kind: string }[] = [];
+  const lastResult = (messages: { content: { content: string }[] }[]) => JSON.parse(messages.at(-1)!.content[0].content);
+
+  it("schlägt nur freie Zeiten vor", async () => {
+    let checked: unknown;
+    let shown: unknown;
     create
       .mockResolvedValueOnce(toolUse("t1", "check_availability", { from_date: monday, to_date: monday }))
       .mockImplementationOnce(async ({ messages }) => {
-        const last = messages.at(-1).content[0].content;
-        checked = JSON.parse(last).slots;
-        const regular = checked.find((s) => s.kind === "regular")!;
-        return toolUse("t2", "propose_times", { starts: [regular.start, "2030-01-01T10:00:00.000Z"] });
+        checked = lastResult(messages);
+        return toolUse("t2", "propose_times", { starts: [`${monday} 09:00`, `${monday} 03:00`, "irgendwann"] });
       })
-      .mockResolvedValueOnce(text("Wie wäre es hiermit?"));
+      .mockImplementationOnce(async ({ messages }) => {
+        shown = lastResult(messages);
+        return text("Wie wäre es hiermit?");
+      });
 
     const res = await runNegotiationTurn(negId, "Montag abends?");
-    expect(checked.some((s) => s.kind === "regular")).toBe(true);
-    expect(checked.some((s) => s.kind === "approval")).toBe(true);
+    // Montags 9 bis 17 Uhr, mit Freigabe von 8 bis 19 Uhr
+    const regular = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00"];
+    expect(checked).toEqual({ days: [{ date: monday, weekday: "Montag", approval: ["08:00", "17:00", "18:00"], regular }] });
+    expect(shown).toMatchObject({ shown: 1, rejected: [`${monday} 03:00`, "irgendwann"] });
     const last = res.transcript.at(-1)!;
     expect(last.text).toBe("Wie wäre es hiermit?");
-    expect(last.proposals).toHaveLength(1); // erfundene Zeit wurde verworfen
+    expect(last.proposals).toEqual([{ start: expect.stringMatching(/Z$/), label: expect.stringMatching(/^Mo.*09:00$/) }]);
+  });
+
+  it("lässt alles bisher Gesagte unverändert, damit die Gedanken aus früheren Runden gültig bleiben", async () => {
+    const requests: { system: string; tools: unknown; messages: unknown[] }[] = [];
+    const record = (answer: unknown) => async (request: { system: string; tools: unknown; messages: unknown[] }) => {
+      requests.push(structuredClone({ system: request.system, tools: request.tools, messages: request.messages }));
+      return answer;
+    };
+    create
+      .mockImplementationOnce(record(toolUse("t3", "check_availability", { from_date: monday, to_date: monday })))
+      .mockImplementationOnce(record(text("Montag ist noch frei.")))
+      .mockImplementationOnce(record(text("Gern.")));
+    await runNegotiationTurn(negId, "Und vormittags?");
+    vi.useFakeTimers({ now: Date.now() + 2 * 3600_000, toFake: ["Date"] });
+    await runNegotiationTurn(negId, "Danke").finally(() => vi.useRealTimers());
+    for (const [i, next] of requests.slice(1).entries()) {
+      const before = requests[i];
+      expect(next.system).toBe(before.system);
+      expect(next.tools).toEqual(before.tools);
+      expect(next.messages.slice(0, before.messages.length)).toEqual(before.messages);
+    }
+    const [name, time] = [requests[0].messages[0], requests[2].messages.at(-1)] as { content: string }[];
+    expect(name.content).toMatch(/^\[Der Kunde heißt Kim\. Jetzt ist \S+, .+\]\nMontag abends\?$/);
+    expect(time.content).toMatch(/^\[Jetzt ist [^\]]+\]\nDanke$/);
+  });
+
+  it("führt aus einer abgebrochenen Antwort nichts aus und versucht es noch einmal", async () => {
+    const broken = { stop_reason: "schema_enforcement_failed", content: [{ type: "text", text: "Ich buche" }, { type: "tool_use", id: "t4", name: "book_time", input: { start: `${monday} 09:00` } }] };
+    create.mockClear();
+    create.mockResolvedValueOnce(broken).mockResolvedValueOnce(text("Welche Zeit passt dir?"));
+    expect((await runNegotiationTurn(negId, "Hm")).transcript.at(-1)?.text).toBe("Welche Zeit passt dir?");
+    create.mockResolvedValueOnce(broken).mockResolvedValueOnce({ stop_reason: "end_turn", content: [] });
+    const { transcript, status } = await runNegotiationTurn(negId, "Hm hm");
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(status).toBe("OPEN");
+    expect(transcript.at(-1)?.text).toContain("noch einmal");
+    const { apiMessages } = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
+    expect(JSON.stringify(apiMessages)).not.toContain("t4");
+    expect((apiMessages as { role: string }[]).at(-1)?.role).toBe("assistant");
   });
 
   it("beantwortet immer nur eine Nachricht auf einmal", async () => {
@@ -122,14 +167,13 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
   });
 
   it("bucht keine Freigabe-Zeit direkt, sondern fragt den Gastgeber", async () => {
-    const neg = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
-    const approvalSlot = (neg.knownSlots as { start: string; kind: string }[]).find((s) => s.kind === "approval")!;
+    const start = `${monday} 18:00`;
     let bookResult = "";
     create
-      .mockResolvedValueOnce(toolUse("t3", "book_time", { start: approvalSlot.start }))
+      .mockResolvedValueOnce(toolUse("t5", "book_time", { start }))
       .mockImplementationOnce(async ({ messages }) => {
         bookResult = messages.at(-1).content[0].content;
-        return toolUse("t4", "request_host_approval", { start: approvalSlot.start, reason: "Nur abends Zeit" });
+        return toolUse("t6", "request_host_approval", { start, reason: "Nur abends Zeit" });
       })
       .mockRejectedValueOnce(new Error("Ausfall nach der Anfrage"));
 

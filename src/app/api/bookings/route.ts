@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: issueMessage(parsed.error) }, { status: 400 });
   const { org, event, answers, ...data } = parsed.data;
   // Dieselbe Adresse soll niemand mit Bestätigungsmails überschütten können
-  const tooManyMails = limited(req, "bookingEmail", data.email.toLowerCase());
+  const tooManyMails = limited(req, "bookingEmail", data.email);
   if (tooManyMails) return tooManyMails;
 
   const et = await loadEventType(org, event);

@@ -1,8 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { deleteOrganization } from "@/lib/closing";
+import { RETENTION_GRACE_MS, countExpired } from "@/lib/customerData";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
+import { formatDateTime } from "@/lib/mail";
+import { RETENTION_MONTHS } from "@/lib/retention";
 import { requireManager } from "@/lib/session";
 import { webLinkSchema } from "@/lib/validation";
 import { appHost, checkDomainTxt, normalizeDomain } from "@/lib/domains";
@@ -64,4 +69,31 @@ export const saveLegalLinks = formAction(async (formData: FormData) => {
   });
   await db.organization.update({ where: { id: org.id }, data: { imprintUrl, privacyUrl } });
   revalidatePath("/dashboard/settings");
+});
+
+export const saveDataPolicy = formAction(async (formData: FormData) => {
+  const { org, user } = await requireManager();
+  const chosen = Number(formData.get("retention"));
+  const months = Object.hasOwn(RETENTION_MONTHS, chosen) ? chosen : null;
+  const changed = months !== org.retentionMonths;
+  await db.organization.update({
+    where: { id: org.id },
+    data: { membersSeeAll: formData.get("ownOnly") !== "on", ...(changed && { retentionMonths: months, retentionSetAt: months ? new Date() : null }) },
+  });
+  revalidatePath("/dashboard", "layout");
+  const affected = changed && months ? await countExpired(org.id, months) : 0;
+  if (!affected) return;
+  const from = formatDateTime(new Date(Date.now() + RETENTION_GRACE_MS), user.timeZone);
+  return `Gespeichert. Die Kundendaten aus ${affected === 1 ? "einem Termin" : `${affected.toLocaleString("de-DE")} Terminen`} werden ab ${from} gelöscht. Bis dahin kannst du das noch ändern.`;
+});
+
+/** Zur Bestätigung muss der Name der Organisation eingetippt werden */
+export const deleteOwnOrganization = formAction(async (formData: FormData) => {
+  const { org, membership } = await requireManager();
+  if (membership.role !== "OWNER") throw new UserError("Nur Inhaber können die Organisation löschen.");
+  const same = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  if (same(String(formData.get("confirm") ?? "")) !== same(org.name)) throw new UserError("Der Name stimmt nicht.");
+  await deleteOrganization(org.id);
+  revalidatePath("/", "layout");
+  redirect("/dashboard");
 });

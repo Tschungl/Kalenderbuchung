@@ -26,8 +26,8 @@ const LINK_ERRORS: Record<string, string> = {
 
 const messageFor = (error: string, texts: Record<string, string>) => (Object.hasOwn(texts, error) ? texts[error] : "Das hat nicht geklappt. Bitte versuche es noch einmal.");
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const [{ error }, session] = await Promise.all([searchParams, auth()]);
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; geloescht?: string }> }) {
+  const [{ error, geloescht }, session] = await Promise.all([searchParams, auth()]);
   const signedIn = !!session?.user;
   if (signedIn && !error) redirect("/dashboard");
   const message = error && messageFor(error, signedIn ? { ...ERRORS, ...LINK_ERRORS } : ERRORS);
@@ -36,6 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <Link href="/" className="mb-8 flex items-center gap-3 self-start font-bold"><Logo />Kalenderbuchung</Link>
       <div className="card space-y-5 p-8">
         <h1 className="text-3xl font-bold tracking-tight">{signedIn ? "Konto nicht verbunden" : "Anmelden"}</h1>
+        {geloescht && !signedIn && <p role="status" className="rounded-lg bg-good-wash p-3 text-sm text-good">Dein Zugang ist gelöscht.</p>}
         {message && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{message}</p>}
         {signedIn ? (
           <Link href="/dashboard/availability#kalender" className="btn w-full">Zurück zu deinen Kalendern</Link>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Icon } from "@/components/ui/Icon";
+import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 
 /** Filtert beim Auswählen sofort, die Suche läuft mit der Eingabetaste oder dem Lupen-Knopf */
@@ -14,12 +14,7 @@ export function BookingFilter({ past, host, hosts, query }: { past: boolean; hos
           {hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
         </Select>
       )}
-      <span className="relative min-w-0 flex-1 sm:max-w-56">
-        <input type="search" name="suche" defaultValue={query} placeholder="Name, E-Mail" aria-label="Kunden suchen" className="input pr-10" />
-        <button className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted hover:text-ink" aria-label="Suchen">
-          <Icon name="search" className="h-4 w-4" />
-        </button>
-      </span>
+      <SearchField defaultValue={query} className="flex-1 sm:max-w-56" />
     </form>
   );
 }

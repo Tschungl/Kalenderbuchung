@@ -1,10 +1,16 @@
 import { DomainSettings } from "@/components/DomainSettings";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Section } from "@/components/ui/Section";
+import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
+import { countUpcoming } from "@/lib/closing";
+import { RETENTION_MONTHS } from "@/lib/retention";
 import { canManage, requireMember } from "@/lib/session";
 import { createOrganization, updateOrganization } from "../team/actions";
-import { saveLegalLinks, saveReminders } from "./actions";
+import { deleteOwnOrganization, saveDataPolicy, saveLegalLinks, saveReminders } from "./actions";
 
 export const metadata = { title: "Einstellungen" };
 
@@ -22,6 +28,7 @@ const REMINDERS = {
 export default async function SettingsPage() {
   const { org, membership } = await requireMember();
   const manager = canManage(membership.role);
+  const upcoming = membership.role === "OWNER" ? await countUpcoming(org.id) : 0;
   return (
     <div className="space-y-8">
       <div>
@@ -83,6 +90,26 @@ export default async function SettingsPage() {
         </ActionForm>
       </Section>
 
+      <Section id="datenschutz" title="Kundendaten" text={<>Einzelne Personen findest und löschst du unter <WarmLink href="/dashboard/kunden" className="link">Kunden</WarmLink>.</>}>
+        <ActionForm action={saveDataPolicy}>
+          <fieldset disabled={!manager} className="mb-3 space-y-5">
+            <div>
+              <label className="label" htmlFor="retention">Nach einem Termin automatisch löschen</label>
+              <Select id="retention" name="retention" defaultValue={org.retentionMonths ?? ""} className="max-w-60">
+                <option value="">Nie</option>
+                {Object.entries(RETENTION_MONTHS).map(([months, label]) => <option key={months} value={months}>{label}</option>)}
+              </Select>
+              <p className="hint">
+                Gelöscht werden Name, E-Mail-Adresse, Nachrichten und Antworten. Die Termine selbst bleiben für die Statistik. Musst du sie
+                länger nachweisen, lade sie vorher unter Buchungen als Tabelle herunter.
+              </p>
+            </div>
+            <Switch name="ownOnly" label="Mitglieder sehen nur ihre eigenen Termine und Kunden" hint="Inhaber und Admins sehen immer alle." defaultChecked={!org.membersSeeAll} />
+            {manager && <SubmitButton busy="Wird gespeichert…">Speichern</SubmitButton>}
+          </fieldset>
+        </ActionForm>
+      </Section>
+
       <DomainSettings customDomain={org.customDomain} domainToken={org.domainToken} domainVerifiedAt={org.domainVerifiedAt} manager={manager} />
 
       <Section title="Weitere Organisation" text="Für eine zweite Firma mit eigener Buchungsseite, eigenem Team und eigener Gestaltung.">
@@ -94,6 +121,22 @@ export default async function SettingsPage() {
           <SubmitButton className="btn-secondary">Anlegen</SubmitButton>
         </ActionForm>
       </Section>
+
+      {membership.role === "OWNER" && (
+        <Section title="Organisation löschen" text="Mit Buchungsseite, Team, Meeting-Typen und allen Buchungen.">
+          <ConfirmButton
+            action={deleteOwnOrganization}
+            label="Organisation löschen"
+            icon="trash"
+            title={`${org.name} endgültig löschen?`}
+            text={`Buchungsseite, Meeting-Typen, Buchungen und Kundendaten verschwinden für das ganze Team. ${upcoming > 0 ? `${upcoming === 1 ? "Ein kommender Termin bleibt" : `${upcoming} kommende Termine bleiben`} in euren Kalendern stehen, Kunden können dort aber nichts mehr über die App ändern und bekommen keine Erinnerung.` : ""} Das lässt sich nicht rückgängig machen.`}
+            confirmLabel="Endgültig löschen"
+          >
+            <label className="label mt-4" htmlFor="org-loeschen">Zur Bestätigung den Namen: {org.name}</label>
+            <input className="input" id="org-loeschen" name="confirm" autoComplete="off" required />
+          </ConfirmButton>
+        </Section>
+      )}
     </div>
   );
 }

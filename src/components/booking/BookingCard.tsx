@@ -22,7 +22,7 @@ const NegotiationChat = dynamic(() => import("@/components/NegotiationChat").the
 });
 
 export type BookingCardProps = {
-  org: { slug: string; name: string; logoUrl: string | null; href?: string };
+  org: { slug: string; name: string; logoUrl: string | null; href?: string; privacyUrl: string | null };
   event: {
     slug: string;
     title: string;
@@ -104,7 +104,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
   const later = () => {
     if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} anrede={anrede} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} anrede={anrede} onBack={() => goToStep(() => setNegotiating(false))} />;
+      return <NegotiationChat mode="new" org={org.slug} event={event.slug} anrede={anrede} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
@@ -119,7 +119,9 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
           startLabel={`${formatDay(dayInZone(start, timeZone))}, ${formatTime(start, timeZone)} Uhr`}
           intro={intake.intro}
           anrede={anrede}
+          privacyUrl={org.privacyUrl}
           onBack={() => chooseOtherTime(false)}
+          onBooked={finish}
         />
       );
     }
@@ -202,6 +204,8 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
                 timeZone={formTime.timeZone}
                 maxGuests={event.maxGuests}
                 questions={questions}
+                privacyUrl={org.privacyUrl}
+                anrede={anrede}
                 onBack={chooseOtherTime}
                 onDone={finish}
               />

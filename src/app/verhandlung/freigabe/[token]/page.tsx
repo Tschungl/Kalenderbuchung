@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
+import { APP_VIEWPORT } from "@/lib/theme";
 
 const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
   gebucht: { title: "Freigegeben und gebucht", text: "Der Termin steht im Kalender, der Kunde ist eingeladen." },
@@ -13,6 +14,7 @@ const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
   erledigt: { title: "Schon erledigt", text: "Diese Anfrage ist nicht mehr offen. Du musst nichts weiter tun." },
 };
 
+export const viewport = APP_VIEWPORT;
 export const metadata = { title: "Ausnahmezeit freigeben" };
 
 /**
@@ -30,14 +32,14 @@ export default async function ApprovalPage({
   const { ergebnis } = await searchParams;
   const neg = await db.negotiation.findUnique({
     where: { approvalToken: token },
-    include: { eventType: { include: { hosts: { include: { user: true } } } } },
+    include: { eventType: { include: { hosts: { orderBy: { id: "asc" }, include: { user: true } } } } },
   });
   if (!neg?.pendingStart) {
     // Nach der Entscheidung gibt es das Token nicht mehr, dann zählt nur noch das Ergebnis
     const result = Object.hasOwn(RESULT, ergebnis ?? "") ? RESULT[ergebnis as ApprovalResult] : null;
     if (!result) notFound();
     return (
-      <main className="mx-auto max-w-lg px-6 py-16">
+      <main className="app mx-auto max-w-lg px-6 py-16">
         <div className="card space-y-2">
           <h1 className="text-xl font-semibold">{result.title}</h1>
           <p className="text-soft">{result.text}</p>
@@ -53,7 +55,7 @@ export default async function ApprovalPage({
   }
 
   return (
-    <main className="mx-auto max-w-lg px-6 py-16">
+    <main className="app mx-auto max-w-lg px-6 py-16">
       <div className="card space-y-4">
         <h1 className="text-xl font-semibold">Ausnahmezeit freigeben?</h1>
         <p>

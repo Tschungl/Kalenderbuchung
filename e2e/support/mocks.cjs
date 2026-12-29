@@ -1,5 +1,5 @@
 /**
- * Simuliert Google, Microsoft und einen Mailserver im Serverprozess. So laufen die Browser-Tests
+ * Simuliert Google, Microsoft, den KI-Assistenten und einen Mailserver im Serverprozess. So laufen die Browser-Tests
  * ohne echte Konten. Wird mit `node --require` vor der App geladen, siehe playwright.config.ts.
  *
  * Der HTTP-Dienst auf MOCK_PORT nimmt die Aufrufe an den Google Kalender an und zeigt den Tests,
@@ -173,9 +173,55 @@ async function login(url, readBody) {
   return null;
 }
 
+// ---------- KI-Assistent ----------
+
+let toolUses = 0;
+const use = (name, input) => ({ stop_reason: "tool_use", content: [{ type: "tool_use", id: `werkzeug${++toolUses}`, name, input }] });
+const say = (text) => ({ stop_reason: "end_turn", content: [{ type: "text", text }] });
+const isoDate = (days) => iso(Date.now() + days * DAY).slice(0, 10);
+
+/**
+ * Ein einfacher Gesprächspartner. Er schlägt für die nächsten zwei Wochen je eine normale und eine freizugebende
+ * Zeit vor und bucht, was der Kunde nimmt. Fragen des Gastgebers stellt er vorher der Reihe nach.
+ */
+function assistant({ messages, system }) {
+  const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+  const results = blocks.filter((b) => b.type === "tool_result").map((b) => JSON.parse(b.content));
+  const questions = [...system.matchAll(/^- \[(.+?)\] (.+?) \(/gm)].map(([, id, text]) => ({ id, text }));
+  const answered = blocks.filter((b) => b.name === "record_answer").length;
+  const chosen = system.match(/schon eine Zeit gewählt: (\S+ \S+) /)?.[1];
+  const { content } = messages.at(-1);
+  if (typeof content === "string") {
+    const text = content.replace(/^\[.*?\]\n/, ""); // Zeile vom Buchungssystem
+    if (text.includes("Stromausfall")) return null;
+    // „Ich nehme Mo., 11.01., 09:00.“
+    const [, day, month, time] = text.match(/^Ich nehme .*?(\d\d)\.(\d\d)\., (\d\d:\d\d)\.$/) ?? [];
+    const found = results.flatMap((r) => r.days ?? []).find((d) => d.date.endsWith(`-${month}-${day}`));
+    if (found) {
+      const start = `${found.date} ${time}`;
+      return found.approval?.includes(time) ? use("request_host_approval", { start, reason: "Geht nur früh" }) : use("book_time", { start });
+    }
+    if (questions.length) return text.startsWith("[") ? say(questions[0].text) : use("record_answer", { question_id: questions[answered].id, answer: text });
+    return use("check_availability", { from_date: isoDate(7), to_date: isoDate(14) });
+  }
+  const result = results.at(-1);
+  if (result.days) {
+    const first = (kind) => result.days.filter((d) => d[kind]).slice(0, 1).map((d) => `${d.date} ${d[kind][0]}`);
+    return use("propose_times", { starts: [...first("regular"), ...first("approval")] });
+  }
+  if (result.shown) return say("Diese Zeiten sind frei:");
+  if (result.saved) return result.missing.length ? say(questions[answered].text) : use("book_time", { start: chosen });
+  return say(result.booked ? "Der Termin ist gebucht." : result.requested ? "Ich habe nachgefragt." : `Das ging schief: ${result.error}`);
+}
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : (input.url ?? String(input));
+  if (url.startsWith("https://api.anthropic.com/")) {
+    const answer = assistant(JSON.parse(init.body));
+    // 400 wird von der Bibliothek nicht wiederholt
+    return answer ? json({ id: "antwort", type: "message", role: "assistant", ...answer }) : json({ type: "error", error: { type: "invalid_request_error", message: "Absichtlicher Fehler" } }, 400);
+  }
   if (!/^https:\/\/([\w.-]+\.)?(google\.com|googleapis\.com|microsoftonline\.com|graph\.microsoft\.com)\//.test(url)) return realFetch(input, init);
   const answer = (await login(url, () => new Response(init?.body ?? input.body).text())) ?? (url.includes("graph.microsoft.com") ? await outlookApi(url, init) : null);
   return answer ?? json({ error: `Nicht simuliert: ${url}` }, 501);

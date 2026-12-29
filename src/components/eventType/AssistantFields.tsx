@@ -14,7 +14,7 @@ export function AssistantFields({ rules }: { rules: NegotiationRules }) {
       <Switch
         name="neg_enabled"
         label="Andere Zeiten aushandeln"
-        hint="Passt keine freie Zeit, sucht der Assistent im Chat eine Alternative in dem Rahmen, den du hier festlegst."
+        hint="Passt keine freie Zeit, sucht der KI-Assistent im Chat eine Alternative in dem Rahmen, den du hier festlegst."
         checked={negotiates}
         onChange={(e) => setNegotiates(e.target.checked)}
       />

@@ -25,9 +25,16 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
 - **Mehrere Kalender pro Person:** Konten bei Google und Outlook gemischt, pro Kalender ankreuzen, ob er als belegt zählt, und auswählen, wohin neue Termine kommen
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
+- **Kundenverzeichnis:** alle Termine einer Person auf einen Blick
+
+**Datenschutz**
+- Auskunft über eine Person herunterladen und ihre Daten löschen, beides mit einem Klick
+- Kundendaten auf Wunsch nach einer festen Frist automatisch löschen, die Statistik bleibt
+- Mitglieder sehen auf Wunsch nur ihre eigenen Termine und Kunden
+- Eigenen Zugang und ganze Organisation selbst löschen, vergessene Geräte abmelden
 
 **KI-Terminverhandlung** (Claude API)
-- Passt keine angebotene Zeit, schreibt der Kunde frei, wann er kann
+- Passt keine angebotene Zeit, schreibt der Kunde frei, wann er kann. Dass eine KI antwortet, steht von Anfang an dabei.
 - Der Assistent prüft Zeiten und schlägt sie vor, bucht direkt oder fragt beim Gastgeber nach. Er handelt nur über Werkzeuge, die serverseitig gegen die Regeln prüfen.
 - Pro Meeting-Typ einstellbar: erweiterte Zeiten, Wochenende, kürzerer Vorlauf, direkt buchen oder Freigabe, Hinweise
 - **Fragen im Gespräch:** Statt im Formular klärt auf Wunsch der Assistent die eigenen Fragen im Chat. Er lädt genannte Personen mit ein und bucht erst, wenn alle Pflichtfragen beantwortet sind (prüft der Server).
@@ -52,7 +59,7 @@ npm run dev                   # http://localhost:3000
 npm test                      # Tests (mit DATABASE_URL auch die Datenbank-Tests)
 ```
 
-Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft und der Mailserver sind dabei simuliert, die Datenbank ist echt:
+Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft, der KI-Assistent und der Mailserver sind dabei simuliert, die Datenbank ist echt:
 
 ```bash
 npx playwright install chromium   # einmalig
@@ -92,6 +99,17 @@ Datensicherung: `docker compose exec db pg_dump -U kalender kalender > backup.sq
 - **Kopfzeilen:** Jede Seite läuft mit strenger Content Security Policy: Nur Skripte der App mit Einmal-Kennung werden ausgeführt. Nur `/embed/…` darf in fremde Webseiten eingebettet werden.
 - **Webhooks** erreichen nur öffentliche https-Adressen. Geprüft wird die tatsächlich benutzte IP-Adresse.
 - **Einladungen** nimmt die App nur dann von selbst an, wenn die E-Mail-Adresse bewiesen ist. Das ist sie bei Google, bei Microsoft nur mit fester Mandanten-ID in `AUTH_MICROSOFT_ENTRA_ID_ISSUER`. Sonst zählt der Link aus der Einladungsmail.
+
+## Datenschutz
+
+Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeichnis der Verarbeitungen brauchen. Eine Rechtsberatung ersetzt das nicht.
+
+- **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
+- **Buchungsseiten** setzen keine Cookies, laden nichts von fremden Servern und zählen keine Besuche. Cookies gibt es nur für die Anmeldung im Dashboard.
+- **Auskunft und Löschen:** Unter „Kunden“ laden Inhaber und Admins alles über eine Person als Text herunter oder löschen es. Das geht erst, wenn kein Termin mit ihr mehr ansteht.
+- **Aufbewahrungsfrist:** Unter „Einstellungen“ zwischen 3 Monaten und 10 Jahren nach dem Termin wählbar. Gelöscht wird einmal am Tag, nach einer Änderung der Frist frühestens nach 24 Stunden, damit sich ein Versehen korrigieren lässt.
+- **Was bleibt:** Zeit, Meeting-Typ und Gastgeber für die Statistik. Einträge in den Kalendern, verschickte Mails, Empfänger von Webhooks und Datensicherungen erreicht die App nicht, dort muss man selbst löschen.
+- **Wer Daten bekommt:** Google oder Microsoft (Kalendereinträge und Einladungen), der Mailanbieter, bei Bedarf Zoom und die Ziele der Webhooks. Anthropic bekommt nur Gespräche mit dem KI-Assistenten: Name, Nachrichten, Antworten und darin genannte Adressen, dazu die freien Zeiten. Mit allen Dienstleistern ist in der Regel ein Vertrag zur Auftragsverarbeitung nötig.
 
 ## Google einrichten
 
@@ -145,7 +163,9 @@ Nach „Prüfen“ ist die Domain aktiv. Caddy holt das Zertifikat beim ersten A
 
 ## KI-Terminverhandlung
 
-`ANTHROPIC_API_KEY` setzen (Schlüssel von [console.anthropic.com](https://console.anthropic.com/)). Ohne Schlüssel gibt es keinen Chat: Gebucht wird dann normal, eigene Fragen stehen im Formular. Optional wählt `NEGOTIATION_MODEL` ein anderes Modell (Standard: `claude-opus-5-5`). Aktiviert wird sie pro Meeting-Typ.
+`ANTHROPIC_API_KEY` setzen (Schlüssel von [console.anthropic.com](https://console.anthropic.com/)). Ohne Schlüssel gibt es keinen Chat: Gebucht wird dann normal, eigene Fragen stehen im Formular. Optional wählt `NEGOTIATION_MODEL` ein anderes Modell (Standard: `claude-opus-5-5`). Neuere Modelle wie `claude-opus-5-6` setzen voraus, dass Anthropic die Anfragen 30 Tage aufbewahrt. Aktiviert wird die Verhandlung pro Meeting-Typ.
+
+Der Assistent handelt nur über Werkzeuge. Ob eine Zeit frei ist, ob sie eine Freigabe braucht und ob alle Pflichtfragen beantwortet sind, prüft bei jedem Aufruf der Server. Fällt der Dienst aus, bleibt die Nachricht des Kunden stehen und er kann es noch einmal versuchen.
 
 ## E-Mail
 
@@ -215,7 +235,10 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
 | `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |
 | `src/lib/bookingExport.ts`, `src/lib/csv.ts` | Buchungen als Tabelle |
-| `src/lib/negotiation/` | KI-Verhandlung: Regeln, Agent, Freigaben |
+| `src/lib/negotiation/` | KI-Verhandlung: Regeln, freie Zeiten für den Assistenten, Gespräch, Freigaben |
+| `src/lib/customers.ts`, `src/lib/customerReport.ts` | Kundenverzeichnis und Auskunft über eine Person |
+| `src/lib/customerData.ts`, `src/lib/closing.ts` | Kundendaten, Zugang und Organisation löschen |
+| `src/lib/bookingFilter.ts` | Wer welche Buchungen sehen darf, Suche und Filter |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
 | `src/lib/reminders.ts` | Erinnerungsmails |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |

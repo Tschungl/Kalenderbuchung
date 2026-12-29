@@ -1,4 +1,5 @@
 import { Icon } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { formatDateTime } from "@/lib/mail";
@@ -15,9 +16,10 @@ type RowBooking = {
   notes: string | null;
   cancelReason: string | null;
   intakeAnswers: unknown;
+  anonymizedAt: Date | null;
   eventType: { title: string };
   host: { name: string | null; email: string | null };
-  attendees: { name: string; email: string; isGuest: boolean }[];
+  attendees: { id: string; name: string; email: string; isGuest: boolean }[];
 };
 
 const DAY_MS = 86_400_000;
@@ -42,8 +44,17 @@ export function groupBookingsByDay<T extends { startTime: Date }>(bookings: T[],
 
 const SOON_MS = 60 * 60_000;
 
-/** Ein Termin in einer Liste. `details`: Gastgeber und alle Angaben zeigen. `editable`: darf verschoben und abgesagt werden. */
-export function BookingRow({ booking: b, timeZone, details, editable }: { booking: RowBooking; timeZone: string; details?: boolean; editable?: boolean }) {
+type RowOptions = {
+  /** Gastgeber und alle Angaben zeigen */
+  details?: boolean;
+  /** Darf verschoben und abgesagt werden */
+  editable?: boolean;
+  /** Alle Termine gehören derselben Person, deren Name schon oben auf der Seite steht */
+  oneCustomer?: boolean;
+};
+
+/** Ein Termin in einer Liste */
+export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer }: { booking: RowBooking; timeZone: string } & RowOptions) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
   const answers = Array.isArray(b.intakeAnswers) ? (b.intakeAnswers as { question: string; answer: string }[]) : [];
@@ -51,7 +62,7 @@ export function BookingRow({ booking: b, timeZone, details, editable }: { bookin
   const now = nowMs();
   const upcoming = !cancelled && b.endTime.getTime() > now;
   const soon = upcoming && b.startTime.getTime() - now < SOON_MS;
-  const name = customer?.name ?? "Ohne Teilnehmer";
+  const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
@@ -60,24 +71,30 @@ export function BookingRow({ booking: b, timeZone, details, editable }: { bookin
           <span className="text-muted"> – {formatTime(b.endTime.getTime(), timeZone)}</span>
         </p>
         <div className="min-w-0 flex-1">
-          <p className={`font-semibold [overflow-wrap:anywhere] ${cancelled ? "text-muted" : ""}`}>
-            {name}
+          <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${cancelled || !customer ? "text-muted" : ""}`}>
+            {oneCustomer ? b.eventType.title : name}
             {cancelled && <span className="badge ml-2 bg-bad-wash text-bad">abgesagt</span>}
           </p>
           <p className="text-sm text-muted">
-            {b.eventType.title}
-            {details && ` · bei ${b.host.name ?? b.host.email}`}
-            {guests.length > 0 && ` · ${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`}
+            {[
+              !oneCustomer && b.eventType.title,
+              details && `bei ${b.host.name ?? b.host.email}`,
+              guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
+            ].filter(Boolean).join(" · ")}
           </p>
           {details && customer && (
             <details className="mt-1 text-sm">
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
-                <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>
+                <Detail label={oneCustomer ? "Gebucht von" : "E-Mail"}>
+                  {oneCustomer && `${customer.name}, `}
+                  <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a>
+                </Detail>
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
                 {cancelled && b.cancelReason && <Detail label="Grund der Absage">{b.cancelReason}</Detail>}
+                {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
             </details>
           )}
@@ -102,6 +119,20 @@ export function BookingRow({ booking: b, timeZone, details, editable }: { bookin
       )}
     </div>
   );
+}
+
+/** Termine nach Tagen, mit allen Angaben. `onlyHost`: Ändern lassen sich nur die eigenen dieser Person, sonst alle. */
+export function BookingDays({ bookings, timeZone, onlyHost, oneCustomer }: { bookings: (RowBooking & { hostId: string; coHostIds: string[] })[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer">) {
+  return groupBookingsByDay(bookings, timeZone).map((g) => (
+    <section key={g.day}>
+      <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>
+      <div className="card divide-y divide-line p-0">
+        {g.bookings.map((b) => (
+          <BookingRow key={b.id} booking={b} timeZone={timeZone} details oneCustomer={oneCustomer} editable={!onlyHost || b.hostId === onlyHost || b.coHostIds.includes(onlyHost)} />
+        ))}
+      </div>
+    </section>
+  ));
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {

@@ -10,7 +10,9 @@ export default async function NegotiationPage({ params }: { params: Promise<{ to
     where: { token },
     include: { eventType: { include: { organization: true } } },
   });
-  if (!neg) notFound();
+  // Gelöschte Gespräche haben keinen Inhalt mehr
+  if (!neg || neg.anonymizedAt) notFound();
+  const booking = neg.bookingId ? await db.booking.findUnique({ where: { id: neg.bookingId }, select: { manageToken: true } }) : null;
   return (
     <BrandedPage org={neg.eventType.organization}>
       <div className="card mx-auto max-w-2xl space-y-4">
@@ -22,6 +24,8 @@ export default async function NegotiationPage({ params }: { params: Promise<{ to
           anrede={neg.eventType.organization.salutation}
           initialTranscript={neg.transcript as unknown as TranscriptEntry[]}
           initialStatus={neg.status}
+          bookingUrl={booking ? `/booking/${booking.manageToken}` : undefined}
+          privacyUrl={neg.eventType.organization.privacyUrl}
         />
       </div>
     </BrandedPage>

@@ -1,0 +1,70 @@
+import { notFound } from "next/navigation";
+import { BookingDays } from "@/components/dashboard/BookingRow";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Icon } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
+import { nowMs } from "@/lib/clock";
+import { findCustomer } from "@/lib/customers";
+import { accessOf, canManage, requireMember } from "@/lib/session";
+import { deleteCustomerData } from "../actions";
+
+export const metadata = { title: "Kunde" };
+
+export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireMember();
+  const { user, membership } = ctx;
+  const customer = await findCustomer(accessOf(ctx), (await params).id);
+  if (!customer) notFound();
+  const manager = canManage(membership.role);
+  const now = nowMs();
+  const upcoming = customer.bookings.filter((b) => b.endTime.getTime() >= now).reverse();
+  const past = customer.bookings.filter((b) => b.endTime.getTime() < now);
+  const onlyHost = manager ? undefined : user.id;
+  return (
+    <div className="space-y-8">
+      <div>
+        <WarmLink href="/dashboard/kunden" className="link inline-flex items-center gap-1 text-sm">
+          <Icon name="left" className="h-4 w-4" />
+          Alle Kunden
+        </WarmLink>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <div className="min-w-0">
+            <h1 className="page-title [overflow-wrap:anywhere]">{customer.name}</h1>
+            <a href={`mailto:${customer.email}`} className="link [overflow-wrap:anywhere]">{customer.email}</a>
+          </div>
+          {manager && (
+            <div className="flex flex-wrap gap-2">
+              <a href={`/dashboard/kunden/${customer.id}/auskunft`} download className="btn-secondary btn-sm" title="Alles, was über diese Person gespeichert ist, als Text zum Weiterschicken">
+                <Icon name="download" className="h-4 w-4" />
+                Auskunft laden
+              </a>
+              <ConfirmButton
+                action={deleteCustomerData.bind(null, customer.id)}
+                label="Daten löschen"
+                icon="trash"
+                className="btn-secondary btn-sm"
+                title="Alle Daten dieser Person löschen?"
+                text="Name, E-Mail-Adresse, Nachrichten und Antworten verschwinden aus allen Terminen und Gesprächen. Das lässt sich nicht rückgängig machen. Einträge in euren Kalendern und schon verschickte Mails bleiben bestehen, die Statistik auch."
+                confirmLabel="Endgültig löschen"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {upcoming.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="section-title">Kommende Termine</h2>
+          <BookingDays bookings={upcoming} timeZone={user.timeZone} onlyHost={onlyHost} oneCustomer />
+        </section>
+      )}
+      {past.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="section-title">Vergangene Termine</h2>
+          <BookingDays bookings={past} timeZone={user.timeZone} onlyHost={onlyHost} oneCustomer />
+          {customer.more && <p className="text-sm text-muted">Hier stehen die letzten {customer.bookings.length} Termine. Ältere findest du unter Buchungen.</p>}
+        </section>
+      )}
+    </div>
+  );
+}

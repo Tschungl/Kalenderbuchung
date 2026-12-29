@@ -1,4 +1,5 @@
 import { checkCalendars, reportBrokenCalendars } from "@/lib/calendarCheck";
+import { eraseExpired } from "@/lib/customerData";
 import { db } from "@/lib/db";
 import { runDueJobs } from "@/lib/jobs";
 import { sendDueReminders } from "@/lib/reminders";
@@ -25,13 +26,15 @@ export async function runBackgroundWork() {
   return { sent, retried, brokenCalendars };
 }
 
-/** Löscht, was niemand mehr braucht: abgelaufene Anmeldungen, alte Protokolle und aufgegebene Nachrichten mit Kundendaten. */
+/** Löscht, was niemand mehr braucht: abgelaufene Anmeldungen, alte Protokolle, aufgegebene Nachrichten und Kundendaten nach ihrer Frist. */
 export async function cleanUp(now = new Date()) {
   const monthAgo = new Date(now.getTime() - 30 * DAY);
   await db.session.deleteMany({ where: { expires: { lt: now } } });
   await db.webhookDelivery.deleteMany({ where: { createdAt: { lt: monthAgo } } });
   await db.job.deleteMany({ where: { failedAt: { lt: monthAgo } } });
   await db.invitation.deleteMany({ where: { acceptedAt: null, expiresAt: { lt: monthAgo } } });
+  const erased = await eraseExpired(now);
+  if (erased.bookings || erased.negotiations) console.info(`[aufräumen] Kundendaten aus ${erased.bookings} Terminen und ${erased.negotiations} Gesprächen gelöscht`);
 }
 
 let started = false;

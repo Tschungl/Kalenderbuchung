@@ -5,6 +5,7 @@ import { MobileNav, NavLinks } from "@/components/dashboard/NavLinks";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { requireMember } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 import { switchOrganization } from "./team/actions";
@@ -18,11 +19,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const bookingPage = `/${org.slug}`;
   const profile = (
     <div className="flex items-center gap-3">
-      <Avatar name={user.name ?? user.email ?? "?"} />
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="truncate font-semibold">{user.name ?? user.email}</p>
-        <p className="truncate text-xs text-muted">{user.email}</p>
-      </div>
+      <WarmLink href="/dashboard/konto" className="-m-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 hover:bg-accent-wash" title="Mein Konto">
+        <Avatar name={user.name ?? user.email ?? "?"} />
+        <span className="min-w-0 flex-1 text-sm">
+          <span className="block truncate font-semibold">{user.name ?? user.email}</span>
+          <span className="block truncate text-xs text-muted">{user.email}</span>
+        </span>
+      </WarmLink>
       <SignOut />
     </div>
   );

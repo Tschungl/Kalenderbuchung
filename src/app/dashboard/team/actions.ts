@@ -9,12 +9,12 @@ import { UserError, formAction } from "@/lib/formAction";
 import { appUrl } from "@/lib/appUrl";
 import { sendMail } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
+import { lockMembers, ownerCount } from "@/lib/members";
 import { currentOrgCookie, uniqueOrgSlug } from "@/lib/org";
 import { slugify } from "@/lib/slug";
 import { take } from "@/lib/security/rateLimit";
 import { canManage, requireManager, requireMember } from "@/lib/session";
 import { emailSchema, nameSchema } from "@/lib/validation";
-import type { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 
 const INVITE_DAYS = 7;
@@ -22,7 +22,7 @@ const RoleSchema = z.enum(["OWNER", "ADMIN", "MEMBER"]);
 
 export const inviteMember = formAction(async (formData: FormData) => {
   const { org, user, membership } = await requireManager();
-  const email = emailSchema.parse(formData.get("email")).toLowerCase();
+  const email = emailSchema.parse(formData.get("email"));
   const role = RoleSchema.parse(formData.get("role") ?? "MEMBER");
   if (role === "OWNER" && membership.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber einladen.");
 
@@ -70,14 +70,6 @@ export const revokeInvitation = formAction(async (invitationId: string, _formDat
   revalidatePath("/dashboard/team");
   return "Einladung zurückgezogen";
 });
-
-/** Änderungen an Rollen einer Organisation laufen nacheinander, damit immer mindestens ein Inhaber bleibt. */
-async function lockMembers(tx: Prisma.TransactionClient, orgId: string) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mitglieder:${orgId}`}, 0))`;
-}
-
-const ownerCount = (tx: Prisma.TransactionClient, orgId: string) =>
-  tx.membership.count({ where: { organizationId: orgId, role: "OWNER" } });
 
 export const changeRole = formAction(async (membershipId: string, formData: FormData) => {
   const { org, membership: me } = await requireManager();

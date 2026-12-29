@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * Browser-Tests gegen die gebaute App: erst `npm run build`, dann `npm run test:e2e`.
- * Google, Microsoft und der Mailserver sind simuliert (e2e/support/mocks.cjs), die Datenbank ist echt.
+ * Google, Microsoft, der KI-Assistent und der Mailserver sind simuliert (e2e/support/mocks.cjs), die Datenbank ist echt.
  */
 const PORT = 3100;
 export const MOCK_PORT = 3102;
@@ -51,7 +51,7 @@ export default defineConfig({
       SMTP_PORT: "3101",
       MOCK_PORT: String(MOCK_PORT),
       DEMO_CALENDAR: "",
-      ANTHROPIC_API_KEY: "",
+      ANTHROPIC_API_KEY: "test",
       DISABLE_REMINDER_LOOP: "1",
       ENCRYPTION_KEY: "",
     },

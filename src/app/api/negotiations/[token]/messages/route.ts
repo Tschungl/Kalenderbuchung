@@ -20,6 +20,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   } catch (err) {
     if (err instanceof NegotiationError) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error("[negotiation]", err);
-    return NextResponse.json({ error: "Der Assistent ist gerade nicht erreichbar." }, { status: 502 });
+    return NextResponse.json({ error: "Der KI-Assistent ist gerade nicht erreichbar. Bitte später noch einmal versuchen." }, { status: 502 });
   }
 }

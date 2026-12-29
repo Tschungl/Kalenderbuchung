@@ -2,9 +2,11 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import type { Access } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { CURRENT_ORG_COOKIE } from "@/lib/org";
+import { hashSessionToken } from "@/lib/security/sessionStore";
 
 /** Für Dashboard-Seiten: angemeldeter User + aktuelle Organisation, sonst Weiterleitung zum Login.
  * Layout und Seite teilen sich das Ergebnis pro Anfrage. */
@@ -23,8 +25,20 @@ export const requireMember = cache(async () => {
   return { user, membership, org: membership.organization, memberships };
 });
 
+/** Kennung der eigenen Sitzung, so wie sie in der Datenbank steht */
+export async function currentSessionToken() {
+  const jar = await cookies();
+  const token = (jar.get("__Secure-authjs.session-token") ?? jar.get("authjs.session-token"))?.value;
+  return token ? hashSessionToken(token) : null;
+}
+
 export function canManage(role: string) {
   return role === "OWNER" || role === "ADMIN";
+}
+
+/** Mitglieder sehen je nach Einstellung der Organisation nur ihre eigenen Termine und Kunden */
+export function accessOf({ org, user, membership }: { org: { id: string; membersSeeAll: boolean }; user: { id: string }; membership: { role: string } }): Access {
+  return { organizationId: org.id, onlyHost: canManage(membership.role) || org.membersSeeAll ? undefined : user.id };
 }
 
 /**

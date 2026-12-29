@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/booking/BackButton";
+import { PrivacyNote } from "@/components/booking/PrivacyNote";
+import { fromLink, postJson } from "@/components/booking/request";
+import type { Booked } from "@/lib/bookedResult";
 import { t, type Anrede } from "@/lib/salutation";
 
 type Entry = {
@@ -11,184 +14,168 @@ type Entry = {
   proposals?: { start: string; label: string }[];
 };
 type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
+type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
-type Props =
-  | { mode: "new"; org: string; event: string; anrede?: Anrede; onBack?: () => void }
-  /** Pflicht-Vorabfragen vor der Buchung; start ist die vorab gewählte Zeit */
-  | { mode: "intake"; org: string; event: string; start: string; startLabel: string; intro?: string; anrede?: Anrede; onBack?: () => void }
-  | { mode: "resume"; token: string; anrede?: Anrede; initialTranscript: Entry[]; initialStatus: Status };
+type Start = { org: string; event: string; onBack: () => void; onBooked: (result: Booked) => void };
+type Props = { anrede?: Anrede; privacyUrl?: string | null } & (
+  /** Keine freie Zeit passt */
+  | ({ mode: "new" } & Start)
+  /** Fragen vor der Buchung; start ist die vorab gewählte Zeit */
+  | ({ mode: "intake"; start: string; startLabel: string; intro?: string } & Start)
+  /** Link aus der Mail: dort weitermachen, wo das Gespräch stand */
+  | { mode: "resume"; token: string; initialTranscript: Entry[]; initialStatus: Status; bookingUrl?: string }
+);
 
 export function NegotiationChat(props: Props) {
-  const tx = t(props.anrede);
+  const { mode, anrede, privacyUrl } = props;
+  const tx = t(anrede);
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
-  const [token, setToken] = useState<string | null>(props.mode === "resume" ? props.token : null);
-  const [transcript, setTranscript] = useState<Entry[]>(props.mode === "resume" ? props.initialTranscript : []);
-  const [status, setStatus] = useState<Status>(props.mode === "resume" ? props.initialStatus : "OPEN");
-  const [contact, setContact] = useState({ name: "", email: "" });
+  const [token, setToken] = useState(mode === "resume" ? props.token : null);
+  const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
+  const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
+  const [bookingUrl, setBookingUrl] = useState(mode === "resume" ? props.bookingUrl : undefined);
+  const [contact, setContact] = useState(() => (mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
-  // scrollIntoView liefert in neueren Browsern ein Promise; ein Effekt darf nur eine Aufräumfunktion zurückgeben
+  // Nur das Gespräch bewegen, nicht die Seite
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
   }, [transcript, busy]);
 
   async function send(text: string) {
-    // Vorabfragen starten ohne eigene Nachricht: der Assistent beginnt
-    const autoStart = props.mode === "intake" && !token && !text;
-    if ((!text.trim() && !autoStart) || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
-    if (text) setTranscript((t) => [...t, { role: "customer", text, at: new Date().toISOString() }]);
     setInput("");
-    try {
-      const res = token
-        ? await fetch(`/api/negotiations/${token}/messages`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: text }),
-          })
-        : await fetch("/api/negotiations", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              org: props.mode !== "resume" ? props.org : "",
-              event: props.mode !== "resume" ? props.event : "",
-              name: contact.name,
-              email: contact.email,
-              timeZone,
-              message: text || undefined,
-              start: props.mode === "intake" ? props.start : undefined,
-            }),
-          });
-      const data = await res.json().catch(() => ({}));
-      if (data.token) setToken(data.token);
-      if (!res.ok) {
-        setError(data.error ?? "Das hat nicht geklappt.");
-        return;
-      }
-      setTranscript(data.transcript);
-      setStatus(data.status);
-    } catch {
-      setError("Keine Verbindung. Bitte Internetverbindung prüfen und erneut versuchen.");
-    } finally {
-      setBusy(false);
+    const before = transcript;
+    if (text) setTranscript([...before, { role: "customer", text, at: new Date().toISOString() }]);
+    const failed = "Das hat nicht geklappt. Bitte noch einmal versuchen.";
+    const res =
+      token || mode === "resume"
+        ? await postJson<Turn>(`/api/negotiations/${token}/messages`, { message: text }, failed)
+        : await postJson<Turn>(
+            "/api/negotiations",
+            { org: props.org, event: props.event, ...contact, timeZone, message: text || undefined, start: mode === "intake" ? props.start : undefined },
+            failed,
+          );
+    setBusy(false);
+    if (!res.ok) {
+      // Die Nachricht steht wieder im Eingabefeld und lässt sich noch einmal senden
+      setTranscript(before);
+      setInput(text);
+      setError(res.error);
+      return;
     }
+    const { data } = res;
+    if (data.token) setToken(data.token);
+    setTranscript(data.transcript);
+    setStatus(data.status);
+    if (!data.booked) return;
+    if (mode === "resume") setBookingUrl(`/booking/${data.booked.manageToken}`);
+    else props.onBooked(data.booked);
   }
 
-  const needsContact = !token && (!contact.name || !/.+@.+\..+/.test(contact.email));
-  const closed = status === "BOOKED" || status === "CLOSED" || status === "AWAITING_APPROVAL";
-  const lastAssistant = [...transcript].reverse().find((e) => e.role === "assistant");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (input.trim() || (mode === "intake" && !token)) void send(input.trim());
+  };
+  const problem = error && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{error}</p>;
+  // Wer mit einer KI schreibt, muss das von Anfang an wissen (Art. 50 KI-Verordnung)
+  const notes = (
+    <div className="space-y-1 text-xs text-muted">
+      <p>{tx.aiNotice}</p>
+      <PrivacyNote url={privacyUrl} anrede={anrede} />
+    </div>
+  );
 
-  return (
-    <div className="flex h-full flex-col gap-4">
-      {props.mode !== "resume" && props.onBack && !token && (
-        <BackButton onClick={props.onBack}>{props.mode === "intake" ? "Andere Zeit wählen" : "Zurück zu den Zeiten"}</BackButton>
-      )}
-      {props.mode === "intake" ? (
-        <div>
-          <h2 className="text-xl font-bold">Noch ein paar Fragen vor der Buchung</h2>
-          <p className="text-sm text-soft">
-            Gewählt: <span className="font-medium">{props.startLabel}</span>.{" "}
-            {props.intro || tx.intakeIntroDefault}
-          </p>
-        </div>
-      ) : (
-        <div>
-          <h2 className="text-xl font-bold">Keine passende Zeit dabei?</h2>
-          <p className="text-sm text-soft">
-            {tx.negotiationIntro}
-          </p>
-        </div>
-      )}
-
-      {!token && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <input className="input" autoComplete="name" aria-label={tx.yourName} placeholder={tx.yourName} value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
-          <input className="input" type="email" autoComplete="email" aria-label={tx.yourEmail} placeholder={tx.yourEmail} value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
-        </div>
-      )}
-
-      <div className="max-h-[420px] min-h-[160px] space-y-3 overflow-y-auto rounded-lg border border-line bg-raised p-3">
-        {transcript.length === 0 && props.mode !== "intake" && (
-          <p className="text-sm text-muted">z.B. „Nächste Woche nur vormittags, Donnerstag ginge auch abends.“</p>
-        )}
-        {transcript.length === 0 && props.mode === "intake" && !busy && (
-          <div className="flex h-full flex-col items-start gap-2">
-            <p className="text-sm text-muted">Bitte Name und E-Mail eingeben, dann geht es los.</p>
-            <button
-              type="button"
-              className="btn"
-              disabled={needsContact}
-              onClick={() => send("")}
-            >
-              Weiter
-            </button>
+  if (mode !== "resume" && !token && !busy) {
+    const asking = mode === "new";
+    return (
+      <form className="max-w-md" onSubmit={submit}>
+        <BackButton onClick={props.onBack}>{asking ? "Zurück zu den Zeiten" : "Andere Zeit wählen"}</BackButton>
+        <h2 className="text-xl font-bold">{asking ? "Keine passende Zeit dabei?" : "Noch ein paar Fragen vor der Buchung"}</h2>
+        <p className="mt-1 text-soft">
+          {!asking && <>Gewählt: <span className="font-medium text-ink">{props.startLabel}</span>. </>}
+          {asking ? tx.negotiationIntro : props.intro || tx.intakeIntroDefault}
+        </p>
+        <div className="mt-5 space-y-4">
+          <div>
+            <label className="label" htmlFor={`${id}name`}>Name</label>
+            <input className="input" id={`${id}name`} autoComplete="name" maxLength={120} required value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
           </div>
-        )}
+          <div>
+            <label className="label" htmlFor={`${id}email`}>E-Mail</label>
+            <input className="input" id={`${id}email`} type="email" autoComplete="email" inputMode="email" required value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
+          </div>
+          {asking && (
+            <div>
+              <label className="label" htmlFor={`${id}text`}>{tx.whenSuitsYou}</label>
+              <textarea
+                className="input" id={`${id}text`} rows={3} maxLength={1000} required value={input} onChange={(e) => setInput(e.target.value)}
+                placeholder="z.B. nächste Woche nur vormittags, Donnerstag ginge auch abends"
+              />
+            </div>
+          )}
+          {problem}
+          <button className="btn min-h-12 w-full text-base">{asking ? "Nachricht senden" : "Weiter zu den Fragen"}</button>
+          {notes}
+        </div>
+      </form>
+    );
+  }
+
+  const closed = status === "BOOKED" || status === "CLOSED" || status === "AWAITING_APPROVAL";
+  const lastAssistant = transcript.findLast((e) => e.role === "assistant");
+  return (
+    <div className="space-y-4">
+      {mode !== "resume" && <h2 className="text-xl font-bold">{mode === "intake" ? "Fragen vor der Buchung" : "Passende Zeit finden"}</h2>}
+      <div ref={logRef} role="log" aria-label="Gespräch" aria-busy={busy} tabIndex={0} className="max-h-[26rem] min-h-40 space-y-3 overflow-y-auto rounded-xl bg-raised p-3 sm:p-4">
         {transcript.map((e, i) =>
           e.role === "system" ? (
-            <p key={i} className="text-center text-xs text-muted">{e.text}</p>
+            <p key={i} className="px-4 text-center text-sm text-muted">{e.text}</p>
           ) : (
-            <div key={i} className={`flex ${e.role === "customer" ? "justify-end" : "justify-start"}`}>
-              <div
-                className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3 py-2 text-sm ${
-                  e.role === "customer" ? "bg-accent text-on-accent" : "border border-line bg-surface"
-                }`}
-              >
-                {e.text}
-                {e.proposals && e === lastAssistant && !closed && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {e.proposals.map((p) => (
-                      <button
-                        key={p.start}
-                        type="button"
-                        disabled={busy}
-                        className="btn-secondary btn-sm"
-                        onClick={() => send(`Ich nehme ${p.label}.`)}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            <div key={i} className={`chat-bubble ${e.role === "customer" ? "ml-auto bg-accent text-on-accent" : "border border-line bg-surface"}`}>
+              <span className="sr-only">{e.role === "customer" ? "Nachricht: " : "KI-Assistent: "}</span>
+              {e.text}
+              {e.proposals && e === lastAssistant && !closed && (
+                <span className="mt-3 flex flex-wrap gap-2">
+                  {e.proposals.map((p) => (
+                    <button key={p.start} type="button" disabled={busy} className="btn-secondary btn-sm" onClick={() => send(`Ich nehme ${p.label}.`)}>
+                      {p.label}
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
           ),
         )}
-        {busy && <p className="text-sm text-muted">Assistent schreibt…</p>}
-        <div ref={endRef} />
+        {busy && (
+          <p className="chat-bubble typing border border-line bg-surface">
+            <span className="sr-only">KI-Assistent schreibt…</span>
+            <i /><i /><i />
+          </p>
+        )}
       </div>
 
-      {status === "BOOKED" && <p className="text-sm font-medium text-good">Termin gebucht. Die Einladung kommt per E-Mail.</p>}
-      {status === "AWAITING_APPROVAL" && (
-        <p className="text-sm font-medium text-warn">{tx.waitingForHost}</p>
+      {status === "BOOKED" && (
+        <p className="font-medium text-good">
+          Termin gebucht. Die Einladung kommt per E-Mail.
+          {bookingUrl && <> <a href={bookingUrl} className="link">Termin ansehen</a></>}
+        </p>
       )}
-      {error && <p className="text-sm text-bad">{error}</p>}
-
-      {!closed && (props.mode !== "intake" || token) && (
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send(input);
-          }}
-        >
-          <input
-            className="input flex-1"
-            value={input}
-            maxLength={1000}
-            disabled={busy || needsContact}
-            placeholder={needsContact ? "Bitte zuerst Name und E-Mail eingeben" : props.mode === "intake" ? tx.yourAnswer : tx.whenSuitsYou}
-            onChange={(e) => setInput(e.target.value)}
-          />
-          <button className="btn" disabled={busy || needsContact || !input.trim()}>
-            Senden
-          </button>
+      {status === "AWAITING_APPROVAL" && <p className="font-medium text-warn">{tx.waitingForHost}</p>}
+      {problem}
+      {!closed && (
+        <form className="flex gap-2" onSubmit={submit}>
+          <input className="input min-w-0 flex-1" aria-label={tx.yourAnswer} placeholder={tx.yourAnswer} autoComplete="off" maxLength={1000} value={input} onChange={(e) => setInput(e.target.value)} />
+          <button className="btn" disabled={busy || !input.trim()}>Senden</button>
         </form>
       )}
+      {notes}
     </div>
   );
 }

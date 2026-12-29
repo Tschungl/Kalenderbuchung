@@ -1,37 +1,39 @@
 import { BookingFilter } from "@/components/dashboard/BookingFilter";
-import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
+import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { bookingsWhere, readBookingFilter } from "@/lib/bookingFilter";
+import { MAX_ROWS, PAGE, bookingsWhere, readBookingFilter, readLimit } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
-import { canManage, requireMember } from "@/lib/session";
+import { accessOf, canManage, requireMember } from "@/lib/session";
 
 export const metadata = { title: "Buchungen" };
 
 type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string };
-const PAGE = 50;
-const MAX = 500;
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { org, user, membership } = await requireMember();
+  const ctx = await requireMember();
+  const { org, user, membership } = ctx;
+  const access = accessOf(ctx);
   const params = await searchParams;
   const filter = readBookingFilter(params);
   const { past, host, query } = filter;
-  const limit = Math.min(MAX, Math.max(PAGE, Math.floor(Number(params.anzahl)) || PAGE));
+  const limit = readLimit(params.anzahl);
   const manager = canManage(membership.role);
 
   const [found, hosts] = await Promise.all([
     db.booking.findMany({
-      where: bookingsWhere(org.id, filter),
+      where: bookingsWhere(access, filter),
       include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
       orderBy: { startTime: past ? "desc" : "asc" },
       take: limit + 1,
     }),
-    db.user.findMany({
-      where: { memberships: { some: { organizationId: org.id } } },
-      select: { id: true, name: true, email: true },
-      orderBy: { name: "asc" },
-    }),
+    access.onlyHost
+      ? []
+      : db.user.findMany({
+          where: { memberships: { some: { organizationId: org.id } } },
+          select: { id: true, name: true, email: true },
+          orderBy: { name: "asc" },
+        }),
   ]);
   const bookings = found.slice(0, limit);
 
@@ -62,28 +64,13 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         <BookingFilter past={past} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
       </div>
 
-      {groupBookingsByDay(bookings, user.timeZone).map((g) => (
-        <section key={g.day}>
-          <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>
-          <div className="card divide-y divide-line p-0">
-            {g.bookings.map((b) => (
-              <BookingRow
-                key={b.id}
-                booking={b}
-                timeZone={user.timeZone}
-                details
-                editable={manager || b.hostId === user.id || b.coHostIds.includes(user.id)}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} />
       {bookings.length === 0 && (
         <p className="card text-soft">
           {query || host ? "Dazu wurde nichts gefunden." : past ? "Noch keine vergangenen Termine." : "Zurzeit sind keine Termine gebucht."}
         </p>
       )}
-      {found.length > limit && limit < MAX && (
+      {found.length > limit && limit < MAX_ROWS && (
         <div className="text-center">
           <WarmLink href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</WarmLink>
         </div>

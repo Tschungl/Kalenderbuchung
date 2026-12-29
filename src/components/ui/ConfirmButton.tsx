@@ -48,7 +48,7 @@ export function ConfirmButton({
             setOpen(false);
           }}
           aria-labelledby={titleId}
-          className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-surface p-6 text-left text-ink shadow-2xl backdrop:bg-ink/40"
+          className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-surface p-6 text-left text-ink shadow-2xl backdrop:bg-black/45"
           onClick={(e) => {
             if (e.target === dialog.current) dialog.current.close();
           }}
