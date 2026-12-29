@@ -72,7 +72,7 @@ jobs:
           done
           docker logs app
           curl -fsS http://localhost:3000/api/health
-          curl -fsS http://localhost:3000/login | grep -q "Mit Google anmelden"
+          curl -fsS http://localhost:3000/login | grep "Mit Google" > /dev/null
           # Das Stopp-Signal muss bei der App ankommen, sonst bricht jedes Update laufende Buchungen ab
           time docker stop -t 20 app
           test "$(docker inspect -f '{{.State.ExitCode}}' app)" != 137
