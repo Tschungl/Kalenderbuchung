@@ -64,7 +64,6 @@ describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
         customerEmail: "kim@kunde.de",
         timeZone: "UTC",
         preferredStart: new Date(start),
-        knownSlots: [{ start, end: new Date(new Date(start).getTime() + 1800_000).toISOString(), kind: "regular" }],
       },
     });
     negId = neg.id;
@@ -81,6 +80,7 @@ describe.skipIf(!hasDb)("Assistent mit Vorabfragen", async () => {
     create
       .mockImplementationOnce(async ({ system, tools }) => {
         expect(system).toContain("[it] Wer aus der IT nimmt teil?");
+        expect(system).toContain(`Der Kunde hat schon eine Zeit gewählt: ${start.slice(0, 10)} 10:00`);
         expect(tools.map((t: { name: string }) => t.name)).toContain("add_participant");
         return toolUse("a1", "book_time", { start });
       })

@@ -14,6 +14,7 @@ const DAILY: Item[] = [
   { href: "/dashboard/availability", label: "Verfügbarkeit", icon: "clock" },
 ];
 const MORE: Item[] = [
+  { href: "/dashboard/kunden", label: "Kunden", icon: "contact" },
   { href: "/dashboard/verhandlungen", label: "Verhandlungen", icon: "chat" },
   { href: "/dashboard/statistik", label: "Statistik", icon: "chart" },
   { href: "/dashboard/team", label: "Team", icon: "people" },

@@ -68,6 +68,21 @@ test("Bestätigung", async ({ page, world }) => {
   await check(page, "Bestätigung");
 });
 
+test("Chat mit dem Assistenten", async ({ page, world }) => {
+  const type = await world.eventType({ negotiation: { enabled: true } });
+  await page.goto(`/${world.org.slug}/${type.slug}`);
+  await page.getByRole("button", { name: "Sagen Sie uns, wann es Ihnen passt" }).click();
+  await expect(page.getByRole("heading", { name: "Keine passende Zeit dabei?" })).toBeVisible();
+  await expect(page.locator(".slot-btn").first()).toBeHidden();
+  await check(page, "Chat beginnen");
+  await page.getByLabel("Name").fill("Erika Beispiel");
+  await page.getByLabel("E-Mail").fill(world.address("erika"));
+  await page.getByLabel("Wann passt es Ihnen?").fill("Vormittags");
+  await page.getByRole("button", { name: "Nachricht senden" }).click();
+  await expect(page.getByText("Diese Zeiten sind frei:")).toBeVisible();
+  await check(page, "Gespräch");
+});
+
 test.describe("Adresse ohne Seite", () => {
   test.use({ expectedErrors: /404/ });
 
@@ -78,7 +93,7 @@ test.describe("Adresse ohne Seite", () => {
   });
 });
 
-const DASHBOARD = ["", "/bookings", "/availability", "/verhandlungen", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
+const DASHBOARD = ["", "/bookings", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -90,7 +105,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       test(`/dashboard${path}`, async ({ page, world }) => {
         const { type } = await fill(world);
         await world.signIn(page);
-        await page.goto(`/dashboard${path.replace("…", type.id)}`);
+        const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika") } });
+        await page.goto(`/dashboard${path.replace("…", path.startsWith("/kunden") ? customer.id : type.id)}`);
         await check(page, path, dark);
       });
     }

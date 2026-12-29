@@ -54,7 +54,7 @@ export async function createFixture(name: string, hostCount = 1) {
       }),
     async remove() {
       await db.job.deleteMany({ where: { organizationId: org.id } });
-      await db.organization.delete({ where: { id: org.id } });
+      await db.organization.deleteMany({ where: { id: org.id } });
       await db.user.deleteMany({ where: { id: { in: hosts.map((h) => h.id) } } });
     },
   };

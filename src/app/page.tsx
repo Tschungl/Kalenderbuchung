@@ -19,7 +19,7 @@ const STEPS = [
 ];
 const FEATURES: { icon: IconName; title: string; text: string }[] = [
   { icon: "people", title: "Im Team buchbar", text: "Alle zusammen, reihum oder einzeln. Die Kalender aller Beteiligten werden gemeinsam geprüft." },
-  { icon: "chat", title: "Keine Zeit passt?", text: "Kunden schreiben, wann sie können. Der Assistent sucht eine Alternative oder fragt bei dir nach." },
+  { icon: "chat", title: "Keine Zeit passt?", text: "Kunden schreiben, wann sie können. Der KI-Assistent sucht eine Alternative oder fragt bei dir nach." },
   { icon: "brush", title: "In eurem Aussehen", text: "Logo, Farbe, Schrift und eine eigene Domain. Auch direkt in der Webseite eingebettet." },
   { icon: "video", title: "Videolink inklusive", text: "Google Meet, Microsoft Teams oder Zoom, für jeden Termin ein eigener Link." },
   { icon: "repeat", title: "Selbst verschieben", text: "Kunden ändern oder stornieren über den Link in ihrer Bestätigung. Alle Kalender ziehen mit." },

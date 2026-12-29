@@ -26,7 +26,8 @@ export const nameSchema = z
 /** Link, der auf öffentlichen Seiten steht: nur http(s), nie javascript: oder data: */
 export const webLinkSchema = z.string().trim().max(500).pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain }));
 
-export const emailSchema = z.string().trim().max(254).pipe(z.email());
+/** Immer klein geschrieben, damit alle Termine einer Person zusammenfinden (siehe src/lib/customers.ts) */
+export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
 export const guestsSchema = z
   .array(z.union([emailSchema, z.object({ email: emailSchema, name: nameSchema.optional() })]))

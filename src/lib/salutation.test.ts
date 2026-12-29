@@ -3,7 +3,7 @@ import { t } from "./salutation";
 
 describe("Anrede", () => {
   it("Sie ist Standard, Du nur wenn eingestellt", () => {
-    expect(t(undefined).yourName).toBe("Ihr Name");
+    expect(t(undefined).yourAnswer).toBe("Ihre Antwort");
     expect(t("SIE").hello("Kim")).toBe("Guten Tag Kim,");
     expect(t("DU").hello("Kim")).toBe("Hallo Kim,");
     expect(t("DU").yourTimeZone).toBe("Zeiten in deiner Zeitzone");

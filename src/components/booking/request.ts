@@ -14,3 +14,6 @@ export async function postJson<T>(url: string, body: unknown, fallback: string):
     return { ok: false, status: 0, error: "Keine Verbindung. Bitte Internetverbindung prüfen und erneut versuchen." };
   }
 }
+
+/** Name und E-Mail können im Link zur Buchungsseite stehen, z.B. aus einem CRM: ?name=Kim&email=kim@firma.de */
+export const fromLink = (field: "name" | "email") => new URLSearchParams(window.location.search).get(field)?.slice(0, 254) ?? "";

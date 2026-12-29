@@ -4,14 +4,13 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
 import type { IntakeQuestion } from "@/lib/intake";
+import type { Anrede } from "@/lib/salutation";
 import { BackButton } from "./BackButton";
+import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields, answersFrom } from "./QuestionFields";
-import { postJson } from "./request";
+import { fromLink, postJson } from "./request";
 
 type Guest = { id: number; name: string; email: string };
-
-/** Name und E-Mail können im Link zur Buchungsseite stehen, z.B. aus einem CRM: ?name=Kim&email=kim@firma.de */
-const fromLink = (field: "name" | "email") => new URLSearchParams(window.location.search).get(field)?.slice(0, 254) ?? "";
 
 export function BookingForm({
   org,
@@ -20,6 +19,8 @@ export function BookingForm({
   timeZone,
   maxGuests,
   questions,
+  privacyUrl,
+  anrede,
   onBack,
   onDone,
 }: {
@@ -29,6 +30,8 @@ export function BookingForm({
   timeZone: string;
   maxGuests: number;
   questions: IntakeQuestion[];
+  privacyUrl?: string | null;
+  anrede?: Anrede;
   /** taken = die Zeit wurde inzwischen vergeben */
   onBack: (taken: boolean) => void;
   onDone: (result: Booked) => void;
@@ -138,6 +141,7 @@ export function BookingForm({
         <button className="btn min-h-12 w-full text-base" disabled={busy || error?.taken}>
           {busy ? "Wird gebucht…" : "Termin buchen"}
         </button>
+        <PrivacyNote url={privacyUrl} anrede={anrede} />
       </div>
     </form>
   );

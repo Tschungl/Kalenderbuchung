@@ -24,7 +24,7 @@ export function EventBookingView({
   const org = et.organization;
   return (
     <BookingCard
-      org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
+      org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, privacyUrl: org.privacyUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
       event={{
         slug: et.slug,
         title: et.title,

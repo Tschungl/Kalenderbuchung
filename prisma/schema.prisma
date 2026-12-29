@@ -40,6 +40,11 @@ model Organization {
   // Pflichtangaben, unten auf allen Buchungsseiten verlinkt
   imprintUrl   String?
   privacyUrl   String?
+  // So viele Monate nach dem Termin werden die Kundendaten gelöscht, null = nie (siehe src/lib/customerData.ts)
+  retentionMonths Int?
+  retentionSetAt  DateTime?
+  // Sehen Mitglieder die Termine aller oder nur ihre eigenen?
+  membersSeeAll   Boolean   @default(true)
   createdAt    DateTime     @default(now())
   memberships  Membership[]
   eventTypes   EventType[]
@@ -302,6 +307,8 @@ model Booking {
   manageToken    String        @unique @default(nanoid(32))
   notes          String?       @db.Text
   attendees      Attendee[]
+  // Kundendaten wurden gelöscht, der Termin zählt nur noch für die Statistik
+  anonymizedAt   DateTime?
   reminders      ReminderLog[]
   createdAt      DateTime      @default(now())
 
@@ -336,6 +343,7 @@ model Attendee {
   isGuest   Boolean @default(false)
 
   @@index([bookingId])
+  @@index([email])
 }
 
 // ---------- Nacharbeiten ----------
@@ -386,7 +394,8 @@ model Negotiation {
   apiMessages    Json              @default("[]")
   // Lesbarer Verlauf für Kunde und Dashboard
   transcript     Json              @default("[]")
-  // Zuletzt vom Agenten geprüfte Zeiten (nur diese darf er vorschlagen/buchen)
+  // Nicht mehr in Gebrauch, seit jede Zeit im Moment der Buchung geprüft wird. Bleibt stehen, solange
+  // sich noch auf eine ältere Version zurückgehen lassen soll.
   knownSlots     Json              @default("[]")
   // KI-Vorabfragen: gesammelte Antworten und mit einzuladende Personen
   intakeAnswers  Json              @default("[]")
@@ -400,6 +409,8 @@ model Negotiation {
   busyUntil      DateTime?
   bookingId      String?
   turnCount      Int               @default(0)
+  // Kundendaten wurden gelöscht, das Gespräch zählt nur noch für die Statistik
+  anonymizedAt   DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 

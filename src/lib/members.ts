@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
 import { db } from "@/lib/db";
 
@@ -10,3 +11,10 @@ export async function loadMembers(organizationId: string) {
   });
   return users.map((u) => ({ id: u.id, name: u.name ?? u.email ?? "Ohne Namen", calendar: connectionOf(u).state === "ok" }));
 }
+
+/** Änderungen an den Mitgliedern einer Organisation laufen nacheinander, damit immer mindestens ein Inhaber bleibt. */
+export async function lockMembers(tx: Prisma.TransactionClient, organizationId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mitglieder:${organizationId}`}, 0))`;
+}
+
+export const ownerCount = (tx: Prisma.TransactionClient, organizationId: string) => tx.membership.count({ where: { organizationId, role: "OWNER" } });

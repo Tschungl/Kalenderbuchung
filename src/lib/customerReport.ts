@@ -1,0 +1,90 @@
+import { PROVIDER_LABEL, type CalendarProvider } from "@/lib/calendarAccounts";
+import { db } from "@/lib/db";
+import { readAnswers } from "@/lib/intake";
+import { formatDateTime } from "@/lib/mail";
+import type { TranscriptEntry } from "@/lib/negotiation/agent";
+
+type Org = { id: string; name: string; privacyUrl: string | null; retentionMonths: number | null };
+
+/** Zeilen „Bezeichnung: Wert“, leere fallen weg. Mehrzeilige Werte bleiben eingerückt. */
+const facts = (values: [label: string, value: string | null | undefined][], indent = "") =>
+  values.flatMap(([label, value]) => (value ? [`${indent}${label}: ${value.replace(/\r?\n/g, `\n${indent}  `)}`] : []));
+
+const section = (title: string, lines: string[]) => (lines.length ? [title.toUpperCase(), "", ...lines, ""] : []);
+
+/**
+ * Auskunft über alles, was zu einer Person gespeichert ist (Art. 15 DSGVO), als Text zum Weiterschicken.
+ * War die Person nur eingeladen, fehlen die Angaben der Person, die gebucht hat: Das sind nicht ihre Daten.
+ */
+export async function customerReport(org: Org, email: string, timeZone: string, now = new Date()): Promise<string> {
+  const [bookings, negotiations, webhooks] = await Promise.all([
+    db.booking.findMany({
+      where: { organizationId: org.id, attendees: { some: { email } } },
+      include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
+      orderBy: { startTime: "asc" },
+    }),
+    db.negotiation.findMany({
+      where: { organizationId: org.id, customerEmail: email },
+      select: { createdAt: true, transcript: true, eventType: { select: { title: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.webhook.findMany({ where: { organizationId: org.id, active: true }, select: { url: true } }),
+  ]);
+  const at = (date: Date) => formatDateTime(date, timeZone);
+  const entries = bookings.map((b) => ({ booking: b, own: b.attendees.find((a) => a.email === email)! }));
+
+  const appointments = entries.flatMap(({ booking: b, own }, i) => {
+    const booker = b.attendees.find((a) => !a.isGuest);
+    const others = b.attendees.filter((a) => a.isGuest).map((a) => (a.name === a.email ? a.email : `${a.name} <${a.email}>`));
+    return [
+      `${i + 1}. ${b.eventType.title} am ${at(b.startTime)}`,
+      ...facts(
+        [
+          ["Dauer", `${Math.round((b.endTime.getTime() - b.startTime.getTime()) / 60_000)} Minuten`],
+          ["Status", b.status === "CANCELLED" ? "abgesagt oder verschoben" : "gebucht"],
+          ["Gebucht am", at(b.createdAt)],
+          ["Gastgeber", b.host.name ?? b.host.email],
+          ...(own.isGuest
+            ? ([["Eingeladen von", booker?.name]] satisfies [string, string | undefined][])
+            : ([
+                ["Weitere Teilnehmer", others.join(", ")],
+                ["Nachricht", b.notes],
+                ...readAnswers(b.intakeAnswers).map((a): [string, string] => [a.question.replace(/:$/, ""), a.answer]),
+                ["Abgesagt am", b.cancelledAt && at(b.cancelledAt)],
+                ["Grund der Absage", b.cancelReason],
+              ] satisfies [string, string | null][])),
+        ],
+        "   ",
+      ),
+      "",
+    ];
+  });
+
+  const chats = negotiations.flatMap((n, i) => [
+    `${i + 1}. ${n.eventType.title}, begonnen am ${at(n.createdAt)}`,
+    ...facts((n.transcript as unknown as TranscriptEntry[]).map((e) => [e.role === "customer" ? "Kunde" : e.role === "assistant" ? "KI-Assistent" : "Hinweis", e.text]), "   "),
+    "",
+  ]);
+
+  const calendars = new Set(bookings.filter((b) => b.googleEventId).map((b) => PROVIDER_LABEL[b.calendarProvider as CalendarProvider]));
+  const names = [...new Set(entries.map((e) => e.own.name))].filter((name) => name !== email);
+  return [
+    `Gespeicherte Daten zu ${email}`,
+    `${org.name}, Stand ${at(now)}`,
+    "",
+    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Zeitzone", [...new Set(entries.map((e) => e.own.timeZone))].join(", ")]])),
+    ...section("Termine", appointments.slice(0, -1)),
+    ...section("Gespräche mit dem KI-Assistenten", chats.slice(0, -1)),
+    ...section(
+      "Weitergegeben an",
+      facts([
+        ["Kalender der Gastgeber", [...calendars].filter(Boolean).join(", ")],
+        ["Videokonferenz", bookings.some((b) => b.zoomMeetingId) ? "Zoom" : null],
+        ["KI-Assistent", negotiations.length ? "Anthropic" : null],
+        ["Eigene Systeme der Firma", [...new Set(webhooks.map((w) => new URL(w.url).hostname))].join(", ")],
+      ]),
+    ),
+    ...section("Speicherdauer", [org.retentionMonths ? `Diese Angaben werden ${org.retentionMonths} Monate nach dem Termin gelöscht.` : "Eine feste Frist ist nicht eingestellt."]),
+    ...(org.privacyUrl ? [`Datenschutzerklärung: ${org.privacyUrl}`] : []),
+  ].join("\n");
+}
