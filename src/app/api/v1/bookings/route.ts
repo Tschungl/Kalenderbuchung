@@ -8,7 +8,7 @@ import { withApiKey } from "@/lib/integrations/api";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { readJson } from "@/lib/security/http";
 import { readLanguage } from "@/lib/texts/voice";
-import { bookingFields, dayOrInstantSchema } from "@/lib/validation";
+import { bookingFields, dayOrInstantSchema, instantSchema } from "@/lib/validation";
 
 const ListQuery = z.object({
   from: dayOrInstantSchema.optional(),
@@ -22,8 +22,8 @@ const ListQuery = z.object({
 const toCursor = (b: { startTime: Date; id: string }) => Buffer.from(`${b.startTime.toISOString()}|${b.id}`).toString("base64url");
 function parseCursor(cursor: string) {
   const [time, id] = Buffer.from(cursor, "base64url").toString().split("|");
-  const startTime = new Date(time);
-  return id && !Number.isNaN(startTime.getTime()) ? { startTime, id } : null;
+  const start = instantSchema.safeParse(time);
+  return start.success && /^[\w-]+$/.test(id ?? "") ? { startTime: start.data, id } : null;
 }
 
 /** GET /api/v1/bookings?from=&to=&status=&limit=&cursor=  ->  { data, nextCursor } */

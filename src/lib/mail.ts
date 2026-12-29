@@ -19,15 +19,15 @@ const transporter = process.env.SMTP_HOST
     })
   : null;
 
-/** Liefert false, wenn kein Mailserver eingerichtet ist. Fehler beim Versand kommen als Ausnahme. */
-export async function sendMail(to: string, subject: string, text: string, html?: string) {
+/** Liefert false, wenn kein Mailserver eingerichtet ist. Fehler beim Versand kommen als Ausnahme. Antworten gehen an `replyTo`. */
+export async function sendMail(to: string, subject: string, text: string, html?: string, replyTo?: string) {
   if (!transporter) {
     // Der Text enthält geheime Links und gehört im Betrieb nicht ins Protokoll
     const body = process.env.NODE_ENV === "production" ? "" : `\n${text}`;
     console.info(`[mail] (kein SMTP konfiguriert) an ${to}: ${subject}${body}`);
     return false;
   }
-  await transporter.sendMail({ from: process.env.MAIL_FROM ?? "termine@example.com", to, subject, text, html });
+  await transporter.sendMail({ from: process.env.MAIL_FROM ?? "termine@example.com", to, replyTo, subject, text, html });
   return true;
 }
 

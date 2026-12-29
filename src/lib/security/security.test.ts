@@ -110,6 +110,10 @@ describe("Eingaben mit Größenlimit", () => {
     expect(await readJson(post(JSON.stringify("x".repeat(200))), 100)).toBeNull();
   });
 
+  it("entfernt Zeichen, die die Datenbank ablehnt", async () => {
+    expect(await readJson(post('{"name":"Kim\\u0000 \\ud83d\\ude00","org":"\\ud800"}'))).toEqual({ name: "Kim 😀", org: "\ufffd" });
+  });
+
   it("zählt auch ohne Längenangabe mit", async () => {
     const stream = new ReadableStream({
       pull(controller) {

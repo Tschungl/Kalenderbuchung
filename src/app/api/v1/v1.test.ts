@@ -46,7 +46,9 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect(pages).toBe(3);
     expect(new Set(ids).size).toBe(5);
     expect(ids).toHaveLength(5);
-    expect((await list.GET(req("bookings?cursor=quatsch"), undefined)).status).toBe(400);
+    for (const odd of ["quatsch", "2027-01-01T00:00:00Z|a\0", "+275760-09-13T00:00:00Z|a", "2027-01-01T00:00:00Z"]) {
+      expect((await list.GET(req(`bookings?cursor=${Buffer.from(odd).toString("base64url")}`), undefined)).status, odd).toBe(400);
+    }
   });
 
   it("sagt im Namen der Organisation ab und nennt den Grund", async () => {

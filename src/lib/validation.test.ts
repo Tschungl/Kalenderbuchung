@@ -24,6 +24,8 @@ describe("Eingaben beim Buchen", () => {
     for (const bad of ["1", "2027-01-13", "2027-01-13T10:00:00", "2027-13-45T10:00:00Z", "morgen", 5, null]) expect(instantSchema.safeParse(bad).success, String(bad)).toBe(false);
     expect(dayOrInstantSchema.safeParse("2027-01-13").success).toBe(true);
     expect(dayOrInstantSchema.safeParse("0").success).toBe(false);
+    // Solche Jahre kennt der Kalender, aber nicht die Datenbank
+    for (const bad of ["0000-01-01T00:00:00Z", "9999-12-31T23:59:59Z"]) expect(instantSchema.safeParse(bad).success, bad).toBe(false);
   });
 
   it("lässt über Namen keine Werbung verschicken", () => {

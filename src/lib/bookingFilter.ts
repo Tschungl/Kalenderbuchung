@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { earliestStart } from "@/lib/availability";
+import { storable } from "@/lib/security/input";
 
 type Param = string | string[] | undefined | null;
 
 /** Angaben aus der Adresszeile können mehrfach vorkommen oder Zeichen enthalten, die die Datenbank ablehnt */
-const text = (value: Param) => (Array.isArray(value) ? (value[0] ?? "") : (value ?? "")).replaceAll("\0", "").trim().slice(0, 100);
+const text = (value: Param) => storable((Array.isArray(value) ? (value[0] ?? "") : (value ?? "")).trim().slice(0, 100));
 
 /** Seitengröße langer Listen im Dashboard. „Weitere anzeigen“ holt jeweils so viele dazu. */
 export const PAGE = 50;

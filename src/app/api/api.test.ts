@@ -85,6 +85,10 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     const unknown = { ...booking, event: "gibt-es-nicht" };
     for (let i = 0; i < RULES.bookingEmail.limit; i++) expect((await post(unknown, `203.0.113.${i}`)).status).toBe(404);
     expect((await post(unknown, "203.0.113.200")).status).toBe(429); // gleiche E-Mail, andere Anschlüsse
+    // Auch als Gast lässt sich niemand mit Einladungen überschütten
+    const invite = (i: number) => post({ ...unknown, email: `x${i}@example.com`, guests: [{ email: "opfer@example.com" }] }, `203.0.114.${i}`);
+    for (let i = 0; i < RULES.bookingEmail.limit; i++) expect((await invite(i)).status).toBe(404);
+    expect((await invite(100)).status).toBe(429);
     resetRateLimits();
     for (let i = 0; i < RULES.booking.limit; i++) await post({});
     expect((await post(booking)).status).toBe(429);

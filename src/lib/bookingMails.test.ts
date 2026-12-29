@@ -57,8 +57,20 @@ describe("Mails zu Buchungen", () => {
     expect(cancelled["kim@example.com"].text).toContain("Grund: Krankheit");
     expect(cancelled["kim@example.com"].text).toContain("Neuen Termin buchen: ");
     expect(cancelled["hanna@example.com"]).toBeUndefined();
+    expect(cancelled["gast@example.com"].text).toContain("Grund: Krankheit");
     const hidden = mailsFor({ type: "cancelled" }, { eventType: { ...booking.eventType, active: false } });
     expect(hidden["kim@example.com"].text).not.toContain("Neuen Termin buchen");
+  });
+
+  it("gibt den Grund des Kunden nur an die Gastgeber weiter", () => {
+    const mails = mailsFor({ type: "cancelled", reason: "Das Angebot der Konkurrenz ist besser" });
+    expect(mails["hanna@example.com"].text).toContain("Konkurrenz");
+    expect(mails["gast@example.com"].text).not.toContain("Konkurrenz");
+  });
+
+  it("lenkt Antworten zum jeweils anderen", () => {
+    const replies = Object.values(mailsFor({ type: "created" })).map(({ to, replyTo }) => [to, replyTo]);
+    expect(replies).toEqual([["kim@example.com", "hanna@example.com"], ["gast@example.com", "hanna@example.com"], ["hanna@example.com", "kim@example.com"]]);
   });
 
   it("zeigt dem Gastgeber die Antworten und nennt dem Kunden die Frist", () => {

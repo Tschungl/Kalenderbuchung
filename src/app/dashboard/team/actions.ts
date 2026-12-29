@@ -114,7 +114,7 @@ export const removeMember = formAction(async (membershipId: string, _formData: F
 export async function switchOrganization(orgId: string) {
   const { user } = await requireMember();
   const m = await db.membership.findUnique({
-    where: { userId_organizationId: { userId: user.id, organizationId: orgId } },
+    where: { userId_organizationId: { userId: user.id, organizationId: String(orgId) } },
   });
   if (!m) throw new UserError("Kein Mitglied dieser Organisation");
   (await cookies()).set(currentOrgCookie(orgId));

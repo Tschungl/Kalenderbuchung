@@ -11,6 +11,7 @@ const HOUR = 60 * MINUTE;
 export const RULES = {
   /** Freie Zeiten ansehen */
   slots: { limit: 240, windowMs: MINUTE },
+  logo: { limit: 240, windowMs: MINUTE },
   /** Buchen, pro Adresse und zusätzlich pro E-Mail */
   booking: { limit: 20, windowMs: 10 * MINUTE },
   bookingEmail: { limit: 10, windowMs: HOUR },

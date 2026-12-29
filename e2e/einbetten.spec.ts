@@ -31,7 +31,7 @@ test("Buchungsseite läuft eingebettet und als Fenster in einer fremden Webseite
   // Die fremde Seite erfährt von der Buchung
   await expect.poll(() => page.evaluate(() => (window as unknown as { booked?: { start: string } }).booked?.start)).toBeTruthy();
 
-  await page.getByRole("link", { name: "Termin im Fenster" }).click();
+  await page.getByRole("link", { name: "Termin im Fenster" }).press("Enter"); // der Rahmen darüber kann noch wachsen
   const popup = page.frameLocator("iframe").nth(1);
   await chooseTime(popup);
   await expect(popup.getByLabel("Name", { exact: true })).toHaveValue("Konrad");
@@ -48,7 +48,7 @@ test("Auf der englischen Fassung einer Webseite spricht die Buchungsseite Englis
     <a href="${baseURL}/${path}" data-kalender-popup data-kalender-lang="en">Book now</a><script src="${baseURL}/embed.js" async></script></html>`;
   await page.goto(siteUrl());
   await expect(page.frameLocator('iframe[title="Book an appointment"]').getByRole("heading", { name: "Choose a time" })).toBeVisible();
-  await page.getByRole("link", { name: "Book now" }).click();
+  await page.getByRole("link", { name: "Book now" }).press("Enter"); // der Rahmen darüber kann noch wachsen
   const dialog = page.getByRole("dialog", { name: "Book an appointment" });
   await expect(dialog.frameLocator("iframe").getByRole("heading", { name: "Choose a time" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();

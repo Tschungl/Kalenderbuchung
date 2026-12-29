@@ -21,7 +21,7 @@ export async function originalOf(request: BookingDetails, client: Prisma.Transac
   return client.booking.findFirst({ where: { id: request.rescheduledFromId, status: "CONFIRMED" }, include: BOOKING_DETAILS });
 }
 
-export const findRequest = (where: Prisma.BookingWhereInput) => db.booking.findFirst({ where, include: BOOKING_DETAILS });
+export const findRequest = (where: Prisma.BookingWhereUniqueInput) => db.booking.findUnique({ where, include: BOOKING_DETAILS });
 
 /** Sagt zu: Der Termin kommt in die Kalender, und alle Beteiligten bekommen die Bestätigung. */
 export async function confirmRequest(request: BookingDetails, by?: Partial<Actor>) {

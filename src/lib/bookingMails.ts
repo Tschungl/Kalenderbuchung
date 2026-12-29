@@ -3,7 +3,7 @@ import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
-import { renderMail, type Mail, type MailBrand, type MailContent } from "@/lib/mailLayout";
+import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
 
@@ -53,20 +53,21 @@ const isRequest = (event: BookingEvent): event is RequestEvent => event.type ===
 /** Wer etwas selbst getan hat, braucht darüber keine Mail */
 const doneBy = (event: BookingEvent) => ("approvedBy" in event ? event.approvedBy : "by" in event ? event.by : undefined)?.userId;
 
-/** Mails zu einem Ereignis an Kunde, mitgebuchte Gäste und Gastgeber. */
-export function bookingMails(b: MailBooking, event: BookingEvent): (Mail & { to: string })[] {
+/** Mails zu einem Ereignis an Kunde, mitgebuchte Gäste und Gastgeber. Antworten landen jeweils beim Gegenüber. */
+export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail[] {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   if (!customer) return [];
-  const mails: (Mail & { to: string })[] = [];
-  if (event.type !== "openRequest") mails.push({ to: customer.email, ...renderMail(forCustomer(b, event, customer), b.organization) });
+  const mails: AddressedMail[] = [];
+  const replyTo = b.hosts[0]?.email ?? undefined;
+  if (event.type !== "openRequest") mails.push({ to: customer.email, replyTo, ...renderMail(forCustomer(b, event, customer), b.organization) });
   if (!isRequest(event)) {
-    for (const guest of b.attendees.filter((a) => a !== customer)) mails.push({ to: guest.email, ...renderMail(forGuest(b, event, guest, customer), b.organization) });
+    for (const guest of b.attendees.filter((a) => a !== customer)) mails.push({ to: guest.email, replyTo, ...renderMail(forGuest(b, event, guest, customer), b.organization) });
   }
   for (const host of b.hosts) {
     // Erinnerungen stellt die Organisation ein, und auf eine Anfrage muss jemand antworten. Beides geht immer raus.
     const wanted = host.notifyBookings || event.type === "reminder" || isRequest(event);
     if (!host.email || !wanted || doneBy(event) === host.id) continue;
-    mails.push({ to: host.email, ...renderMail(forHost(b, event, host, customer), b.organization) });
+    mails.push({ to: host.email, replyTo: customer.email, ...renderMail(forHost(b, event, host, customer), b.organization) });
   }
   return mails;
 }
@@ -181,7 +182,8 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, gu
   const base = {
     lang: langOf(voiceOf(b.language, b.organization.salutation)),
     greeting: tx.hello(guest.name === guest.email ? undefined : guest.name),
-    facts: [...times(b, event, guest.timeZone, tx), ...(event.type === "cancelled" ? reasonFact(event, tx) : place(b, tx))],
+    // Was der Kunde als Grund angibt, ist nur für den Gastgeber gedacht
+    facts: [...times(b, event, guest.timeZone, tx), ...(event.type !== "cancelled" ? place(b, tx) : event.by ? reasonFact(event, tx) : [])],
   };
   switch (event.type) {
     case "created":
