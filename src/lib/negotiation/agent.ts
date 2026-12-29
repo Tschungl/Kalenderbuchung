@@ -7,17 +7,20 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { t } from "@/lib/salutation";
-import { emitWebhook } from "@/lib/integrations/webhooks";
+import { enqueue, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { randomUUID } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { appUrl, BookingError, createBooking } from "@/lib/booking";
-import { formatDateTime, sendMail } from "@/lib/mail";
+import { appUrl } from "@/lib/appUrl";
+import { BookingError, createBooking } from "@/lib/booking";
+import { formatDateTime } from "@/lib/mail";
+import { renderMail } from "@/lib/mailLayout";
 import { getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@/lib/slots";
 import { emailSchema } from "@/lib/validation";
 import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import {
   intakeActive,
+  intakeLines,
   intakeSummary,
   missingIntake,
   parseIntake,
@@ -278,44 +281,51 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const missingApproval = missingError(ctx);
       if (missingApproval) return missingApproval;
       const approvalToken = randomUUID();
-      await db.negotiation.update({
-        where: { id: ctx.negotiationId },
-        data: {
-          status: "AWAITING_APPROVAL",
-          pendingStart: new Date(start),
-          pendingReason: reason,
-          approvalToken,
-          intakeAnswers: ctx.answers as unknown as Prisma.InputJsonValue,
-          participants: ctx.participants as unknown as Prisma.InputJsonValue,
-        },
+      const { organization } = ctx.et;
+      const answers = intakeLines(ctx.answers, ctx.participants, ctx.intake);
+      const mails = ctx.et.hosts
+        .filter((h) => h.user.email)
+        .map(({ user }): NewJob => ({
+          kind: "mail",
+          payload: {
+            to: user.email!,
+            ...renderMail(
+              {
+                subject: `Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`,
+                title: "Eine Zeit wartet auf deine Freigabe",
+                greeting: t("DU").hello(user.name ?? undefined),
+                paragraphs: [`${ctx.customer.name} möchte "${ctx.et.title}" außerhalb der normalen Zeiten buchen.`],
+                facts: [
+                  { label: "Wann", value: formatDateTime(new Date(start), user.timeZone) },
+                  { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
+                  { label: "Begründung", value: reason || "keine angegeben" },
+                  ...(answers.length ? [{ label: "Vorabfragen", value: answers.join("\n") }] : []),
+                ],
+                action: { label: "Freigeben oder ablehnen", href: `${appUrl()}/verhandlung/freigabe/${approvalToken}` },
+              },
+              organization,
+            ),
+          },
+          expiresAt: new Date(start),
+        }));
+      const jobIds = await db.$transaction(async (tx) => {
+        await tx.negotiation.update({
+          where: { id: ctx.negotiationId },
+          data: {
+            status: "AWAITING_APPROVAL",
+            pendingStart: new Date(start),
+            pendingReason: reason,
+            approvalToken,
+            intakeAnswers: ctx.answers as unknown as Prisma.InputJsonValue,
+            participants: ctx.participants as unknown as Prisma.InputJsonValue,
+          },
+        });
+        const data = { eventTypeId: ctx.et.id, start, reason, customer: { name: ctx.customer.name, email: ctx.customer.email } };
+        return enqueue(tx, organization.id, [...mails, ...(await webhookJobs(tx, organization.id, [{ event: "negotiation.approval_requested", data }]))]);
       });
       ctx.status = "AWAITING_APPROVAL";
       ctx.proposals = [];
-      const hostEmails = ctx.et.hosts.map((h) => h.user.email).filter((e): e is string => !!e);
-      const hostTz = ctx.et.hosts[0]?.user.timeZone ?? "Europe/Berlin";
-      await Promise.all(
-        hostEmails.map((to) =>
-          sendMail(
-            to,
-            `Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`,
-            [
-              `${ctx.customer.name} (${ctx.customer.email}) möchte "${ctx.et.title}" außerhalb der normalen Zeiten buchen:`,
-              ``,
-              `Wann: ${formatDateTime(new Date(start), hostTz)}`,
-              `Begründung: ${reason || "keine angegeben"}`,
-              intakeSummary(ctx.answers, ctx.participants, ctx.intake),
-              ``,
-              `Freigeben oder ablehnen: ${appUrl()}/verhandlung/freigabe/${approvalToken}`,
-            ].join("\n"),
-          ).catch((e) => console.error("[negotiation] Freigabe-Mail fehlgeschlagen", e)),
-        ),
-      );
-      await emitWebhook(ctx.et.organizationId, "negotiation.approval_requested", {
-        eventTypeId: ctx.et.id,
-        start,
-        reason,
-        customer: { name: ctx.customer.name, email: ctx.customer.email },
-      });
+      await runSoon(jobIds);
       return JSON.stringify({ requested: true, when: label(start, ctx.customer.timeZone) });
     }
 
@@ -418,11 +428,31 @@ export class NegotiationError extends Error {
   }
 }
 
+/** Länger braucht eine Antwort nicht. Danach geht es weiter, auch wenn die App mittendrin neu gestartet ist. */
+const MAX_TURN_MS = 5 * 60_000;
+
 /**
  * Ein Gesprächsschritt. Mit `hidden` erscheint die Nachricht nicht im Verlauf
  * (z.B. der automatische Start der Vorabfragen).
+ *
+ * Immer nur einer zur Zeit: zwei Nachrichten gleichzeitig (z.B. aus zwei Tabs) könnten sonst zweimal
+ * buchen, und eine Antwort ginge verloren.
  */
 export async function runNegotiationTurn(negotiationId: string, customerText: string, opts: { hidden?: boolean } = {}) {
+  const now = new Date();
+  const { count } = await db.negotiation.updateMany({
+    where: { id: negotiationId, OR: [{ busyUntil: null }, { busyUntil: { lt: now } }] },
+    data: { busyUntil: new Date(now.getTime() + MAX_TURN_MS) },
+  });
+  if (!count) throw new NegotiationError("Die letzte Nachricht wird noch beantwortet. Bitte einen Moment warten.", 409);
+  try {
+    return await runTurn(negotiationId, customerText, opts);
+  } finally {
+    await db.negotiation.updateMany({ where: { id: negotiationId }, data: { busyUntil: null } });
+  }
+}
+
+async function runTurn(negotiationId: string, customerText: string, opts: { hidden?: boolean }) {
   const neg = await db.negotiation.findUnique({ where: { id: negotiationId } });
   if (!neg) throw new NegotiationError("Verhandlung nicht gefunden", 404);
   if (neg.status === "BOOKED" || neg.status === "CLOSED") throw new NegotiationError("Diese Verhandlung ist abgeschlossen.");
@@ -464,7 +494,7 @@ export async function runNegotiationTurn(negotiationId: string, customerText: st
 
   let replyText = "";
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await anthropic().beta.messages.create({
+    const answer = anthropic().beta.messages.create({
       model: NEGOTIATION_MODEL,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -474,6 +504,15 @@ export async function runNegotiationTurn(negotiationId: string, customerText: st
       tools: intakeActive(intake) ? [...TOOLS, ...INTAKE_TOOLS] : TOOLS,
       messages,
     });
+    let response: Awaited<typeof answer>;
+    try {
+      response = await answer;
+    } catch (err) {
+      // Ist der Termin schon gebucht oder angefragt, darf ein Ausfall danach das nicht verschweigen
+      if (ctx.status === "OPEN") throw err;
+      console.error("[negotiation] Antwort nach Buchung ausgeblieben", err);
+      break;
+    }
 
     if (response.stop_reason === "refusal") {
       replyText = t(et.organization.salutation).refusalFallback;
@@ -510,10 +549,8 @@ export async function runNegotiationTurn(negotiationId: string, customerText: st
   }
 
   if (!replyText) {
-    replyText =
-      ctx.status === "BOOKED"
-        ? t(et.organization.salutation).bookedFallback
-        : t(et.organization.salutation).retryFallback;
+    const tx = t(et.organization.salutation);
+    replyText = ctx.status === "BOOKED" ? tx.bookedFallback : ctx.status === "AWAITING_APPROVAL" ? tx.waitingForHost : tx.retryFallback;
   }
 
   transcript.push({

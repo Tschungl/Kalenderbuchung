@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CancelBookingButton } from "@/components/CancelBookingButton";
 import { BrandedPage, OrgMark } from "@/components/BrandedPage";
+import { bookingPageUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 
@@ -48,7 +49,13 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
                 Dieser Termin wurde verschoben. <Link href={`/booking/${replacement.manageToken}`} className="underline">Zum neuen Termin</Link>
               </p>
             ) : (
-              <p className="font-medium text-bad">Dieser Termin wurde abgesagt.</p>
+              <>
+                <div>
+                  <p className="font-medium text-bad">Dieser Termin wurde abgesagt.</p>
+                  {booking.cancelReason && <p className="mt-1 whitespace-pre-line text-soft">Grund: {booking.cancelReason}</p>}
+                </div>
+                {booking.eventType.active && <a href={bookingPageUrl(org, booking.eventType.slug)} className="btn">Neuen Termin buchen</a>}
+              </>
             )
           ) : (
             !isPast && (

@@ -2,7 +2,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { appUrl } from "@/lib/booking";
+import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { canManage, requireMember } from "@/lib/session";
 import { changeRole, inviteMember, removeMember, revokeInvitation } from "./actions";
@@ -63,6 +63,9 @@ export default async function TeamPage() {
             (a) => !!a.refresh_token && (a.provider === "google" ? !!a.scope?.includes("calendar") : !!a.scope?.toLowerCase().includes("calendars")),
           );
           const calendarOk = !!cal;
+          const self = m.id === me.id;
+          // Inhaber dürfen nur von Inhabern geändert werden
+          const editable = manager && (m.role !== "OWNER" || me.role === "OWNER");
           return (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
               <Avatar name={m.user.name ?? m.user.email ?? "?"} className="h-10 w-10 text-sm" />
@@ -77,28 +80,41 @@ export default async function TeamPage() {
                   )}
                 </p>
               </div>
-              {manager ? (
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {editable ? (
                   <ActionForm action={changeRole.bind(null, m.id)} className="flex flex-wrap items-center gap-2">
-                    <select className="input w-auto" aria-label="Rolle" name="role" defaultValue={m.role}>
+                    <select className="input w-auto" aria-label={`Rolle von ${m.user.name ?? m.user.email}`} name="role" defaultValue={m.role}>
                       <option value="MEMBER">Mitglied</option>
                       <option value="ADMIN">Admin</option>
-                      <option value="OWNER">Inhaber</option>
+                      {me.role === "OWNER" && <option value="OWNER">Inhaber</option>}
                     </select>
                     <SubmitButton className="btn-secondary">Rolle ändern</SubmitButton>
                   </ActionForm>
+                ) : (
+                  <span className="text-sm text-muted">{ROLE_LABEL[m.role]}</span>
+                )}
+                {self ? (
                   <ConfirmButton
                     action={removeMember.bind(null, m.id)}
-                    label="Entfernen"
+                    label="Team verlassen"
                     className="btn-secondary text-bad"
-                    title={`${m.user.name ?? m.user.email} entfernen?`}
-                    text="Die Person verliert den Zugang und wird aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
-                    confirmLabel="Mitglied entfernen"
+                    title={`${org.name} verlassen?`}
+                    text="Du verlierst den Zugang und wirst aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
+                    confirmLabel="Team verlassen"
                   />
-                </div>
-              ) : (
-                <span className="text-sm text-muted">{ROLE_LABEL[m.role]}</span>
-              )}
+                ) : (
+                  editable && (
+                    <ConfirmButton
+                      action={removeMember.bind(null, m.id)}
+                      label="Entfernen"
+                      className="btn-secondary text-bad"
+                      title={`${m.user.name ?? m.user.email} entfernen?`}
+                      text="Die Person verliert den Zugang und wird aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
+                      confirmLabel="Mitglied entfernen"
+                    />
+                  )
+                )}
+              </div>
             </div>
           );
         })}

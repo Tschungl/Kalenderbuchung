@@ -102,6 +102,23 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(last.proposals).toHaveLength(1); // erfundene Zeit wurde verworfen
   });
 
+  it("beantwortet immer nur eine Nachricht auf einmal", async () => {
+    create.mockClear();
+    let release = () => {};
+    create.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve(text("Gern.")))));
+    const first = runNegotiationTurn(negId, "Geht auch Dienstag?");
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await expect(runNegotiationTurn(negId, "Hallo?")).rejects.toMatchObject({ status: 409 });
+    release();
+    const { transcript } = await first;
+    expect(transcript.at(-1)?.text).toBe("Gern.");
+    expect(transcript.some((e) => e.text === "Hallo?")).toBe(false);
+    // Auch nach einem Ausfall geht es weiter
+    create.mockRejectedValueOnce(new Error("überlastet"));
+    await expect(runNegotiationTurn(negId, "Noch da?")).rejects.toThrow("überlastet");
+    expect((await db.negotiation.findUniqueOrThrow({ where: { id: negId } })).busyUntil).toBeNull();
+  });
+
   it("bucht keine Freigabe-Zeit direkt, sondern fragt den Gastgeber", async () => {
     const neg = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
     const approvalSlot = (neg.knownSlots as { start: string; kind: string }[]).find((s) => s.kind === "approval")!;
@@ -112,11 +129,12 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
         bookResult = messages.at(-1).content[0].content;
         return toolUse("t4", "request_host_approval", { start: approvalSlot.start, reason: "Nur abends Zeit" });
       })
-      .mockResolvedValueOnce(text("Ich frage beim Gastgeber nach."));
+      .mockRejectedValueOnce(new Error("Ausfall nach der Anfrage"));
 
     const res = await runNegotiationTurn(negId, "Dann die Abendzeit bitte.");
     expect(bookResult).toContain("Zustimmung");
     expect(res.status).toBe("AWAITING_APPROVAL");
+    expect(res.transcript.at(-1)?.text).toContain("fragen beim Gastgeber nach"); // trotz Ausfall die richtige Auskunft
     expect(await db.booking.count({ where: { hostId: userId } })).toBe(0);
   });
 

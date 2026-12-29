@@ -8,11 +8,11 @@ import { deleteEventType, updateEventType } from "../../actions";
 export default async function EditEventTypePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { org } = await requireMember();
-  const eventType = await db.eventType.findFirst({ where: { id, organizationId: org.id }, include: { hosts: true } });
+  const eventType = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, include: { hosts: true } });
   if (!eventType) notFound();
-  const [members, bookingCount] = await Promise.all([
+  const [members, upcoming] = await Promise.all([
     db.user.findMany({ where: { memberships: { some: { organizationId: org.id } } }, select: { id: true, name: true, email: true } }),
-    db.booking.count({ where: { eventTypeId: id } }),
+    db.booking.count({ where: { eventTypeId: id, status: "CONFIRMED", startTime: { gt: new Date() } } }),
   ]);
   return (
     <div className="space-y-6">
@@ -29,9 +29,9 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         className="btn-secondary text-bad"
         title={`„${eventType.title}“ löschen?`}
         text={
-          bookingCount > 0
-            ? `Dabei werden auch ${bookingCount.toLocaleString("de-DE")} Buchungen aus der Übersicht und der Statistik gelöscht. Das lässt sich nicht rückgängig machen. Zum Pausieren genügt es, den Meeting-Typ auszublenden.`
-            : "Das lässt sich nicht rückgängig machen."
+          "Die Buchungsseite und alle Links darauf funktionieren dann nicht mehr. Bisherige Buchungen bleiben in der Übersicht und der Statistik." +
+          (upcoming > 0 ? ` ${upcoming === 1 ? "Ein kommender Termin findet" : `${upcoming.toLocaleString("de-DE")} kommende Termine finden`} weiterhin statt.` : "") +
+          " Zum Pausieren genügt es, den Meeting-Typ auszublenden."
         }
         confirmLabel="Endgültig löschen"
       />

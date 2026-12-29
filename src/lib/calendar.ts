@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { cancelGoogleEvent, createGoogleEvent, getGoogleBusy, type CreateEventInput } from "@/lib/google";
+import type { IgnoredEvent } from "@/lib/ignoredEvent";
 import { MS_PROVIDER, cancelMicrosoftEvent, createMicrosoftEvent, getMicrosoftBusy } from "@/lib/microsoft";
 
 /**
@@ -39,25 +40,27 @@ export function pickProvider(accounts: { provider: string }[]): CalendarProvider
   return "google";
 }
 
-export async function getBusy(userId: string, from: Date, to: Date, provider?: CalendarProvider): Promise<Interval[]> {
+/** Fragt den Kalender frisch ab. `ignore` = Termin, der gerade verschoben wird und deshalb nicht zählt. */
+export async function getBusy(userId: string, from: Date, to: Date, provider?: CalendarProvider, ignore?: IgnoredEvent): Promise<Interval[]> {
   if (demoCalendar()) return demoBusy(from, to);
-  return (provider ?? (await providerFor(userId))) === "microsoft" ? getMicrosoftBusy(userId, from, to) : getGoogleBusy(userId, from, to);
+  const load = (provider ?? (await providerFor(userId))) === "microsoft" ? getMicrosoftBusy : getGoogleBusy;
+  return load(userId, from, to, ignore);
 }
 
 export async function createCalendarEvent(input: CreateEventInput) {
   if (demoCalendar()) {
     const code = input.requestId.replace(/[^a-z]/g, "").slice(0, 10).padEnd(10, "x");
-    return { eventId: `demo-${input.requestId}`, meetUrl: input.withMeet ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7, 10)}` : null, provider: "google" as const };
+    return { eventId: `demo-${input.requestId}`, uid: null, meetUrl: input.withMeet ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7, 10)}` : null, provider: "google" as const };
   }
   const provider = await providerFor(input.organizerUserId);
   const result = provider === "microsoft" ? await createMicrosoftEvent(input) : await createGoogleEvent(input);
   return { ...result, provider };
 }
 
-export async function cancelCalendarEvent(userId: string, eventId: string, provider: string) {
+export async function cancelCalendarEvent(userId: string, eventId: string, provider: string, calendarId?: string) {
   if (demoCalendar() || eventId.startsWith("demo-")) return;
   if (provider === "microsoft") return cancelMicrosoftEvent(userId, eventId);
-  return cancelGoogleEvent(userId, eventId);
+  return cancelGoogleEvent(userId, eventId, calendarId);
 }
 
 export const PROVIDER_LABEL: Record<string, string> = { google: "Google Kalender", microsoft: "Outlook / Microsoft 365" };

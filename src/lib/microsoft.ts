@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
-import type { CreateEventInput } from "@/lib/google";
+import type { CreateEventInput, CreatedEvent } from "@/lib/google";
+import { isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
 /**
@@ -71,18 +72,26 @@ async function graph<T>(userId: string, path: string, init: RequestInit = {}): P
 /** Graph liefert UTC-Zeiten ohne "Z". */
 const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
 
-type CalendarViewItem = { showAs?: string; isCancelled?: boolean; start: { dateTime: string }; end: { dateTime: string } };
+type CalendarViewItem = {
+  id?: string;
+  iCalUId?: string;
+  showAs?: string;
+  isCancelled?: boolean;
+  start: { dateTime: string };
+  end: { dateTime: string };
+};
 
-/** Belegt-Zeiten aus dem Outlook-Kalender (alles außer "frei"). */
-export async function getMicrosoftBusy(userId: string, timeMin: Date, timeMax: Date): Promise<Interval[]> {
+/** Belegt-Zeiten aus dem Outlook-Kalender (alles außer "frei"). Mit `ignore` zählt dieser eine Termin nicht als belegt. */
+export async function getMicrosoftBusy(userId: string, timeMin: Date, timeMax: Date, ignore?: IgnoredEvent): Promise<Interval[]> {
   const busy: Interval[] = [];
   let path: string | null =
     `/me/calendarView?startDateTime=${encodeURIComponent(timeMin.toISOString())}` +
-    `&endDateTime=${encodeURIComponent(timeMax.toISOString())}&$select=showAs,isCancelled,start,end&$top=200`;
+    `&endDateTime=${encodeURIComponent(timeMax.toISOString())}&$select=id,iCalUId,showAs,isCancelled,start,end&$top=200`;
   for (let page = 0; path && page < 10; page++) {
     const res: { value: CalendarViewItem[]; "@odata.nextLink"?: string } = await graph(userId, path);
     for (const e of res.value) {
       if (e.isCancelled || e.showAs === "free" || e.showAs === "workingElsewhere") continue;
+      if (ignore && isIgnored(ignore, e.id, e.iCalUId)) continue;
       busy.push({ start: utc(e.start.dateTime), end: utc(e.end.dateTime) });
     }
     path = res["@odata.nextLink"]?.replace(GRAPH, "") ?? null;
@@ -90,10 +99,10 @@ export async function getMicrosoftBusy(userId: string, timeMin: Date, timeMax: D
   return busy;
 }
 
-type GraphEvent = { id: string; onlineMeeting?: { joinUrl?: string } | null; webLink?: string };
+type GraphEvent = { id: string; iCalUId?: string; onlineMeeting?: { joinUrl?: string } | null; webLink?: string };
 
 /** Termin im Outlook-Kalender anlegen; Outlook verschickt die Einladungen. Mit Video = Teams-Link. */
-export async function createMicrosoftEvent(input: CreateEventInput) {
+export async function createMicrosoftEvent(input: CreateEventInput): Promise<CreatedEvent> {
   const body = (online: boolean) =>
     JSON.stringify({
       subject: input.summary,
@@ -115,12 +124,17 @@ export async function createMicrosoftEvent(input: CreateEventInput) {
     if (!input.withMeet || (err as { status?: number }).status !== 400) throw err;
     event = await graph<GraphEvent>(input.organizerUserId, calendarPath, { method: "POST", body: body(false) });
   }
-  return { eventId: event.id, meetUrl: event.onlineMeeting?.joinUrl ?? null };
+  return { eventId: event.id, meetUrl: event.onlineMeeting?.joinUrl ?? null, uid: event.iCalUId };
 }
 
 export async function cancelMicrosoftEvent(userId: string, eventId: string) {
-  await graph(userId, `/me/events/${encodeURIComponent(eventId)}/cancel`, {
-    method: "POST",
-    body: JSON.stringify({ comment: "Der Termin wurde abgesagt." }),
-  });
+  try {
+    await graph(userId, `/me/events/${encodeURIComponent(eventId)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ comment: "Der Termin wurde abgesagt." }),
+    });
+  } catch (err) {
+    // Hat der Gastgeber den Termin schon selbst gelöscht, ist nichts mehr zu tun
+    if ((err as { status?: number }).status !== 404) throw err;
+  }
 }

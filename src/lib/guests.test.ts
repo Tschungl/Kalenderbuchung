@@ -29,6 +29,7 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
   let etId = "";
   const day = new Date(Date.now() + 15 * 86400_000);
   while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1);
+  const mailTo = (address: string) => mail.sendMail.mock.calls.find(([to]) => to === address)!;
   const at = (h: number) => new Date(`${day.toISOString().slice(0, 10)}T${String(h).padStart(2, "0")}:00:00Z`);
 
   beforeAll(async () => {
@@ -72,14 +73,13 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
         { email: "cara@firma.de", displayName: undefined },
       ]),
     );
-    const recipients = mail.sendMail.mock.calls.map((c) => c[0]);
-    expect(recipients).toEqual(["kundin@firma.de", "ben@firma.de", "cara@firma.de"]);
-    const benMail = mail.sendMail.mock.calls[1];
+    expect(mail.sendMail.mock.calls.map(([to]) => to).sort()).toEqual(["ben@firma.de", "cara@firma.de", `gst-${suffix}@example.com`, "kundin@firma.de"]);
+    const benMail = mailTo("ben@firma.de");
     expect(benMail[1]).toContain("Einladung: Beratung");
     // Standard-Anrede der Organisation ist "Sie"
     expect(benMail[2]).toContain("Guten Tag Ben Kollege");
     expect(benMail[2]).toContain("Kundin hat Sie");
-    expect(mail.sendMail.mock.calls[0][2]).toContain('Ihr Termin "Beratung"');
+    expect(mailTo("kundin@firma.de")[2]).toContain('Ihr Termin "Beratung"');
     const attendees = await db.attendee.findMany({ where: { bookingId: booking.id, isGuest: true }, orderBy: { email: "asc" } });
     expect(attendees.map((a) => a.name)).toEqual(["Ben Kollege", "cara@firma.de"]);
   });
@@ -89,9 +89,9 @@ describe.skipIf(!hasDb)("Kollegen mit einladen", async () => {
     const et = (await loadEventTypeById(etId))!;
     mail.sendMail.mockClear();
     await createBooking(et, { start: at(12), name: "Kim", email: "kim@firma.de", timeZone: "UTC", guests: ["lea@firma.de"] });
-    expect(mail.sendMail.mock.calls[0][2]).toContain('Hallo Kim,');
-    expect(mail.sendMail.mock.calls[0][2]).toContain('dein Termin "Beratung"');
-    expect(mail.sendMail.mock.calls[1][2]).toContain("Kim hat dich");
+    expect(mailTo("kim@firma.de")[2]).toContain('Hallo Kim,');
+    expect(mailTo("kim@firma.de")[2]).toContain('dein Termin "Beratung"');
+    expect(mailTo("lea@firma.de")[2]).toContain("Kim hat dich");
     await db.organization.update({ where: { id: orgId }, data: { salutation: "SIE" } });
   });
 

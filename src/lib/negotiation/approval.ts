@@ -1,8 +1,11 @@
 import { intakeActive, intakeSummary, parseIntake, type IntakeAnswer, type Participant } from "./intake";
 import { t } from "@/lib/salutation";
 import { db } from "@/lib/db";
-import { appUrl, BookingError, createBooking } from "@/lib/booking";
-import { formatDateTime, sendMail } from "@/lib/mail";
+import { appUrl } from "@/lib/appUrl";
+import { BookingError, createBooking } from "@/lib/booking";
+import { enqueueAndRun } from "@/lib/jobs";
+import { formatDateTime } from "@/lib/mail";
+import { renderMail } from "@/lib/mailLayout";
 import { loadEventTypeById } from "@/lib/slots";
 import { parseRules } from "./rules";
 import type { TranscriptEntry } from "./agent";
@@ -35,7 +38,6 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
   });
   if (!claimed.count) return "erledigt";
   const when = formatDateTime(neg.pendingStart, neg.timeZone);
-  const link = `${appUrl()}/verhandlung/${neg.token}`;
 
   if (approve) {
     try {
@@ -83,15 +85,17 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     data: { status: "DECLINED", pendingStart: null },
   });
   await addSystemNote(neg.id, neg.transcript, `Die Zeit ${when} ist leider nicht möglich.`);
-  await sendMail(
-    neg.customerEmail,
-    `Termin am ${when} leider nicht möglich`,
-    [
-      t(et.organization.salutation).hello(neg.customerName),
-      ``,
-      t(et.organization.salutation).declined(et.title, when),
-      t(et.organization.salutation).findOtherTime(link),
-    ].join("\n"),
-  ).catch((e) => console.error("[negotiation] Absage-Mail fehlgeschlagen", e));
+  const tx = t(et.organization.salutation);
+  const mail = renderMail(
+    {
+      subject: `Termin am ${when} leider nicht möglich`,
+      title: "Diese Zeit geht leider nicht",
+      greeting: tx.hello(neg.customerName),
+      paragraphs: [tx.declined(et.title, when)],
+      action: { label: "Andere Zeit finden", href: `${appUrl()}/verhandlung/${neg.token}` },
+    },
+    et.organization,
+  );
+  await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, ...mail } }]);
   return approve ? "belegt" : "abgelehnt";
 }

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "crypto";
+import { createHmac, randomBytes, randomUUID } from "crypto";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import { postToCustomer } from "@/lib/security/outbound";
@@ -53,22 +53,16 @@ export function bookingPayload(b: BookingForPayload) {
 }
 
 /**
- * Löst ein Ereignis für alle passenden Webhooks der Organisation aus.
- * Fehler werden protokolliert, aber nie an den Aufrufer weitergereicht:
- * eine kaputte Kunden-URL darf keine Buchung verhindern.
+ * Schickt ein Ereignis an einen Webhook und protokolliert das Ergebnis. Liefert den Fehlertext oder null.
+ * Bei einer Wiederholung bleibt `deliveryId` gleich, damit Empfänger doppelte Ereignisse erkennen.
  */
-export async function emitWebhook(organizationId: string, event: WebhookEvent, data: unknown) {
-  try {
-    const hooks = await db.webhook.findMany({ where: { organizationId, active: true, events: { has: event } } });
-    await Promise.all(hooks.map((h) => deliverWebhook(h, event, data)));
-  } catch (err) {
-    console.error("[webhook] Auslösen fehlgeschlagen", err);
-  }
-}
-
-/** Schickt ein Ereignis an einen Webhook und protokolliert das Ergebnis. Liefert den Fehlertext oder null. */
-export async function deliverWebhook(hook: { id: string; url: string; secret: string }, event: string, data: unknown) {
-  const body = JSON.stringify({ event, createdAt: new Date().toISOString(), data });
+export async function deliverWebhook(
+  hook: { id: string; url: string; secret: string },
+  event: string,
+  data: unknown,
+  { createdAt = new Date().toISOString(), deliveryId = randomUUID() }: { createdAt?: string; deliveryId?: string } = {},
+) {
+  const body = JSON.stringify({ event, createdAt, data });
   let statusCode: number | null = null;
   let error: string | null = null;
   try {
@@ -76,6 +70,7 @@ export async function deliverWebhook(hook: { id: string; url: string; secret: st
       "Content-Type": "application/json",
       "User-Agent": "Kalenderbuchung-Webhook/1",
       "X-Kalender-Event": event,
+      "X-Kalender-Delivery": deliveryId,
       "X-Kalender-Signature": signPayload(decryptSecret(hook.secret), body, Math.floor(Date.now() / 1000)),
     });
     if (statusCode < 200 || statusCode > 299) error = `HTTP ${statusCode}`;

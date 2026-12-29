@@ -12,6 +12,7 @@ export function ConfirmButton({
   text,
   confirmLabel,
   className = "btn-secondary",
+  children,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   label: string;
@@ -19,6 +20,8 @@ export function ConfirmButton({
   text: string;
   confirmLabel: string;
   className?: string;
+  /** Weitere Eingaben im Dialog */
+  children?: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -45,6 +48,7 @@ export function ConfirmButton({
           <ActionForm action={action} onSuccess={() => dialog.current?.close()}>
             <h2 id={titleId} className="text-lg font-bold">{title}</h2>
             <p className="mt-2 whitespace-normal text-sm font-normal text-soft">{text}</p>
+            {children}
             <div className="mb-2 mt-6 flex justify-end gap-2">
               <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Abbrechen</button>
               <SubmitButton className="btn-danger" busy="Einen Moment…">{confirmLabel}</SubmitButton>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSlots, pickRoundRobinHost, workingIntervals, type WeeklyHours } from "./availability";
+import { collides, computeSlots, rankRoundRobin, workingIntervals, type RoundRobinHost, type WeeklyHours } from "./availability";
 
 const weekly: WeeklyHours = { "1": [{ start: "09:00", end: "12:00" }] }; // nur Montag 9-12
 // Montag, 7. Dezember 2026 (Winterzeit, Berlin = UTC+1)
@@ -113,14 +113,114 @@ describe("computeSlots", () => {
   });
 });
 
-describe("pickRoundRobinHost", () => {
-  it("nimmt den Gastgeber mit den wenigsten Buchungen", () => {
-    expect(
-      pickRoundRobinHost([
-        { id: "a", weight: 1, bookingCount: 5 },
-        { id: "b", weight: 1, bookingCount: 2 },
-      ]),
-    ).toBe("b");
+describe("Pufferzeiten", () => {
+  const at = (time: string) => new Date(`2026-12-07T${time}:00Z`);
+  const starts = (q: Partial<Parameters<typeof computeSlots>[0]>, busy: Parameters<typeof collides>[1]) =>
+    computeSlots({
+      durationMin: 30,
+      stepMin: 15,
+      rangeStart: monday,
+      rangeEnd: nextDay,
+      now,
+      mode: "SINGLE",
+      hosts: [{ id: "a", timeZone: "Europe/Berlin", weekly, busy }],
+      ...q,
+    }).map((s) => s.start.toISOString().slice(11, 16));
+
+  it("gelten auch, wenn nur der Meeting-Typ des bestehenden Termins sie hat", () => {
+    // Bestehender Termin 9:00 bis 9:30 UTC mit 30 Minuten Nachbereitung, der neue hat keine Puffer
+    const busy = [{ start: at("09:00"), end: at("09:30"), bufferAfterMin: 30 }];
+    expect(starts({}, busy)).toEqual(["08:00", "08:15", "08:30", "10:00", "10:15", "10:30"]);
+  });
+
+  it("zählen zwischen zwei Terminen nicht doppelt", () => {
+    const busy = [{ start: at("09:00"), end: at("09:30"), bufferBeforeMin: 15, bufferAfterMin: 15 }];
+    expect(starts({ bufferBeforeMin: 15, bufferAfterMin: 15 }, busy)).toEqual(["08:00", "08:15", "09:45", "10:00", "10:15", "10:30"]);
+  });
+
+  it("gelten für einen einzelnen geprüften Termin genauso", () => {
+    const busy = [{ start: at("09:00"), end: at("09:30") }];
+    expect(collides({ start: at("09:30"), end: at("10:00") }, busy)).toBe(false);
+    expect(collides({ start: at("09:30"), end: at("10:00"), bufferBeforeMin: 5 }, busy)).toBe(true);
+    expect(collides({ start: at("08:30"), end: at("09:00"), bufferAfterMin: 5 }, busy)).toBe(true);
+  });
+});
+
+describe("Zeitraster", () => {
+  const berlin = (weekly: WeeklyHours, durationMin: number, stepMin = durationMin) =>
+    computeSlots({
+      durationMin,
+      stepMin,
+      rangeStart: monday,
+      rangeEnd: nextDay,
+      now,
+      mode: "SINGLE",
+      hosts: [{ id: "a", timeZone: "Europe/Berlin", weekly, busy: [] }],
+    }).map((s) => s.start.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }));
+
+  it("beginnt mit der Arbeitszeit, auch bei Schritten, die nicht in die Stunde passen", () => {
+    expect(berlin(weekly, 45)).toEqual(["09:00", "09:45", "10:30", "11:15"]);
+    expect(berlin({ "1": [{ start: "09:10", end: "12:00" }] }, 50)).toEqual(["09:10", "10:00", "10:50"]);
+  });
+
+  it("beginnt nach der Mittagspause neu", () => {
+    expect(berlin({ "1": [{ start: "09:00", end: "11:00" }, { start: "12:30", end: "14:45" }] }, 45)).toEqual(["09:00", "09:45", "12:30", "13:15", "14:00"]);
+  });
+
+  it("lässt Termine über die Grenze zweier anschließender Zeitfenster zu", () => {
+    expect(berlin({ "1": [{ start: "09:00", end: "10:30" }, { start: "10:30", end: "12:00" }] }, 60)).toEqual(["09:00", "10:00", "10:30"]);
+  });
+
+  it("rechnet 23:59 als Ende des Tages", () => {
+    expect(berlin({ "1": [{ start: "22:00", end: "23:59" }] }, 60)).toEqual(["22:00", "23:00"]);
+  });
+
+  it("richtet sich beim Kollektiv nach der gemeinsamen Arbeitszeit", () => {
+    const slots = computeSlots({
+      durationMin: 60,
+      stepMin: 60,
+      rangeStart: monday,
+      rangeEnd: nextDay,
+      now,
+      mode: "COLLECTIVE",
+      hosts: [
+        { id: "a", timeZone: "Europe/Berlin", weekly, busy: [] },
+        { id: "b", timeZone: "Europe/Berlin", weekly: { "1": [{ start: "09:30", end: "12:00" }] }, busy: [] },
+      ],
+    });
+    expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["08:30", "09:30"]);
+  });
+});
+
+describe("Verteilung im Team (Round Robin)", () => {
+  /** Vergibt Termine nacheinander und zählt, wer wie viele bekommt. */
+  function assign(hosts: RoundRobinHost[], count: number, free = hosts.map((h) => h.id)) {
+    const got: Record<string, number> = {};
+    for (let i = 0; i < count; i++) {
+      const [next] = rankRoundRobin(hosts, free);
+      hosts.find((h) => h.id === next.id)!.turn = next.nextTurn;
+      got[next.id] = (got[next.id] ?? 0) + 1;
+    }
+    return got;
+  }
+
+  it("wechselt reihum", () => {
+    expect(assign([{ id: "a", weight: 1, turn: 0 }, { id: "b", weight: 1, turn: 0 }, { id: "c", weight: 1, turn: 0 }], 9)).toEqual({ a: 3, b: 3, c: 3 });
+  });
+
+  it("verteilt nach Gewichtung", () => {
+    expect(assign([{ id: "a", weight: 3, turn: 0 }, { id: "b", weight: 1, turn: 0 }], 40)).toEqual({ a: 30, b: 10 });
+  });
+
+  it("überhäuft weder neue Leute noch Rückkehrer aus dem Urlaub", () => {
+    const hosts = [{ id: "a", weight: 1, turn: 0 }, { id: "b", weight: 1, turn: 0 }];
+    assign(hosts, 100, ["a"]); // b ist im Urlaub
+    hosts.push({ id: "neu", weight: 1, turn: 0 });
+    expect(assign(hosts, 30)).toEqual({ a: 10, b: 10, neu: 10 });
+  });
+
+  it("berücksichtigt nur, wer zur Zeit frei ist", () => {
+    expect(rankRoundRobin([{ id: "a", weight: 1, turn: 0 }, { id: "b", weight: 1, turn: 5 }], ["b"]).map((h) => h.id)).toEqual(["b"]);
   });
 });
 
@@ -166,14 +266,5 @@ describe("Teams", () => {
       "2026-12-07T09:00:00.000Z",
       "2026-12-07T10:00:00.000Z",
     ]);
-  });
-
-  it("Round Robin berücksichtigt die Gewichtung", () => {
-    expect(
-      pickRoundRobinHost([
-        { id: "a", weight: 3, bookingCount: 4 }, // 1,33 pro Gewicht
-        { id: "b", weight: 1, bookingCount: 2 }, // 2 pro Gewicht
-      ]),
-    ).toBe("a");
   });
 });

@@ -29,9 +29,12 @@ const SIE = {
     `${booker} hat Sie zum Termin "${title}" mit ${host} eingeladen.${rescheduled ? " Der Termin wurde verschoben." : ""}`,
   guestCalendarNote: (booker: string) =>
     `Die Einladung für Ihren Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  cancelledByYou: (title: string, host: string) => `Sie haben den Termin "${title}" mit ${host} abgesagt.`,
+  cancelledByHost: (title: string, host: string) => `Ihr Termin "${title}" mit ${host} wurde leider abgesagt.`,
+  guestCancelled: (title: string, host: string) => `der Termin "${title}" mit ${host}, zu dem Sie eingeladen waren, wurde abgesagt.`,
+  guestCannotChange: (booker: string) => `Verschieben oder absagen kann ${booker}. Wenn Sie nicht teilnehmen können, geben Sie bitte dort Bescheid.`,
   reminder: (title: string, org: string) => `wir erinnern Sie an den Termin "${title}" (${org}).`,
   declined: (title: string, when: string) => `die angefragte Zeit für "${title}" (${when}) ist leider nicht möglich.`,
-  findOtherTime: (link: string) => `Hier können Sie direkt eine andere Zeit finden: ${link}`,
   invitedAlso: (names: string) => `Eine Kalendereinladung ist unterwegs, auch an ${names}.`,
   aiAddress: "Sprich den Kunden mit „Sie“ an (förmlich).",
 };
@@ -58,9 +61,12 @@ const DU: Texts = {
   guestInvited: (booker, title, host, rescheduled) =>
     `${booker} hat dich zum Termin "${title}" mit ${host} eingeladen.${rescheduled ? " Der Termin wurde verschoben." : ""}`,
   guestCalendarNote: (booker) => `Die Einladung für deinen Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
+  cancelledByYou: (title, host) => `du hast den Termin "${title}" mit ${host} abgesagt.`,
+  cancelledByHost: (title, host) => `dein Termin "${title}" mit ${host} wurde leider abgesagt.`,
+  guestCancelled: (title, host) => `der Termin "${title}" mit ${host}, zu dem du eingeladen warst, wurde abgesagt.`,
+  guestCannotChange: (booker) => `Verschieben oder absagen kann ${booker}. Wenn du nicht teilnehmen kannst, gib bitte dort Bescheid.`,
   reminder: (title, org) => `kurze Erinnerung an den Termin "${title}" (${org}).`,
   declined: (title, when) => `die angefragte Zeit für "${title}" (${when}) ist leider nicht möglich.`,
-  findOtherTime: (link) => `Hier kannst du direkt eine andere Zeit finden: ${link}`,
   invitedAlso: (names) => `Eine Kalendereinladung ist unterwegs, auch an ${names}.`,
   aiAddress: "Duze den Kunden (persönlich, aber höflich).",
 };

@@ -75,6 +75,17 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect((graphCall?.init?.headers as Record<string, string>).Authorization).toBe("Bearer neu");
   });
 
+  it("lässt beim Verschieben den alten Termin weg", async () => {
+    const day = [new Date("2030-03-04T00:00:00Z"), new Date("2030-03-05T00:00:00Z")] as const;
+    const ignore = { start: day[0], end: day[1], eventId: null, uid: "alt" };
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      Response.json({
+        value: ["alt", "anderer"].map((iCalUId) => ({ iCalUId, showAs: "busy", start: { dateTime: "2030-03-04T09:00:00" }, end: { dateTime: "2030-03-04T10:00:00" } })),
+      }),
+    );
+    expect(await ms.getMicrosoftBusy(userId, ...day, ignore)).toHaveLength(1);
+  });
+
   it("legt Termine an und fällt ohne Teams auf normale Termine zurück", async () => {
     const res = await ms.createMicrosoftEvent({
       organizerUserId: userId,

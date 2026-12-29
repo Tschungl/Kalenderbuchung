@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { appUrl } from "@/lib/booking";
+import { appUrl } from "@/lib/appUrl";
 import { canManage, requireMember } from "@/lib/session";
 import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABEL } from "@/lib/integrations/webhooks";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";

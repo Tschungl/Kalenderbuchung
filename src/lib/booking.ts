@@ -1,18 +1,19 @@
 import { randomUUID } from "crypto";
-import { t } from "@/lib/salutation";
-import { db } from "@/lib/db";
-import { pickRoundRobinHost } from "@/lib/availability";
-import { cancelCalendarEvent, createCalendarEvent } from "@/lib/calendar";
-import { runAfterResponse } from "@/lib/background";
+import type { Prisma } from "@prisma/client";
+import { appUrl } from "@/lib/appUrl";
+import { collides, rankRoundRobin } from "@/lib/availability";
+import { bookingMails, type BookingEvent } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
+import { createCalendarEvent } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
-import { deleteZoomMeeting } from "@/lib/zoom";
-import { formatDateTime, sendMail } from "@/lib/mail";
-import { getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@/lib/slots";
+import { db } from "@/lib/db";
+import { UserError } from "@/lib/formAction";
+import { bookingPayload } from "@/lib/integrations/webhooks";
+import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
-import { bookingPayload, emitWebhook } from "@/lib/integrations/webhooks";
+import { bookingsByHost, getSlotsForEventType, loadEventTypeById, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 
-export class BookingError extends Error {
+export class BookingError extends UserError {
   constructor(message: string, public status = 400) {
     super(message);
   }
@@ -29,6 +30,7 @@ export type BookingRequest = {
 };
 
 export type Guest = { email: string; name?: string };
+type IntakeAnswers = { questionId: string; question: string; answer: string }[];
 
 /** Vereinheitlicht die Gästeliste: kleingeschrieben, ohne Dubletten, ohne den Buchenden selbst. */
 export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string): Guest[] {
@@ -44,40 +46,32 @@ export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string)
   return out;
 }
 
-/** Mails und Webhooks: laufen nach der Antwort oder werden vom Aufrufer gesammelt ausgeführt. */
-type Effects = (() => Promise<unknown>)[];
+/** Was Mails, Webhooks und das Aufräumen über eine Buchung wissen müssen */
+export const BOOKING_DETAILS = { eventType: true, organization: true, attendees: true, host: true } satisfies Prisma.BookingInclude;
+type BookingDetails = Prisma.BookingGetPayload<{ include: typeof BOOKING_DETAILS }>;
 
-async function finish(own: Effects, collect?: Effects) {
-  if (collect) collect.push(...own);
-  else
-    await runAfterResponse(async () => {
-      for (const effect of own) await effect();
-    });
+type CreateOptions = {
+  rules?: NegotiationRules;
+  /** Höheres Gäste-Limit, z.B. für Personen aus den KI-Vorabfragen */
+  maxGuests?: number;
+  intakeAnswers?: IntakeAnswers;
+};
+
+export async function createBooking(et: LoadedEventType, req: BookingRequest, opts: CreateOptions = {}) {
+  return book(et, req, opts);
 }
 
-export async function createBooking(
-  et: LoadedEventType,
-  req: BookingRequest,
-  opts: {
-    rules?: NegotiationRules;
-    rescheduledFromId?: string;
-    /** Höheres Gäste-Limit, z.B. für Personen aus den KI-Vorabfragen */
-    maxGuests?: number;
-    intakeAnswers?: { questionId: string; question: string; answer: string }[];
-    /** Nebenarbeiten nicht selbst starten, sondern hier ablegen */
-    effects?: Effects;
-  } = {},
-) {
-  // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
+/** Bucht einen Termin; mit `replaces` ersetzt er eine bestehende Buchung. */
+async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOptions & { replaces?: BookingDetails }) {
+  const { replaces } = opts;
   const guests = normalizeGuests(req.guests, req.email);
   const guestLimit = opts.maxGuests ?? et.maxGuests;
-  if (!opts.rescheduledFromId && guests.length > guestLimit) {
-    throw new BookingError(`Maximal ${guestLimit} weitere Gäste erlaubt.`);
-  }
+  // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
+  if (!replaces && guests.length > guestLimit) throw new BookingError(`Maximal ${guestLimit} weitere Gäste erlaubt.`);
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
-  const slots = await getSlotsForEventType(et, req.start, end, { rules: opts.rules });
+  const slots = await getSlotsForEventType(et, req.start, end, { rules: opts.rules, moved: replaces && movedBooking(replaces) });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
   if (!slot) {
     // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
@@ -85,74 +79,80 @@ export async function createBooking(
     throw new BookingError("Dieser Termin ist leider nicht mehr frei.", 409);
   }
 
-  // Gastgeber bestimmen
-  let organizerId: string;
-  let coHostIds: string[] = [];
-  if (et.mode === "ROUND_ROBIN") {
-    const counts = await db.booking.groupBy({
-      by: ["hostId"],
-      where: { eventTypeId: et.id, status: "CONFIRMED", hostId: { in: slot.hostIds } },
-      _count: true,
-    });
-    const picked = pickRoundRobinHost(
-      slot.hostIds.map((id) => ({
-        id,
-        weight: et.hosts.find((h) => h.userId === id)?.weight ?? 1,
-        bookingCount: counts.find((c) => c.hostId === id)?._count ?? 0,
-      })),
-    );
-    if (!picked) throw new BookingError("Kein Gastgeber verfügbar.", 409);
-    organizerId = picked;
-  } else {
-    [organizerId, ...coHostIds] = slot.hostIds;
+  // Ist jemand in genau diesem Moment vergeben worden, kommt bei Round Robin die nächste Person dran
+  for (const team of possibleTeams(et, slot.hostIds, replaces?.hostId)) {
+    const booking = await reserve(et, { ...req, guests, end }, team, opts);
+    if (booking) return complete(et, { ...req, guests, end }, booking, replaces);
   }
+  throw new BookingError("Dieser Termin wurde gerade vergeben.", 409);
+}
 
-  const organizer = et.hosts.find((h) => h.userId === organizerId)!.user;
-  const coHosts = et.hosts.filter((h) => coHostIds.includes(h.userId)).map((h) => h.user);
+/** Wer den Termin übernimmt: zuerst der Organisator, dann weitere Gastgeber */
+type Team = { hostIds: string[]; nextTurn?: number };
 
-  // Doppelbuchung im selben Moment verhindern
-  const busyHostIds = [organizerId, ...coHostIds];
-  const booking = await db.$transaction(async (tx) => {
+function possibleTeams(et: LoadedEventType, freeIds: string[], currentHostId?: string): Team[] {
+  if (et.mode !== "ROUND_ROBIN") return [{ hostIds: freeIds }];
+  const ranked = rankRoundRobin(et.hosts.map((h) => ({ id: h.userId, weight: h.weight, turn: h.turn })), freeIds);
+  const teams = ranked.map((r): Team => (r.id === currentHostId ? { hostIds: [r.id] } : { hostIds: [r.id], nextTurn: r.nextTurn }));
+  // Beim Verschieben bleibt es möglichst bei derselben Person
+  return teams.sort((a, b) => Number(b.hostIds[0] === currentHostId) - Number(a.hostIds[0] === currentHostId));
+}
+
+type Request = Omit<BookingRequest, "guests"> & { guests: Guest[]; end: Date };
+
+/** Trägt die Buchung ein, wenn die Zeit bei allen Gastgebern noch frei ist. Liefert sonst null. */
+async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, opts: CreateOptions & { replaces?: BookingDetails }) {
+  const { replaces } = opts;
+  const [hostId, ...coHostIds] = hostIds;
+  return db.$transaction(async (tx) => {
     // Sperre pro Gastgeber (feste Reihenfolge gegen Deadlocks): gleichzeitige Buchungen laufen nacheinander
-    for (const id of [...busyHostIds].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
-    const clash = await tx.booking.findFirst({
-      where: {
-        status: "CONFIRMED",
-        startTime: { lt: end },
-        endTime: { gt: req.start },
-        OR: [
-          { hostId: { in: busyHostIds } },
-          { eventType: { mode: "COLLECTIVE", hosts: { some: { userId: { in: busyHostIds } } } } },
-        ],
-      },
-      select: { id: true },
-    });
-    if (clash) throw new BookingError("Dieser Termin wurde gerade vergeben.", 409);
+    for (const id of [...hostIds].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    const busy = await bookingsByHost(hostIds, req.start, req.end, { ignoreId: replaces?.id, client: tx });
+    const slot = { start: req.start, end: req.end, bufferBeforeMin: et.bufferBeforeMin, bufferAfterMin: et.bufferAfterMin };
+    if (hostIds.some((id) => collides(slot, busy.get(id) ?? []))) return null;
+
+    if (replaces) {
+      // Alt und neu wechseln in einem Schritt, auch wenn zweimal gleichzeitig verschoben wird
+      const { count } = await tx.booking.updateMany({ where: { id: replaces.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+      if (!count) throw new BookingError("Dieser Termin wurde inzwischen abgesagt oder verschoben.", 409);
+      if (replaces.hostId !== hostId) await giveBackTurn(tx, replaces);
+    }
+    if (nextTurn !== undefined) await tx.eventTypeHost.updateMany({ where: { eventTypeId: et.id, userId: hostId }, data: { turn: nextTurn } });
     return tx.booking.create({
       data: {
         organizationId: et.organizationId,
         eventTypeId: et.id,
-        hostId: organizerId,
+        hostId,
+        coHostIds,
         startTime: req.start,
-        endTime: end,
+        endTime: req.end,
         notes: req.notes,
-        rescheduledFromId: opts.rescheduledFromId,
+        rescheduledFromId: replaces?.id,
         intakeAnswers: opts.intakeAnswers,
         attendees: {
           create: [
             { name: req.name, email: req.email, timeZone: req.timeZone },
-            ...guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
+            ...req.guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
           ],
         },
       },
+      include: BOOKING_DETAILS,
     });
   });
+}
 
-  // Videokonferenz vorbereiten (Zoom), dann Kalender-Event anlegen (Google oder Outlook).
-  // Schlägt etwas fehl, wird die Buchung zurückgerollt.
+/**
+ * Videokonferenz (Zoom) und Kalender-Eintrag (Google oder Outlook) anlegen, danach Mails und Webhooks.
+ * Schlägt etwas fehl, wird alles zurückgenommen und eine ersetzte Buchung gilt wieder.
+ */
+async function complete(et: LoadedEventType, req: Request, booking: BookingDetails, replaces?: BookingDetails) {
+  const organizer = booking.host;
+  const coHosts = booking.coHostIds.map((id) => et.hosts.find((h) => h.userId === id)!.user);
+  const hostIds = [organizer.id, ...booking.coHostIds];
   let conference: ConferencePlan | null = null;
+  let event: Awaited<ReturnType<typeof createCalendarEvent>> | null = null;
   try {
-    conference = await planConference(et, organizerId, {
+    conference = await planConference(et, organizer.id, {
       topic: `${et.title}: ${req.name}`,
       start: req.start,
       durationMin: et.durationMin,
@@ -160,119 +160,158 @@ export async function createBooking(
       agenda: req.notes,
       seed: booking.id,
     });
-    const { eventId, meetUrl, provider } = await createCalendarEvent({
-      organizerUserId: organizerId,
+    event = await createCalendarEvent({
+      organizerUserId: organizer.id,
       calendarId: organizer.targetCalendarId,
       summary: `${et.title}: ${req.name}`,
-      description: [conference.descriptionLine, req.notes, `Verwalten: ${appUrl()}/booking/${booking.manageToken}`]
+      description: [
+        conference.descriptionLine,
+        req.notes,
+        // Die Beschreibung sehen alle Eingeladenen. Absagen soll nur können, wer gebucht hat.
+        req.guests.length ? null : `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
+      ]
         .filter(Boolean)
         .join("\n\n"),
       start: req.start,
-      end,
+      end: req.end,
       timeZone: organizer.timeZone,
       attendees: [
         { email: req.email, displayName: req.name },
-        ...guests.map((g) => ({ email: g.email, displayName: g.name })),
+        ...req.guests.map((g) => ({ email: g.email, displayName: g.name })),
         ...coHosts.filter((u) => u.email).map((u) => ({ email: u.email!, displayName: u.name ?? undefined })),
       ],
       withMeet: conference.withMeet,
       location: conference.location,
       requestId: randomUUID(),
     });
-    const meetingUrl = conference.meetingUrl ?? meetUrl;
-    await db.booking.update({
-      where: { id: booking.id },
-      data: { googleEventId: eventId, meetingUrl, calendarProvider: provider, zoomMeetingId: conference.zoomMeetingId },
+    const details = {
+      googleEventId: event.eventId,
+      calendarProvider: event.provider,
+      calendarId: organizer.targetCalendarId,
+      calendarUid: event.uid ?? null,
+      meetingUrl: conference.meetingUrl ?? event.meetUrl,
+      zoomMeetingId: conference.zoomMeetingId ?? null,
+    };
+    Object.assign(booking, details);
+    const mailEvent: BookingEvent = replaces ? { type: "rescheduled", previousStart: replaces.startTime } : { type: "created" };
+    const jobIds = await db.$transaction(async (tx) => {
+      await tx.booking.update({ where: { id: booking.id }, data: details });
+      return enqueue(tx, et.organizationId, [
+        ...mailJobs(booking, coHosts, mailEvent),
+        ...(await webhookJobs(tx, et.organizationId, changeEvents(booking, replaces))),
+        ...(replaces ? cleanupJobs(replaces) : []),
+      ]);
     });
-    booking.googleEventId = eventId;
-    booking.meetingUrl = meetingUrl;
-    booking.zoomMeetingId = conference.zoomMeetingId ?? null;
+    for (const id of [...hostIds, ...(replaces ? [replaces.hostId, ...replaces.coHostIds] : [])]) forgetBusy(id);
+    await runSoon(jobIds);
+    return booking;
   } catch (err) {
-    if (conference?.zoomMeetingId) await removeZoomMeeting(organizerId, conference.zoomMeetingId);
-    await db.booking.delete({ where: { id: booking.id } });
     console.error("[booking] Termin konnte nicht angelegt werden", err);
+    await db.$transaction([
+      db.booking.delete({ where: { id: booking.id } }),
+      ...(replaces ? [db.booking.update({ where: { id: replaces.id }, data: { status: "CONFIRMED", cancelledAt: null } })] : []),
+    ]);
+    await enqueueAndRun(
+      et.organizationId,
+      cleanupJobs({
+        hostId: organizer.id,
+        googleEventId: event?.eventId ?? null,
+        calendarProvider: event?.provider ?? "",
+        calendarId: organizer.targetCalendarId,
+        zoomMeetingId: conference?.zoomMeetingId ?? null,
+      }),
+    );
     throw new BookingError("Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.", 502);
   }
-
-  for (const id of busyHostIds) forgetBusy(id);
-
-  const when = formatDateTime(req.start, req.timeZone);
-  const tx = t(et.organization.salutation);
-  const hostName = organizer.name ?? et.organization.name;
-  const place = booking.meetingUrl ? `Video: ${booking.meetingUrl}` : et.locationValue ? `Ort: ${et.locationValue}` : "";
-  const mails = () =>
-    Promise.all([
-      sendMail(
-        req.email,
-        `${opts.rescheduledFromId ? "Verschoben" : "Bestätigt"}: ${et.title} am ${when}`,
-        [
-          tx.hello(req.name),
-          ``,
-          tx.confirmed(et.title, hostName, !!opts.rescheduledFromId),
-          `Wann: ${when}`,
-          place,
-          ``,
-          `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
-        ].join("\n"),
-      ).catch((err) => console.error("[booking] Bestätigungsmail fehlgeschlagen", err)),
-      // Mitgebuchte Kollegen bekommen zusätzlich zur Kalendereinladung eine eigene Mail
-      ...guests.map((g) =>
-        sendMail(
-          g.email,
-          `${opts.rescheduledFromId ? "Verschoben" : "Einladung"}: ${et.title} am ${when}`,
-          [
-            tx.hello(g.name),
-            ``,
-            tx.guestInvited(req.name, et.title, hostName, !!opts.rescheduledFromId),
-            `Wann: ${when}`,
-            place,
-            ``,
-            tx.guestCalendarNote(req.name),
-          ].join("\n"),
-        ).catch((err) => console.error("[booking] Gast-Mail fehlgeschlagen", err)),
-      ),
-    ]);
-  const webhook = () =>
-    emitWebhook(et.organizationId, "booking.created", {
-      ...bookingPayload({
-        ...booking,
-        attendees: [
-          { name: req.name, email: req.email, isGuest: false },
-          ...guests.map((g) => ({ name: g.name ?? g.email, email: g.email, isGuest: true })),
-        ],
-      }),
-      eventTypeSlug: et.slug,
-    });
-  await finish([mails, webhook], opts.effects);
-
-  return booking;
 }
 
-export async function cancelBooking(manageToken: string, opts: { effects?: Effects } = {}) {
-  const booking = await db.booking.findUnique({ where: { manageToken }, include: { eventType: true, attendees: true } });
+/** Mails an alle Beteiligten. Solange sie nicht verschickt sind, gelten sie nur für den jetzigen Stand der Buchung. */
+function mailJobs(booking: BookingDetails, coHosts: BookingDetails["host"][], event: BookingEvent): NewJob[] {
+  const onlyIf = { bookingId: booking.id, status: event.type === "cancelled" ? ("CANCELLED" as const) : ("CONFIRMED" as const) };
+  return bookingMails({ ...booking, hosts: [booking.host, ...coHosts] }, event).map((mail) => ({
+    kind: "mail",
+    payload: { ...mail, onlyIf },
+    expiresAt: booking.endTime,
+  }));
+}
+
+/** Löscht, was zu einer Buchung in Kalender und Zoom steht. */
+function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarId" | "zoomMeetingId">): NewJob[] {
+  const jobs: NewJob[] = [];
+  if (b.googleEventId) {
+    jobs.push({ kind: "calendar", payload: { userId: b.hostId, eventId: b.googleEventId, provider: b.calendarProvider, calendarId: b.calendarId } });
+  }
+  if (b.zoomMeetingId && !b.zoomMeetingId.startsWith("demo-")) jobs.push({ kind: "zoom", payload: { userId: b.hostId, meetingId: b.zoomMeetingId } });
+  return jobs;
+}
+
+/** Webhook-Ereignisse einer neuen oder verschobenen Buchung */
+function changeEvents(booking: BookingDetails, replaces?: BookingDetails): Parameters<typeof webhookJobs>[2] {
+  const created = { event: "booking.created" as const, data: { ...bookingPayload(booking), eventTypeSlug: booking.eventType.slug } };
+  if (!replaces) return [created];
+  return [
+    created,
+    { event: "booking.cancelled", data: bookingPayload({ ...replaces, status: "CANCELLED" }) },
+    {
+      event: "booking.rescheduled",
+      data: {
+        from: { id: replaces.id, start: replaces.startTime.toISOString() },
+        to: { id: booking.id, start: booking.startTime.toISOString() },
+      },
+    },
+  ];
+}
+
+/** Round Robin: Fällt ein Termin weg, rückt die Person in der Reihenfolge wieder nach vorn. */
+async function giveBackTurn(tx: Prisma.TransactionClient, booking: BookingDetails) {
+  if (booking.eventType.mode !== "ROUND_ROBIN") return;
+  const where = { eventTypeId: booking.eventTypeId, userId: booking.hostId };
+  const host = await tx.eventTypeHost.findFirst({ where, select: { weight: true, turn: true } });
+  if (host) await tx.eventTypeHost.updateMany({ where, data: { turn: Math.max(0, host.turn - 1 / Math.max(1, host.weight)) } });
+}
+
+const findByToken = (manageToken: string) => db.booking.findUnique({ where: { manageToken }, include: BOOKING_DETAILS });
+
+/** `by` = wer aus dem Team abgesagt hat; fehlt es, war es der Kunde. */
+export async function cancelBooking(manageToken: string, { by, reason }: { by?: { userId?: string; name: string }; reason?: string } = {}) {
+  const booking = await findByToken(manageToken);
   if (!booking) throw new BookingError("Buchung nicht gefunden.", 404);
   if (booking.status === "CANCELLED") return booking;
-  if (booking.googleEventId) {
-    await cancelCalendarEvent(booking.hostId, booking.googleEventId, booking.calendarProvider).catch((err) =>
-      console.error("[booking] Kalender-Event konnte nicht gelöscht werden", err),
-    );
-  }
-  if (booking.zoomMeetingId) await removeZoomMeeting(booking.hostId, booking.zoomMeetingId);
-  const cancelled = await db.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED" } });
-  forgetBusy(booking.hostId);
-  await finish(
-    [() => emitWebhook(booking.organizationId, "booking.cancelled", bookingPayload({ ...cancelled, attendees: booking.attendees }))],
-    opts.effects,
-  );
+  if (booking.startTime <= new Date()) throw new BookingError("Dieser Termin hat schon begonnen und kann nicht mehr abgesagt werden.");
+  const cancelReason = reason?.trim() || null;
+  const cancelled = { ...booking, status: "CANCELLED" as const, cancelledAt: new Date(), cancelReason };
+  const coHosts = booking.coHostIds.length ? await db.user.findMany({ where: { id: { in: booking.coHostIds } } }) : [];
+
+  const jobIds = await db.$transaction(async (tx) => {
+    // Nur eine Absage zählt, auch wenn Kunde und Gastgeber gleichzeitig absagen
+    const { count } = await tx.booking.updateMany({
+      where: { id: booking.id, status: "CONFIRMED" },
+      data: { status: "CANCELLED", cancelledAt: cancelled.cancelledAt, cancelReason },
+    });
+    if (!count) return [];
+    await giveBackTurn(tx, booking);
+    return enqueue(tx, booking.organizationId, [
+      ...cleanupJobs(booking),
+      ...mailJobs(cancelled, coHosts, { type: "cancelled", by, reason: cancelReason ?? undefined }),
+      ...(await webhookJobs(tx, booking.organizationId, [{ event: "booking.cancelled", data: bookingPayload(cancelled) }])),
+    ]);
+  });
+  for (const id of [booking.hostId, ...booking.coHostIds]) forgetBusy(id);
+  await runSoon(jobIds);
   return cancelled;
 }
 
+/** Eine Buchung als „wird gerade verschoben“: ihre Zeit zählt bei allen Beteiligten als frei. */
+export function movedBooking(b: Pick<BookingDetails, "id" | "hostId" | "coHostIds" | "startTime" | "endTime" | "googleEventId" | "calendarUid">): MovedBooking {
+  return { id: b.id, hostIds: [b.hostId, ...b.coHostIds], start: b.startTime, end: b.endTime, eventId: b.googleEventId, uid: b.calendarUid };
+}
+
 /**
- * Verschiebt eine Buchung: legt sie zur neuen Zeit an (mit allen Prüfungen) und sagt
- * erst danach die alte ab. Klappt die neue Buchung nicht, bleibt die alte bestehen.
+ * Verschiebt eine Buchung: Die neue ersetzt die alte in einem Schritt, mit allen Prüfungen.
+ * Klappt das nicht, bleibt die alte bestehen.
  */
 export async function rescheduleBooking(manageToken: string, newStart: Date) {
-  const old = await db.booking.findUnique({ where: { manageToken }, include: { attendees: true } });
+  const old = await findByToken(manageToken);
   if (!old) throw new BookingError("Buchung nicht gefunden.", 404);
   if (old.status === "CANCELLED") throw new BookingError("Dieser Termin wurde bereits abgesagt.", 409);
   if (old.startTime < new Date()) throw new BookingError("Vergangene Termine können nicht verschoben werden.", 400);
@@ -281,46 +320,16 @@ export async function rescheduleBooking(manageToken: string, newStart: Date) {
   if (!et) throw new BookingError("Dieser Meeting-Typ ist nicht mehr buchbar.", 404);
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
   if (!main) throw new BookingError("Buchung ohne Teilnehmer.", 400);
-
-  // Reihenfolge der Webhooks bleibt: angelegt, abgesagt, verschoben
-  const effects: Effects = [];
-  const created = await createBooking(
+  return book(
     et,
     {
       start: newStart,
       name: main.name,
       email: main.email,
       timeZone: main.timeZone,
-      guests: old.attendees
-        .filter((a) => a.isGuest)
-        .map((a) => ({ email: a.email, name: a.name !== a.email ? a.name : undefined })),
+      guests: old.attendees.filter((a) => a.isGuest).map((a) => ({ email: a.email, name: a.name !== a.email ? a.name : undefined })),
       notes: old.notes ?? undefined,
     },
-    {
-      effects,
-      rescheduledFromId: old.id,
-      intakeAnswers: (old.intakeAnswers as { questionId: string; question: string; answer: string }[] | null) ?? undefined,
-    },
+    { replaces: old, intakeAnswers: (old.intakeAnswers as IntakeAnswers | null) ?? undefined },
   );
-  try {
-    await cancelBooking(manageToken, { effects });
-    effects.push(() =>
-      emitWebhook(old.organizationId, "booking.rescheduled", {
-        from: { id: old.id, start: old.startTime.toISOString() },
-        to: { id: created.id, start: created.startTime.toISOString() },
-      }),
-    );
-  } finally {
-    await finish(effects);
-  }
-  return created;
-}
-
-async function removeZoomMeeting(userId: string, meetingId: string) {
-  if (meetingId.startsWith("demo-")) return;
-  await deleteZoomMeeting(userId, meetingId).catch((err) => console.error("[booking] Zoom-Meeting konnte nicht gelöscht werden", err));
-}
-
-export function appUrl() {
-  return (process.env.APP_URL ?? process.env.AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }

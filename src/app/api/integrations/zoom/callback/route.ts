@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/auth";
-import { appUrl } from "@/lib/booking";
+import { appUrl } from "@/lib/appUrl";
 import { connectZoom } from "@/lib/zoom";
 
 /** GET /api/integrations/zoom/callback  ->  Zoom leitet nach der Anmeldung hierher zurück */

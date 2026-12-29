@@ -16,7 +16,8 @@ const hasDb = !!process.env.DATABASE_URL;
 
 describe.skipIf(!hasDb)("Webhook-Auslieferung", async () => {
   const { db } = await import("@/lib/db");
-  const { emitWebhook, newWebhookSecret } = await import("./webhooks");
+  const { newWebhookSecret } = await import("./webhooks");
+  const { enqueueAndRun, webhookJobs } = await import("@/lib/jobs");
   const { decryptSecret } = await import("@/lib/security/crypto");
   const suffix = Date.now().toString(36);
   const calls: { url?: string; headers: http.IncomingHttpHeaders; body: string }[] = [];
@@ -37,7 +38,10 @@ describe.skipIf(!hasDb)("Webhook-Auslieferung", async () => {
   });
 
   afterAll(async () => {
-    if (orgId) await db.organization.delete({ where: { id: orgId } });
+    if (orgId) {
+      await db.job.deleteMany({ where: { organizationId: orgId } });
+      await db.organization.delete({ where: { id: orgId } });
+    }
     server.close();
   });
 
@@ -56,7 +60,7 @@ describe.skipIf(!hasDb)("Webhook-Auslieferung", async () => {
       data: { organizationId: org.id, url: `${base}/c`, secret: "s3", events: ["booking.created"], active: false },
     });
 
-    await emitWebhook(org.id, "booking.created", { id: "b1" });
+    await enqueueAndRun(org.id, await webhookJobs(db, org.id, [{ event: "booking.created", data: { id: "b1" } }]));
 
     expect(calls.map((c) => c.url)).toEqual(["/a"]);
     const [, t, v1] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(calls[0].headers["x-kalender-signature"]))!;
@@ -67,9 +71,12 @@ describe.skipIf(!hasDb)("Webhook-Auslieferung", async () => {
     expect(deliveries[0].statusCode).toBe(200);
   });
 
-  it("wirft nie, auch wenn das Ziel nicht erreichbar ist", async () => {
+  it("wirft nie, auch wenn das Ziel nicht erreichbar ist, und versucht es später noch einmal", async () => {
     await db.webhook.updateMany({ where: { organizationId: orgId }, data: { url: "http://127.0.0.1:1/zu" } });
-    await expect(emitWebhook(orgId, "booking.created", {})).resolves.toBeUndefined();
+    await enqueueAndRun(orgId, await webhookJobs(db, orgId, [{ event: "booking.created", data: {} }]));
+    const job = await db.job.findFirstOrThrow({ where: { organizationId: orgId } });
+    expect(job).toMatchObject({ attempts: 1, failedAt: null });
+    expect(job.runAt.getTime()).toBeGreaterThan(Date.now());
     const last = await db.webhookDelivery.findFirst({ where: { webhook: { organizationId: orgId } }, orderBy: { createdAt: "desc" } });
     expect(last?.error).toContain("ECONNREFUSED");
   });

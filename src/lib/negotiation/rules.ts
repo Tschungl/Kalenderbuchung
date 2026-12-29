@@ -4,7 +4,7 @@
  * bucht, wird serverseitig gegen diese Regeln geprüft.
  */
 import { z } from "zod";
-import type { Slot, WeeklyHours } from "@/lib/availability";
+import type { Slot, TimeRange, WeeklyHours } from "@/lib/availability";
 
 const time = z.string().regex(/^\d{2}:\d{2}$/);
 
@@ -37,19 +37,23 @@ export function parseRules(value: unknown): NegotiationRules {
 const WEEKDAYS = ["1", "2", "3", "4", "5"] as const;
 const WEEKEND = ["6", "7"] as const;
 
-/** Erweitert die Wochenzeiten eines Gastgebers um die erlaubten Verhandlungszeiten. */
+/**
+ * Erweitert die Wochenzeiten eines Gastgebers um die erlaubten Verhandlungszeiten. Die regulären Fenster
+ * bleiben einzeln stehen, weil das Zeitraster mit jedem Fenster beginnt: so sind alle regulär buchbaren
+ * Zeiten auch unter den erweiterten.
+ */
 export function extendWeekly(weekly: WeeklyHours, rules: NegotiationRules): WeeklyHours {
   const result: WeeklyHours = { ...weekly };
-  const days = rules.allowWeekends ? [...WEEKDAYS, ...WEEKEND] : [...WEEKDAYS];
-  for (const d of days) {
-    const ranges = weekly[d] ?? [];
-    if (ranges.length === 0) {
-      result[d] = [{ start: rules.extendedStart, end: rules.extendedEnd }];
-      continue;
+  for (const d of rules.allowWeekends ? [...WEEKDAYS, ...WEEKEND] : WEEKDAYS) {
+    const windows: TimeRange[] = [];
+    let at = rules.extendedStart;
+    for (const r of [...(weekly[d] ?? [])].sort((x, y) => x.start.localeCompare(y.start))) {
+      if (r.start > at) windows.push({ start: at, end: r.start });
+      windows.push(r);
+      if (r.end > at) at = r.end;
     }
-    const start = ranges.reduce((m, r) => (r.start < m ? r.start : m), rules.extendedStart);
-    const end = ranges.reduce((m, r) => (r.end > m ? r.end : m), rules.extendedEnd);
-    result[d] = [{ start, end }];
+    if (rules.extendedEnd > at) windows.push({ start: at, end: rules.extendedEnd });
+    result[d] = windows;
   }
   return result;
 }

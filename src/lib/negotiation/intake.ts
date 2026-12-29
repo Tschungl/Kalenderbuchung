@@ -48,14 +48,18 @@ export function missingIntake(config: IntakeConfig, answers: IntakeAnswer[], par
   });
 }
 
+/** Eine Zeile pro beantworteter Frage */
+export function intakeLines(answers: IntakeAnswer[], participants: Participant[], config: IntakeConfig): string[] {
+  return config.questions.flatMap((q) => {
+    const answer = answers.find((x) => x.questionId === q.id)?.answer;
+    const people = participants.filter((p) => p.questionId === q.id).map((p) => (p.name ? `${p.name} <${p.email}>` : p.email));
+    const value = [answer, people.join(", ")].filter(Boolean).join(" · ");
+    return value ? [`- ${q.text}: ${value}`] : [];
+  });
+}
+
 /** Zusammenfassung für Kalender-Event, Mails und Dashboard */
-export function intakeSummary(answers: IntakeAnswer[], participants: Participant[], config: IntakeConfig): string {
-  const lines: string[] = [];
-  for (const q of config.questions) {
-    const a = answers.find((x) => x.questionId === q.id)?.answer;
-    const ps = participants.filter((p) => p.questionId === q.id).map((p) => (p.name ? `${p.name} <${p.email}>` : p.email));
-    const value = [a, ps.length ? ps.join(", ") : ""].filter(Boolean).join(" · ");
-    if (value) lines.push(`- ${q.text}: ${value}`);
-  }
+export function intakeSummary(...args: Parameters<typeof intakeLines>): string {
+  const lines = intakeLines(...args);
   return lines.length ? `Vorabfragen:\n${lines.join("\n")}` : "";
 }

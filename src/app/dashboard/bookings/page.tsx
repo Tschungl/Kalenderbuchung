@@ -1,12 +1,12 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
-import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { CancelBooking } from "@/components/dashboard/CancelBooking";
 import { Icon } from "@/components/ui/Icon";
+import { earliestStart } from "@/lib/availability";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
-import { cancelBookingFromDashboard } from "../actions";
 
 export const metadata = { title: "Buchungen" };
 
@@ -21,11 +21,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const limit = Math.min(MAX, Math.max(PAGE, Number(anzahl) || PAGE));
   const query = suche.trim().slice(0, 100);
   const now = new Date();
+  const manager = canManage(membership.role);
 
   const where: Prisma.BookingWhereInput = {
     organizationId: org.id,
-    endTime: past ? { lt: now } : { gte: now },
-    ...(host ? { hostId: host } : {}),
+    ...(past ? { endTime: { lt: now } } : { startTime: { gte: earliestStart(now) }, endTime: { gte: now } }),
+    ...(host ? { OR: [{ hostId: host }, { coHostIds: { has: host } }] } : {}),
     ...(query
       ? {
           attendees: {
@@ -93,14 +94,10 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                 timeZone={user.timeZone}
                 showHost
                 action={
-                  !past && (b.hostId === user.id || canManage(membership.role)) ? (
-                    <ConfirmButton
-                      action={cancelBookingFromDashboard.bind(null, b.id)}
-                      label="Absagen"
-                      className="btn-secondary btn-sm"
-                      title="Termin absagen?"
-                      text={`${b.eventType.title} mit ${b.attendees.find((a) => !a.isGuest)?.name ?? "dem Kunden"} am ${formatDateTime(b.startTime, user.timeZone)}. Der Termin wird auch aus den Kalendern gelöscht.`}
-                      confirmLabel="Termin absagen"
+                  b.startTime > now && (manager || b.hostId === user.id || b.coHostIds.includes(user.id)) ? (
+                    <CancelBooking
+                      id={b.id}
+                      label={`${b.eventType.title} mit ${b.attendees.find((a) => !a.isGuest)?.name ?? "dem Kunden"} am ${formatDateTime(b.startTime, user.timeZone)}`}
                     />
                   ) : undefined
                 }

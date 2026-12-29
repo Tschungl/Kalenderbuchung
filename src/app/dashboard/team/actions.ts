@@ -6,11 +6,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
-import { appUrl } from "@/lib/booking";
+import { appUrl } from "@/lib/appUrl";
 import { sendMail } from "@/lib/mail";
+import { renderMail } from "@/lib/mailLayout";
 import { currentOrgCookie, slugify, uniqueOrgSlug } from "@/lib/org";
 import { take } from "@/lib/security/rateLimit";
-import { requireManager, requireMember } from "@/lib/session";
+import { canManage, requireManager, requireMember } from "@/lib/session";
 import { emailSchema, nameSchema } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
@@ -40,20 +41,21 @@ export const inviteMember = formAction(async (formData: FormData) => {
     },
   });
   revalidatePath("/dashboard/team");
-  const delivered = await sendMail(
-    email,
-    `Einladung zu ${org.name}`,
-    [
-      `Hallo,`,
-      ``,
-      `${user.name ?? user.email} lädt dich ein, dem Team "${org.name}" beizutreten.`,
-      `Nach dem Beitritt kannst du deinen Kalender (Google oder Outlook) verbinden und Termine annehmen.`,
-      ``,
-      `Einladung annehmen: ${appUrl()}/invite/${invitation.token}`,
-      ``,
-      `Der Link ist ${INVITE_DAYS} Tage gültig.`,
-    ].join("\n"),
-  ).catch((err) => {
+  const mail = renderMail(
+    {
+      subject: `Einladung zu ${org.name}`,
+      title: `Einladung ins Team „${org.name}“`,
+      greeting: "Hallo,",
+      paragraphs: [
+        `${user.name ?? user.email} lädt dich ein, dem Team "${org.name}" beizutreten.`,
+        "Nach dem Beitritt kannst du deinen Kalender (Google oder Outlook) verbinden und Termine annehmen.",
+      ],
+      action: { label: "Einladung annehmen", href: `${appUrl()}/invite/${invitation.token}` },
+      note: `Der Link ist ${INVITE_DAYS} Tage gültig.`,
+    },
+    org,
+  );
+  const delivered = await sendMail(email, mail.subject, mail.text, mail.html).catch((err) => {
     console.error("[team] Einladungsmail fehlgeschlagen", err);
     return false;
   });
@@ -95,15 +97,17 @@ export const changeRole = formAction(async (membershipId: string, formData: Form
   return "Rolle geändert";
 });
 
+/** Entfernt jemanden aus dem Team. Die eigene Mitgliedschaft kann jeder selbst beenden. */
 export const removeMember = formAction(async (membershipId: string, _formData: FormData) => {
-  const { org, membership: me } = await requireManager();
+  const { org, membership: me } = await requireMember();
+  if (membershipId !== me.id && !canManage(me.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
   const target = await db.$transaction(async (tx) => {
     await lockMembers(tx, org.id);
     const found = await tx.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
     if (!found) throw new UserError("Diese Person ist nicht mehr im Team.");
     if (found.role === "OWNER" && me.role !== "OWNER") throw new UserError("Nur Inhaber können Inhaber entfernen.");
     if (found.role === "OWNER" && (await ownerCount(tx, org.id)) <= 1) {
-      throw new UserError("Der letzte Inhaber kann nicht entfernt werden.");
+      throw new UserError("Die Organisation braucht mindestens einen Inhaber. Gib die Rolle zuerst weiter.");
     }
     // Aus allen Meeting-Typen dieser Organisation austragen
     await tx.eventTypeHost.deleteMany({ where: { userId: found.userId, eventType: { organizationId: org.id } } });

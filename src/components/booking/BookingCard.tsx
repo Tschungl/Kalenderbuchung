@@ -74,7 +74,7 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
   const viewed = month ?? thisMonth;
   // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
   const neededUntil = viewed ? Math.min(endOfMonth(addMonths(viewed, 1)), lastBookable) : 0;
-  const { starts, coveredTo, error, reload } = useStartTimes({ org: org.slug, event: event.slug, initial, neededUntil });
+  const { starts, coveredTo, error, reload } = useStartTimes({ org: org.slug, event: event.slug, initial, neededUntil, move: reschedule?.token });
 
   const byDay = useMemo(() => groupByDay(starts, timeZone), [starts, timeZone]);
   const firstFree = byDay.keys().next().value ?? null;

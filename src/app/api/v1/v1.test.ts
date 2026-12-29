@@ -1,0 +1,75 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const hasDb = !!process.env.DATABASE_URL;
+const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._args: string[]) => true) }));
+vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mail")>()), ...mail }));
+vi.mock("@/lib/google", () => ({ getGoogleBusy: vi.fn(async () => []), createGoogleEvent: vi.fn(async () => ({ eventId: "e", meetUrl: null })), cancelGoogleEvent: vi.fn(async () => {}) }));
+
+describe.skipIf(!hasDb)("REST-API", async () => {
+  const { db } = await import("@/lib/db");
+  const { generateApiKey } = await import("@/lib/integrations/apiKeys");
+  const list = await import("./bookings/route");
+  const one = await import("./bookings/[id]/route");
+  const types = await import("./event-types/route");
+  const { createFixture, inDays } = await import("@/test/fixtures");
+  let f: Awaited<ReturnType<typeof createFixture>>;
+  let key = "";
+  const req = (path: string, init: RequestInit = {}) =>
+    new Request(`http://x/api/v1/${path}`, { ...init, headers: { authorization: `Bearer ${key}`, "x-forwarded-for": "198.51.100.77" } });
+
+  beforeAll(async () => {
+    f = await createFixture("rest");
+    const generated = generateApiKey();
+    key = generated.key;
+    await db.apiKey.create({ data: { organizationId: f.org.id, name: "Test", prefix: generated.prefix, hash: generated.hash } });
+  });
+  afterAll(() => f.remove());
+
+  it("blättert lückenlos durch Buchungen, auch bei gleicher Startzeit", async () => {
+    const et = await f.eventType();
+    const times = ["09:00", "10:00", "10:00", "10:00", "11:00"].map((time) => inDays(20, time));
+    for (const startTime of times) {
+      await db.booking.create({ data: { organizationId: f.org.id, eventTypeId: et.id, hostId: f.hosts[0].id, startTime, endTime: new Date(startTime.getTime() + 1_800_000) } });
+    }
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const res = await list.GET(req(`bookings?limit=2${cursor ? `&cursor=${cursor}` : ""}`), undefined);
+      const body: { data: { id: string }[]; nextCursor: string | null } = await res.json();
+      ids.push(...body.data.map((b) => b.id));
+      cursor = body.nextCursor;
+      pages++;
+    } while (cursor);
+    expect(pages).toBe(3);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(5);
+    expect((await list.GET(req("bookings?cursor=quatsch"), undefined)).status).toBe(400);
+  });
+
+  it("sagt im Namen der Organisation ab und nennt den Grund", async () => {
+    const et = await f.eventType();
+    const booking = await db.booking.create({
+      data: {
+        organizationId: f.org.id,
+        eventTypeId: et.id,
+        hostId: f.hosts[0].id,
+        startTime: inDays(21, "09:00"),
+        endTime: inDays(21, "09:30"),
+        attendees: { create: { name: "Kim", email: "kim@example.com" } },
+      },
+    });
+    const res = await one.DELETE(req(`bookings/${booking.id}?reason=Feiertag`, { method: "DELETE" }), { params: Promise.resolve({ id: booking.id }) });
+    expect((await res.json()).data.status).toBe("CANCELLED");
+    const texts = Object.fromEntries(mail.sendMail.mock.calls.map(([to, , text]) => [to, text]));
+    expect(texts["kim@example.com"]).toContain("Grund: Feiertag");
+    expect(texts[f.hosts[0].email!]).toContain(`${f.org.name} hat den Termin`);
+  });
+
+  it("zeigt gelöschte Meeting-Typen nicht mehr", async () => {
+    const et = await f.eventType({ active: false, archivedAt: new Date() });
+    const { data } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(data.length).toBeGreaterThan(0);
+    expect(data.map((t: { id: string }) => t.id)).not.toContain(et.id);
+  });
+});
