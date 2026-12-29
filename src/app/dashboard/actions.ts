@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
+import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
 import { retryJob } from "@/lib/jobs";
 import { slugify } from "@/lib/slug";
@@ -188,6 +189,8 @@ export const saveSchedule = formAction(async (formData: FormData) => {
   const { user } = await requireMember();
   const timeZone = String(formData.get("timeZone") ?? "");
   const maxPerDay = optionalInt(1, 100).parse(String(formData.get("maxPerDay") ?? ""));
+  const region = String(formData.get("holidays") ?? "");
+  const holidays = Object.hasOwn(HOLIDAY_REGIONS, region) ? region : null;
   let weekly: WeeklyHours;
   let overrides: DateOverride[];
   try {
@@ -202,8 +205,8 @@ export const saveSchedule = formAction(async (formData: FormData) => {
   await db.$transaction([
     db.schedule.upsert({
       where: { userId: user.id },
-      create: { userId: user.id, timeZone, weekly, overrides, maxPerDay },
-      update: { timeZone, weekly, overrides, maxPerDay },
+      create: { userId: user.id, timeZone, weekly, overrides, maxPerDay, holidays },
+      update: { timeZone, weekly, overrides, maxPerDay, holidays },
     }),
     db.user.update({ where: { id: user.id }, data: { timeZone } }),
   ]);

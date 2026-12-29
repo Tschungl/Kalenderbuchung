@@ -1,67 +1,119 @@
 import { auth, calendar as googleCalendar, type calendar_v3 } from "@googleapis/calendar";
+import type { Account } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
+import { PRIMARY } from "@/lib/calendarAccounts";
+import { CalendarProblem } from "@/lib/calendarProblems";
 import { cutOut, isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
-/** OAuth-Client für einen User, mit automatischer Token-Erneuerung und Speicherung. */
-async function getAuthClient(userId: string) {
-  const account = await db.account.findFirst({ where: { userId, provider: "google" } });
-  if (!account?.refresh_token && !account?.access_token) {
-    throw new Error(`Kein Google-Konto für User ${userId} verbunden`);
-  }
+/** Kalender-Zugriff für ein Konto, mit automatischer Token-Erneuerung und Speicherung. */
+function clientFor(account: Account): calendar_v3.Calendar {
+  if (!account.refresh_token && !account.access_token) throw new CalendarProblem("access", "Für dieses Google-Konto ist kein Zugang gespeichert");
   const client = new auth.OAuth2(process.env.AUTH_GOOGLE_ID, process.env.AUTH_GOOGLE_SECRET);
   client.setCredentials({
     access_token: decryptSecret(account.access_token) ?? undefined,
     refresh_token: decryptSecret(account.refresh_token) ?? undefined,
     expiry_date: account.expires_at ? account.expires_at * 1000 : undefined,
   });
-  client.on("tokens", async (tokens) => {
-    await db.account.update({
-      where: { provider_providerAccountId: { provider: "google", providerAccountId: account.providerAccountId } },
-      data: {
-        access_token: encryptSecret(tokens.access_token) ?? undefined,
-        refresh_token: encryptSecret(tokens.refresh_token) ?? undefined,
-        expires_at: tokens.expiry_date ? Math.floor(tokens.expiry_date / 1000) : undefined,
-      },
-    });
+  client.on("tokens", (tokens) => {
+    db.account
+      .update({
+        where: { provider_providerAccountId: { provider: account.provider, providerAccountId: account.providerAccountId } },
+        data: {
+          access_token: encryptSecret(tokens.access_token) ?? undefined,
+          refresh_token: encryptSecret(tokens.refresh_token) ?? undefined,
+          expires_at: tokens.expiry_date ? Math.floor(tokens.expiry_date / 1000) : undefined,
+        },
+      })
+      .catch((err) => console.error("[google] Neues Token nicht gespeichert", err));
   });
-  return client;
+  return googleCalendar({ version: "v3", auth: client });
 }
 
-async function calendarFor(userId: string): Promise<calendar_v3.Calendar> {
-  return googleCalendar({ version: "v3", auth: await getAuthClient(userId) });
+type GoogleError = { status?: number; message?: string; response?: { data?: { error?: string | { errors?: { reason?: string }[]; status?: string } } } };
+
+/** Muss die Person das Konto neu verbinden, oder ist es nur eine Störung? */
+function accessLost(err: unknown): boolean {
+  const { status, message, response } = err as GoogleError;
+  const error = response?.data?.error;
+  if (error === "invalid_grant" || message === "No refresh token is set.") return true;
+  // 403 heißt auch „zu viele Anfragen“, das vergeht wieder
+  return status === 401 || (status === 403 && typeof error === "object" && !!error.errors?.some((e) => /insufficient/i.test(e.reason ?? "")));
 }
 
+async function request<T>(work: () => Promise<{ data: T }>): Promise<T> {
+  try {
+    return (await work()).data;
+  } catch (err) {
+    if (accessLost(err)) throw new CalendarProblem("access", "Google erlaubt keinen Zugriff auf den Kalender mehr", { cause: err });
+    throw err;
+  }
+}
+
+const statusOf = (err: unknown) => (err as { status?: number }).status;
 const TIMEOUT = { timeout: 10_000 };
 
-/** Belegt-Zeiten aus dem primären Google-Kalender. Mit `ignore` zählt dieser eine Termin nicht als belegt. */
-export async function getGoogleBusy(userId: string, timeMin: Date, timeMax: Date, ignore?: IgnoredEvent): Promise<Interval[]> {
-  const calendar = await calendarFor(userId);
-  const [freebusy, others] = await Promise.all([
-    calendar.freebusy.query(
-      { requestBody: { timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), items: [{ id: "primary" }] } },
-      TIMEOUT,
+export type CalendarInfo = { id: string; name: string; writable: boolean };
+
+/** Alle Kalender des Kontos, deren Belegt-Zeiten die App lesen darf, der Hauptkalender zuerst */
+export async function listGoogleCalendars(account: Account): Promise<{ email: string | null; calendars: CalendarInfo[] }> {
+  const client = clientFor(account);
+  const { items = [] } = await request(() => client.calendarList.list({ minAccessRole: "freeBusyReader", maxResults: 250 }, TIMEOUT));
+  const primary = items.find((c) => c.primary);
+  return {
+    // Der Hauptkalender heißt bei Google wie die Adresse des Kontos
+    email: primary?.id ?? null,
+    calendars: [...items]
+      .sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
+      .filter((c) => c.id)
+      .map((c) => ({
+        id: c.primary ? PRIMARY : c.id!,
+        name: c.summaryOverride ?? c.summary ?? c.id!,
+        writable: c.accessRole === "owner" || c.accessRole === "writer",
+      })),
+  };
+}
+
+/** Belegt-Zeiten aus diesen Kalendern. Mit `ignore` zählt dieser eine Termin nicht als belegt. */
+export async function getGoogleBusy(account: Account, calendarIds: string[], timeMin: Date, timeMax: Date, ignore?: IgnoredEvent): Promise<Interval[]> {
+  const client = clientFor(account);
+  const inTheWay = ignore && ignore.start < timeMax && ignore.end > timeMin ? ignore : null;
+  const [freebusy, ...others] = await Promise.all([
+    request(() =>
+      client.freebusy.query({ requestBody: { timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), items: calendarIds.map((id) => ({ id })) } }, TIMEOUT),
     ),
-    ignore && ignore.start < timeMax && ignore.end > timeMin ? otherEvents(calendar, ignore) : null,
+    ...calendarIds.map((id) => (inTheWay ? otherEvents(client, id, inTheWay) : null)),
   ]);
-  const primary = freebusy.data.calendars?.primary;
-  // Google meldet Fehler einzelner Kalender in einer sonst erfolgreichen Antwort. Das darf nicht wie "alles frei" aussehen.
-  if (primary?.errors?.length) throw new Error(`Google-Kalender nicht lesbar: ${primary.errors.map((e) => e.reason).join(", ")}`);
-  const busy = (primary?.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ start: new Date(b.start!), end: new Date(b.end!) }));
-  return others && ignore ? [...cutOut(busy, ignore), ...others] : busy;
+  return calendarIds.flatMap((id, i) => {
+    const answer = freebusy.calendars?.[id];
+    // Google meldet Fehler einzelner Kalender in einer sonst erfolgreichen Antwort. Das darf nicht wie "alles frei" aussehen.
+    if (!answer || answer.errors?.length) {
+      const reason = answer?.errors?.map((e) => e.reason).join(", ") ?? "keine Antwort";
+      if (reason.includes("notFound")) throw new CalendarProblem("calendar", `Google-Kalender ${id} nicht lesbar: ${reason}`);
+      throw new Error(`Google-Kalender ${id} nicht lesbar: ${reason}`);
+    }
+    const busy = (answer.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ start: new Date(b.start!), end: new Date(b.end!) }));
+    const rest = others[i];
+    return rest && inTheWay ? [...cutOut(busy, inTheWay), ...rest] : busy;
+  });
 }
 
 /**
  * Alles, was zur Zeit eines Termins sonst noch im Kalender steht. Nötig, weil Google Belegt-Zeiten
  * zusammenfasst: ein zweiter Termin zur selben Zeit ist darin nicht zu erkennen.
+ * `null`: Der Kalender zeigt der Person nur frei oder belegt, dann bleibt es bei den Belegt-Zeiten.
  */
-async function otherEvents(calendar: calendar_v3.Calendar, ignore: IgnoredEvent): Promise<Interval[]> {
-  const res = await calendar.events.list(
-    { calendarId: "primary", timeMin: ignore.start.toISOString(), timeMax: ignore.end.toISOString(), singleEvents: true, maxResults: 100 },
-    TIMEOUT,
-  );
-  return (res.data.items ?? [])
+async function otherEvents(client: calendar_v3.Calendar, calendarId: string, ignore: IgnoredEvent): Promise<Interval[] | null> {
+  let items: calendar_v3.Schema$Event[];
+  try {
+    const query = { calendarId, timeMin: ignore.start.toISOString(), timeMax: ignore.end.toISOString(), singleEvents: true, maxResults: 100 };
+    items = (await request(() => client.events.list(query, TIMEOUT))).items ?? [];
+  } catch (err) {
+    if (calendarId !== PRIMARY && [403, 404].includes(statusOf(err) ?? 0)) return null;
+    throw err;
+  }
+  return items
     .filter((e) => e.status !== "cancelled" && e.transparency !== "transparent" && !isIgnored(ignore, e.id, e.iCalUID))
     .filter((e) => !e.attendees?.some((a) => a.self && a.responseStatus === "declined"))
     .map((e) =>
@@ -72,9 +124,7 @@ async function otherEvents(calendar: calendar_v3.Calendar, ignore: IgnoredEvent)
     );
 }
 
-export type CreateEventInput = {
-  organizerUserId: string;
-  calendarId?: string;
+export type NewEvent = {
   summary: string;
   description?: string;
   start: Date;
@@ -89,41 +139,48 @@ export type CreateEventInput = {
 export type CreatedEvent = { eventId: string | null; meetUrl: string | null; uid?: string | null };
 
 /** Legt den Termin im Kalender des Gastgebers an; Google verschickt die Einladungen. */
-export async function createGoogleEvent(input: CreateEventInput): Promise<CreatedEvent> {
-  const calendar = await calendarFor(input.organizerUserId);
-  const res = await calendar.events.insert(
-    {
-      calendarId: input.calendarId ?? "primary",
-      sendUpdates: "all",
-      conferenceDataVersion: input.withMeet ? 1 : 0,
-      requestBody: {
-        summary: input.summary,
-        description: input.description,
-        location: input.location,
-        start: { dateTime: input.start.toISOString(), timeZone: input.timeZone },
-        end: { dateTime: input.end.toISOString(), timeZone: input.timeZone },
-        attendees: input.attendees,
-        conferenceData: input.withMeet
-          ? { createRequest: { requestId: input.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } }
-          : undefined,
+export async function createGoogleEvent(account: Account, calendarId: string, event: NewEvent): Promise<CreatedEvent> {
+  const client = clientFor(account);
+  const created = await request(() =>
+    client.events.insert(
+      {
+        calendarId,
+        sendUpdates: "all",
+        conferenceDataVersion: event.withMeet ? 1 : 0,
+        requestBody: {
+          summary: event.summary,
+          description: event.description,
+          location: event.location,
+          start: { dateTime: event.start.toISOString(), timeZone: event.timeZone },
+          end: { dateTime: event.end.toISOString(), timeZone: event.timeZone },
+          attendees: event.attendees,
+          conferenceData: event.withMeet
+            ? { createRequest: { requestId: event.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } }
+            : undefined,
+        },
       },
-    },
-    { timeout: 20_000 },
+      { timeout: 20_000 },
+    ),
   );
-  const meetUrl =
-    res.data.hangoutLink ??
-    res.data.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ??
-    null;
-  return { eventId: res.data.id ?? null, meetUrl, uid: res.data.iCalUID };
+  const meetUrl = created.hangoutLink ?? created.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? null;
+  return { eventId: created.id ?? null, meetUrl, uid: created.iCalUID };
 }
 
-export async function cancelGoogleEvent(userId: string, eventId: string, calendarId = "primary") {
-  const calendar = await calendarFor(userId);
+export async function cancelGoogleEvent(account: Account, calendarId: string, eventId: string) {
+  const client = clientFor(account);
   try {
-    await calendar.events.delete({ calendarId, eventId, sendUpdates: "all" }, TIMEOUT);
+    await request(() => client.events.delete({ calendarId, eventId, sendUpdates: "all" }, TIMEOUT));
   } catch (err) {
     // Hat der Gastgeber den Termin schon selbst gelöscht, ist nichts mehr zu tun
-    const { status } = err as { status?: number };
-    if (status !== 404 && status !== 410) throw err;
+    if (![404, 410].includes(statusOf(err) ?? 0)) throw err;
   }
+}
+
+/** Gibt den Zugriff bei Google zurück. Klappt das nicht, bleibt er dort stehen, bis ihn die Person selbst entzieht. */
+export async function revokeGoogleAccess(account: Account) {
+  const token = decryptSecret(account.refresh_token) ?? decryptSecret(account.access_token);
+  if (!token) return;
+  const res = await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", body: new URLSearchParams({ token }), signal: AbortSignal.timeout(5000) });
+  // 400: Das Token galt schon nicht mehr
+  if (!res.ok && res.status !== 400) throw new Error(`Google: Zugriff nicht zurückgegeben (${res.status})`);
 }

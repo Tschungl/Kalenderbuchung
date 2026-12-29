@@ -1,94 +1,120 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Account } from "@prisma/client";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptSecret } from "@/lib/security/crypto";
+import { CalendarProblem } from "./calendarProblems";
 
 const hasDb = !!process.env.DATABASE_URL;
 
 describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
   const { db } = await import("@/lib/db");
   const ms = await import("./microsoft");
-  const { providerFor } = await import("./calendar");
   const suffix = Date.now().toString(36);
-  let userId = "";
-  const calls: { url: string; init?: RequestInit }[] = [];
+  const day = [new Date("2030-03-04T00:00:00Z"), new Date("2030-03-05T00:00:00Z")] as const;
+  const from9to10 = { start: { dateTime: "2030-03-04T09:00:00.0000000" }, end: { dateTime: "2030-03-04T10:00:00.0000000" } };
+  let account: Account;
+  let calls: { url: string; init?: RequestInit }[] = [];
 
-  beforeAll(async () => {
-    const user = await db.user.create({
-      data: {
-        email: `ms-${suffix}@example.com`,
-        accounts: {
-          create: {
-            type: "oidc",
-            provider: ms.MS_PROVIDER,
-            providerAccountId: `ms-${suffix}`,
-            access_token: "alt",
-            refresh_token: "refresh-1",
-            expires_at: Math.floor(Date.now() / 1000) - 10, // abgelaufen
-          },
-        },
-      },
-    });
-    userId = user.id;
+  /** Antworten auf bestimmte Adressen, alles andere ist ein Fehler im Test */
+  function answer(routes: [match: string, reply: (init?: RequestInit) => Response][]) {
+    calls = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, init });
-        if (url.includes("/oauth2/v2.0/token")) {
-          return Response.json({ access_token: "neu", refresh_token: "refresh-2", expires_in: 3600 });
-        }
-        if (url.includes("/me/calendarView")) {
-          return Response.json({
-            value: [
-              { showAs: "busy", start: { dateTime: "2030-03-04T09:00:00.0000000" }, end: { dateTime: "2030-03-04T10:00:00.0000000" } },
-              { showAs: "free", start: { dateTime: "2030-03-04T11:00:00.0000000" }, end: { dateTime: "2030-03-04T12:00:00.0000000" } },
-              { showAs: "busy", isCancelled: true, start: { dateTime: "2030-03-04T13:00:00" }, end: { dateTime: "2030-03-04T14:00:00" } },
-            ],
-          });
-        }
-        if (url.endsWith("/me/events")) {
-          const body = JSON.parse(String(init?.body));
-          if (body.isOnlineMeeting) return new Response("Teams nicht verfügbar", { status: 400 });
-          return Response.json({ id: "evt-ms-1", onlineMeeting: null });
-        }
-        if (url.includes("/cancel")) return new Response(null, { status: 202 });
-        return new Response("unerwartet", { status: 500 });
+        const route = routes.find(([match]) => url.includes(match));
+        return route ? route[1](init) : new Response("unerwartet", { status: 500 });
       }),
     );
-  });
+  }
+  const events = (...value: object[]) => () => Response.json({ value });
+  const newToken: [string, () => Response] = ["/oauth2/v2.0/token", () => Response.json({ access_token: "neu", refresh_token: "refresh-2", expires_in: 3600 })];
+  const reload = async () => {
+    account = await db.account.findFirstOrThrow({ where: { providerAccountId: `ms-${suffix}` } });
+  };
 
+  beforeAll(async () => {
+    const expired = { access_token: "alt", refresh_token: "refresh-1", expires_at: Math.floor(Date.now() / 1000) - 10 };
+    await db.user.create({
+      data: { email: `ms-${suffix}@example.com`, accounts: { create: { type: "oidc", provider: "microsoft-entra-id", providerAccountId: `ms-${suffix}`, ...expired } } },
+    });
+    await reload();
+  });
+  beforeEach(reload);
   afterAll(async () => {
-    await db.user.delete({ where: { id: userId } });
     vi.unstubAllGlobals();
+    await db.user.delete({ where: { id: account.userId } });
   });
 
-  it("erkennt Outlook als Kalender des Users", async () => {
-    expect(await providerFor(userId)).toBe("microsoft");
-  });
+  it("erneuert ein abgelaufenes Token nur einmal, auch bei gleichzeitigen Abfragen", async () => {
+    answer([
+      newToken,
+      [
+        "/me/calendarView",
+        events(
+          { showAs: "busy", ...from9to10 },
+          { showAs: "free", start: { dateTime: "2030-03-04T11:00:00.0000000" }, end: { dateTime: "2030-03-04T12:00:00.0000000" } },
+          { showAs: "busy", isCancelled: true, start: { dateTime: "2030-03-04T13:00:00" }, end: { dateTime: "2030-03-04T14:00:00" } },
+        ),
+      ],
+      ["/me/calendars/fam%3D/calendarView", events({ showAs: "tentative", start: { dateTime: "2030-03-04T15:00:00" }, end: { dateTime: "2030-03-04T16:00:00" } })],
+    ]);
+    const [busy] = await Promise.all([ms.getMicrosoftBusy(account, ["primary", "fam="], ...day), ms.getMicrosoftBusy(account, ["primary"], ...day)]);
+    expect(busy).toEqual([
+      { start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z") },
+      { start: new Date("2030-03-04T15:00:00Z"), end: new Date("2030-03-04T16:00:00Z") },
+    ]);
+    expect(calls.filter((c) => c.url.includes("/token"))).toHaveLength(1);
+    const view = calls.find((c) => c.url.includes("calendarView"));
+    expect((view?.init?.headers as Record<string, string>).Authorization).toBe("Bearer neu");
 
-  it("erneuert abgelaufene Tokens und liest nur belegte Zeiten", async () => {
-    const busy = await ms.getMicrosoftBusy(userId, new Date("2030-03-04T00:00:00Z"), new Date("2030-03-05T00:00:00Z"));
-    expect(busy).toEqual([{ start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z") }]);
-    const account = await db.account.findFirst({ where: { userId } });
-    expect(account?.access_token).toMatch(/^enc1:/); // verschlüsselt gespeichert
-    expect(decryptSecret(account?.access_token)).toBe("neu");
-    expect(decryptSecret(account?.refresh_token)).toBe("refresh-2");
-    const graphCall = calls.find((c) => c.url.includes("calendarView"));
-    expect((graphCall?.init?.headers as Record<string, string>).Authorization).toBe("Bearer neu");
+    await reload();
+    expect(account.access_token).toMatch(/^enc1:/); // verschlüsselt gespeichert
+    expect(decryptSecret(account.access_token)).toBe("neu");
+    expect(decryptSecret(account.refresh_token)).toBe("refresh-2");
   });
 
   it("lässt beim Verschieben den alten Termin weg", async () => {
-    const day = [new Date("2030-03-04T00:00:00Z"), new Date("2030-03-05T00:00:00Z")] as const;
+    answer([["calendarView", events({ iCalUId: "alt", showAs: "busy", ...from9to10 }, { iCalUId: "anderer", showAs: "busy", ...from9to10 })]]);
     const ignore = { start: day[0], end: day[1], eventId: null, uid: "alt" };
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      Response.json({
-        value: ["alt", "anderer"].map((iCalUId) => ({ iCalUId, showAs: "busy", start: { dateTime: "2030-03-04T09:00:00" }, end: { dateTime: "2030-03-04T10:00:00" } })),
-      }),
-    );
-    expect(await ms.getMicrosoftBusy(userId, ...day, ignore)).toHaveLength(1);
+    expect(await ms.getMicrosoftBusy(account, ["primary"], ...day, ignore)).toHaveLength(1);
+  });
+
+  it("erkennt, wann nur neu verbinden oder neu auswählen hilft", async () => {
+    const kind = (a: Account) => ms.getMicrosoftBusy(a, ["primary"], ...day).then(() => "ok", (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));
+    const expired = { ...account, expires_at: 1 };
+    const token = (error: string) => () => Response.json({ error, error_description: error }, { status: 400 });
+    answer([["/token", token("invalid_grant")]]);
+    expect(await kind(expired)).toBe("access");
+    answer([["/token", token("invalid_client")]]); // falsch eingerichteter Server
+    expect(await kind(expired)).toBe("Störung");
+    for (const [status, expected] of [[401, "access"], [403, "access"], [404, "calendar"], [429, "Störung"], [503, "Störung"]] as const) {
+      answer([["calendarView", () => new Response("", { status })]]);
+      expect(await kind(account)).toBe(expected);
+    }
+  });
+
+  it("listet die Kalender auf, der Hauptkalender zuerst", async () => {
+    answer([
+      [
+        "/me/calendars?",
+        events(
+          { id: "geb", name: "Geburtstage", canEdit: false, isDefaultCalendar: false },
+          { id: "haupt", name: "Kalender", canEdit: true, isDefaultCalendar: true, owner: { address: "anna@firma.example" } },
+        ),
+      ],
+    ]);
+    expect(await ms.listMicrosoftCalendars(account)).toEqual({
+      email: "anna@firma.example",
+      calendars: [{ id: "primary", name: "Kalender", writable: true }, { id: "geb", name: "Geburtstage", writable: false }],
+    });
   });
 
   it("legt Termine an und fällt ohne Teams auf normale Termine zurück", async () => {
-    const res = await ms.createMicrosoftEvent({
-      organizerUserId: userId,
+    answer([
+      ["/me/calendars/fam%3D/events", (init) => (JSON.parse(String(init?.body)).isOnlineMeeting ? new Response("Teams nicht verfügbar", { status: 400 }) : Response.json({ id: "evt-ms-1", onlineMeeting: null }))],
+      ["/cancel", () => new Response(null, { status: 202 })],
+    ]);
+    const res = await ms.createMicrosoftEvent(account, "fam=", {
       summary: "Beratung",
       start: new Date("2030-03-04T09:00:00Z"),
       end: new Date("2030-03-04T09:30:00Z"),
@@ -97,11 +123,10 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
       withMeet: true,
       requestId: "r1",
     });
-    expect(res).toEqual({ eventId: "evt-ms-1", meetUrl: null });
-    const posts = calls.filter((c) => c.url.endsWith("/me/events"));
-    expect(posts).toHaveLength(2);
-    expect(JSON.parse(String(posts[1].init?.body)).attendees[0].emailAddress.address).toBe("kunde@example.com");
-    await ms.cancelMicrosoftEvent(userId, "evt-ms-1");
+    expect(res).toEqual({ eventId: "evt-ms-1", meetUrl: null, uid: undefined });
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[1].init?.body)).attendees[0].emailAddress.address).toBe("kunde@example.com");
+    await ms.cancelMicrosoftEvent(account, "evt-ms-1");
     expect(calls.at(-1)?.url).toContain("/me/events/evt-ms-1/cancel");
   });
 });

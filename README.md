@@ -13,7 +13,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Nach der Buchung mit einem Klick in den eigenen Kalender: Google, Outlook, Apple und andere
 - Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
-- Kein Kalender erreichbar = keine Slots, damit es keine Doppelbuchungen gibt. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
+- Ist ein Kalender nicht erreichbar, gibt es keine freien Zeiten, damit nichts doppelt gebucht wird. Die Person bekommt eine Mail und sieht im Dashboard, was zu tun ist. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
 
 **Meeting-Typen und Teams**
 - Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort, Gäste und höchstens so viele Termine pro Tag und Woche
@@ -22,6 +22,8 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
 - Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
+- **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
+- **Mehrere Kalender pro Person:** Konten bei Google und Outlook gemischt, pro Kalender ankreuzen, ob er als belegt zählt, und auswählen, wohin neue Termine kommen
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
 
 **KI-Terminverhandlung** (Claude API)
@@ -100,7 +102,7 @@ Datensicherung: `docker compose exec db pg_dump -U kalender kalender > backup.sq
    Autorisierte Weiterleitungs-URI: `https://<deine-domain>/api/auth/callback/google` (lokal: `http://localhost:3000/api/auth/callback/google`).
 5. Client-ID und Secret in `.env` als `AUTH_GOOGLE_ID` und `AUTH_GOOGLE_SECRET` eintragen.
 
-Solange die App im Google-Testmodus ist, können sich nur eingetragene Testnutzer anmelden. Für den Betrieb als Produkt muss Google die App verifizieren, weil die Kalender-Bereiche als „sensibel“ gelten.
+Solange die App bei Google den Status „Test“ hat, können sich nur eingetragene Testnutzer anmelden, höchstens 100. Außerdem [läuft ihr Kalenderzugriff nach sieben Tagen ab](https://support.google.com/cloud/answer/15549945), dann müssen sie ihn neu verbinden. Für den Betrieb den Status auf „In Produktion“ stellen und die App von Google verifizieren lassen, weil die Kalender-Bereiche als „sensibel“ gelten.
 
 ## Microsoft 365 / Outlook einrichten (optional)
 
@@ -112,6 +114,12 @@ Solange die App im Google-Testmodus ist, können sich nur eingetragene Testnutze
 5. In `.env` eintragen: `AUTH_MICROSOFT_ENTRA_ID_ID` (Anwendungs-ID), `AUTH_MICROSOFT_ENTRA_ID_SECRET` (Wert des Schlüssels).
 
 Danach erscheint auf der Login-Seite zusätzlich „Mit Microsoft 365 / Outlook anmelden“. Wer sich so anmeldet, bekommt Belegt-Zeiten aus Outlook, und Buchungen landen in seinem Outlook-Kalender. Bei Firmenkonten kommt automatisch ein Teams-Link dazu, private Microsoft-Konten erhalten einen Termin ohne Teams. In einem Team können Google- und Outlook-Nutzer gemischt sein.
+
+## Mehrere Kalender
+
+Unter Dashboard → Verfügbarkeit verbindet jede Person weitere Google- und Outlook-Konten und kreuzt an, welche Kalender als belegt zählen. Neue Termine kommen in genau einen Kalender, der immer mitzählt. Mit jedem verbundenen Konto kann man sich auch anmelden.
+
+Lässt sich ein ausgewählter Kalender nicht mehr lesen, zum Beispiel nach einem Passwortwechsel oder weil er gelöscht wurde, zeigt die Buchungsseite lieber keine Zeiten als falsche. Die App prüft das bei jeder Abfrage und zusätzlich alle sechs Stunden. Sie schreibt der betroffenen Person eine Mail, und in der Übersicht und auf der Team-Seite steht ein Hinweis mit dem Weg zur Lösung.
 
 ## Zoom einrichten (optional)
 
@@ -198,7 +206,10 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Texte und Gestaltung der Mails |
 | `src/lib/background.ts` | Arbeit nach der Antwort an den Browser ausführen |
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
-| `src/lib/calendar.ts` | Kalender-Schicht: wählt pro Gastgeber Google oder Outlook |
+| `src/lib/calendar.ts` | Kalender-Schicht: führt alle Konten einer Person zusammen, Google und Outlook |
+| `src/lib/calendarAccounts.ts`, `src/lib/calendarSettings.ts` | Welches Konto wofür zählt, Konten verbinden, auswählen und trennen |
+| `src/lib/calendarHealth.ts`, `src/lib/calendarCheck.ts` | Merkt sich nicht mehr lesbare Kalender und schreibt der Person |
+| `src/lib/holidays.ts` | Gesetzliche Feiertage |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
@@ -227,5 +238,4 @@ GitHub Actions prüft bei jedem Push und Pull Request: Typen, Lint, alle Tests g
 ## Mögliche Erweiterungen
 
 - Zahlungen vor der Buchung (z.B. Stripe)
-- Kalender-Auswahl pro Person (mehrere Kalender für Belegt-Zeiten)
 - SMS-Erinnerungen

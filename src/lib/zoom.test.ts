@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { decryptSecret } from "@/lib/security/crypto";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -49,6 +50,7 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
         name: "Zoomerin",
         email: `zoom-${suffix}@example.com`,
         schedule: { create: { timeZone: "UTC", weekly: { "1": [all], "2": [all], "3": [all], "4": [all], "5": [all] } } },
+        accounts: { create: calendarAccount(suffix) },
       },
     });
     userId = user.id;
@@ -88,7 +90,7 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
     const booking = await createBooking(et, { start: at(10), name: "Kunde", email: "k@example.com", timeZone: "UTC", guests: [] });
     expect(booking.meetingUrl).toBe("https://zoom.us/j/81234567890");
     expect(booking.zoomMeetingId).toBe("81234567890");
-    const calInput = vi.mocked(google.createGoogleEvent).mock.calls.at(-1)![0];
+    const calInput = vi.mocked(google.createGoogleEvent).mock.calls.at(-1)![2];
     expect(calInput).toMatchObject({ withMeet: false, location: "https://zoom.us/j/81234567890" });
     expect(calInput.description).toContain("Zoom: https://zoom.us/j/81234567890");
     const conn = await db.zoomConnection.findUnique({ where: { userId } });

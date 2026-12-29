@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -21,7 +22,7 @@ describe.skipIf(!hasDb)("Gleichzeitige Buchungen", async () => {
   beforeAll(async () => {
     const all = [{ start: "00:00", end: "23:59" }];
     const weekly = { "1": all, "2": all, "3": all, "4": all, "5": all, "6": all, "7": all };
-    userId = (await db.user.create({ data: { name: "G", email: `${suffix}@example.com`, schedule: { create: { timeZone: "UTC", weekly } } } })).id;
+    userId = (await db.user.create({ data: { name: "G", email: `${suffix}@example.com`, schedule: { create: { timeZone: "UTC", weekly } }, accounts: { create: calendarAccount(suffix) } } })).id;
     orgId = (await db.organization.create({ data: { name: "D", slug: suffix } })).id;
     etId = (
       await db.eventType.create({ data: { organizationId: orgId, slug: "x", title: "X", minNoticeMin: 0, hosts: { create: { userId } } } })

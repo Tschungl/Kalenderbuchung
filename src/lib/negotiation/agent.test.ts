@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarAccount } from "@/test/fixtures";
 
 /**
  * Integrationstest des Agenten mit echter Datenbank und geskripteten
@@ -52,6 +53,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
         name: "Gastgeber",
         email: `host-${suffix}@example.com`,
         schedule: { create: { timeZone: "Europe/Berlin", weekly: { "1": [{ start: "09:00", end: "17:00" }] } } },
+        accounts: { create: calendarAccount(suffix) },
       },
     });
     userId = user.id;

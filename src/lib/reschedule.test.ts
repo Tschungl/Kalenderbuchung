@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarAccount } from "@/test/fixtures";
 
 const hasDb = !!process.env.DATABASE_URL;
 vi.mock("@/lib/google", () => ({
@@ -29,6 +30,7 @@ describe.skipIf(!hasDb)("Termin verschieben", async () => {
         name: "Gastgeber",
         email: `res-${suffix}@example.com`,
         schedule: { create: { timeZone: "UTC", weekly: { "1": [all], "2": [all], "3": [all], "4": [all], "5": [all] } } },
+        accounts: { create: calendarAccount(suffix) },
       },
     });
     userId = user.id;

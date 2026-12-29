@@ -6,20 +6,21 @@ import { hashSessionToken } from "@/lib/security/sessionStore";
 import { createFixture, type Fixture } from "@/test/fixtures";
 import { MOCK_PORT } from "../../playwright.config";
 
-type CalendarEvent = { id: string; summary: string; start: { dateTime: string }; attendees?: { email: string }[] };
+type CalendarEvent = { id: string; calendar: string; summary?: string; subject?: string; start: { dateTime: string }; attendees?: { email: string }[] };
 
 /** Eigene Organisation pro Test: Gastgeber 1 ist Inhaber, alle haben einen simulierten Google-Kalender. */
 export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   signIn: (page: Page, host?: User) => Promise<void>;
   /** Mails, die an diese Adresse gingen. Wartet auf die erste. */
   mails: (address: string, count?: number) => Promise<string[]>;
-  calendar: (host: User) => Promise<CalendarEvent[]>;
+  /** Termine in allen Kalendern dieser Person oder, mit einer Kennung wie bei loginAs, eines weiteren Kontos */
+  calendar: (host: User | string) => Promise<CalendarEvent[]>;
   /** Eine Adresse, die es in keinem anderen Test gibt */
   address: (name: string) => string;
 };
 
 const mock = async (path: string) => (await fetch(`http://127.0.0.1:${MOCK_PORT}/_test/${path}`)).json();
-const secret = (kind: string, host: User) => `${kind}-${host.id}`;
+const secret = (kind: string, id: string) => `${kind}-${id}`;
 const IN_30_DAYS = () => new Date(Date.now() + 30 * 86_400_000);
 
 type Options = {
@@ -33,31 +34,21 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
   world: async ({ baseURL }, use) => {
     const fixture = await createFixture("e2e", 3);
     for (const host of fixture.hosts) {
-      await db.account.create({
-        data: {
-          userId: host.id,
-          type: "oidc",
-          provider: "google",
-          providerAccountId: host.id,
-          access_token: secret("kalender", host),
-          refresh_token: secret("kalender", host),
-          expires_at: Math.floor(IN_30_DAYS().getTime() / 1000),
-          scope: "https://www.googleapis.com/auth/calendar.events",
-        },
-      });
-      await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(secret("sitzung", host)), expires: IN_30_DAYS() } });
+      const token = secret("kalender", host.id);
+      await db.account.updateMany({ where: { userId: host.id }, data: { access_token: token, refresh_token: token, expires_at: Math.floor(IN_30_DAYS().getTime() / 1000) } });
+      await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(secret("sitzung", host.id)), expires: IN_30_DAYS() } });
     }
     await use({
       org: fixture.org,
       hosts: fixture.hosts,
       eventType: fixture.eventType,
       signIn: (page, host = fixture.hosts[0]) =>
-        page.context().addCookies([{ name: "authjs.session-token", value: secret("sitzung", host), url: baseURL! }]),
+        page.context().addCookies([{ name: "authjs.session-token", value: secret("sitzung", host.id), url: baseURL! }]),
       async mails(address, count = 1) {
         await expect.poll(async () => (await mock(`mails?an=${encodeURIComponent(address)}`)).length, { message: `Mails an ${address}` }).toBeGreaterThanOrEqual(count);
         return mock(`mails?an=${encodeURIComponent(address)}`);
       },
-      calendar: (host) => mock(`termine?zugang=${secret("kalender", host)}`),
+      calendar: (host) => mock(`termine?zugang=${secret("kalender", typeof host === "string" ? host : host.id)}`),
       address: (name) => `${name}-${fixture.org.slug}@example.com`,
     });
     await fixture.remove();
@@ -84,6 +75,23 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
 });
 
 export { expect };
+
+export type Person = { sub: string; email: string; name: string; /** Erlaubt den Zugriff auf den Kalender nicht */ noCalendar?: boolean };
+
+/** Ersetzt die Anmeldeseite von Google oder Microsoft: schickt sofort mit dieser Person zurück (ohne: Abbruch). */
+export async function loginAs(page: Page, person: Person | null) {
+  const target = /accounts\.google\.com\/o\/oauth2|login\.microsoftonline\.com\/common\/oauth2/;
+  await page.unroute(target);
+  await page.route(target, (route) => {
+    const request = new URL(route.request().url());
+    const back = new URL(request.searchParams.get("redirect_uri")!);
+    if (person) back.searchParams.set("code", Buffer.from(JSON.stringify(person)).toString("base64url"));
+    else back.searchParams.set("error", "access_denied");
+    const state = request.searchParams.get("state");
+    if (state) back.searchParams.set("state", state);
+    return route.fulfill({ status: 302, headers: { location: back.href } });
+  });
+}
 
 /** Blättert einen Monat weiter und wählt einen freien Tag. Dort ist sicher genug Vorlauf. */
 export async function chooseDay(page: Page | FrameLocator, index = 2) {

@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Account } from "@prisma/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CalendarProblem } from "./calendarProblems";
 
-const hasDb = !!process.env.DATABASE_URL;
 const api = vi.hoisted(() => ({
+  calendarList: { list: vi.fn() },
   freebusy: { query: vi.fn() },
-  events: { list: vi.fn(), delete: vi.fn() },
+  events: { list: vi.fn(), delete: vi.fn(), insert: vi.fn() },
 }));
 vi.mock("@googleapis/calendar", () => ({
   calendar: () => api,
@@ -14,32 +16,55 @@ vi.mock("@googleapis/calendar", () => ({
     },
   },
 }));
+vi.mock("@/lib/db", () => ({ db: {} }));
+const { cancelGoogleEvent, getGoogleBusy, listGoogleCalendars } = await import("./google");
 
-describe.skipIf(!hasDb)("Google Kalender", async () => {
-  const { db } = await import("@/lib/db");
-  const { cancelGoogleEvent, getGoogleBusy } = await import("./google");
-  const { createFixture } = await import("@/test/fixtures");
-  let f: Awaited<ReturnType<typeof createFixture>>;
-  let userId = "";
-  const at = (h: number, m = 0) => new Date(Date.UTC(2030, 0, 14, h, m));
-  const span = (from: Date, to: Date) => ({ start: from.toISOString(), end: to.toISOString() });
-  const event = (id: string, from: Date, to: Date, more = {}) => ({ id, iCalUID: `${id}@google.com`, start: { dateTime: from.toISOString() }, end: { dateTime: to.toISOString() }, ...more });
+const account = { provider: "google", providerAccountId: "g-1", userId: "u", refresh_token: "r", access_token: null } as Account;
+const TEAM = "team@group.calendar.google.com";
+const at = (h: number, m = 0) => new Date(Date.UTC(2030, 0, 14, h, m));
+const span = (from: Date, to: Date) => ({ start: from.toISOString(), end: to.toISOString() });
+const event = (id: string, from: Date, to: Date, more = {}) => ({ id, iCalUID: `${id}@google.com`, start: { dateTime: from.toISOString() }, end: { dateTime: to.toISOString() }, ...more });
+const busyIn = (calendars: Record<string, unknown>) => api.freebusy.query.mockResolvedValue({ data: { calendars } });
+const failure = (status: number, reason: string) => Object.assign(new Error(reason), { status, response: { data: { error: { errors: [{ reason }] } } } });
+const kindOf = (work: Promise<unknown>) => work.then(() => "ok", (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));
 
-  beforeAll(async () => {
-    f = await createFixture("google");
-    userId = f.hosts[0].id;
-    await db.account.create({ data: { userId, type: "oidc", provider: "google", providerAccountId: `g-${userId}`, refresh_token: "r" } });
+describe("Google Kalender", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("liest alle ausgewählten Kalender mit einer Abfrage", async () => {
+    busyIn({ primary: { busy: [span(at(9), at(10))] }, [TEAM]: { busy: [span(at(13), at(14))] } });
+    expect(await getGoogleBusy(account, ["primary", TEAM], at(8), at(18))).toEqual([{ start: at(9), end: at(10) }, { start: at(13), end: at(14) }]);
+    expect(api.freebusy.query).toHaveBeenCalledTimes(1);
+    expect(api.freebusy.query.mock.calls[0][0].requestBody.items).toEqual([{ id: "primary" }, { id: TEAM }]);
   });
-  afterAll(() => f.remove());
-  beforeEach(() => vi.clearAllMocks());
 
   it("hält einen nicht lesbaren Kalender nicht für leer", async () => {
-    api.freebusy.query.mockResolvedValue({ data: { calendars: { primary: { errors: [{ reason: "notFound" }], busy: [] } } } });
-    await expect(getGoogleBusy(userId, at(8), at(18))).rejects.toThrow("notFound");
+    busyIn({ primary: { busy: [] }, [TEAM]: { errors: [{ reason: "notFound" }], busy: [] } });
+    expect(await kindOf(getGoogleBusy(account, ["primary", TEAM], at(8), at(18)))).toBe("calendar");
+    busyIn({ primary: { errors: [{ reason: "backendError" }] } });
+    expect(await kindOf(getGoogleBusy(account, ["primary"], at(8), at(18)))).toBe("Störung");
+    busyIn({});
+    expect(await kindOf(getGoogleBusy(account, ["primary"], at(8), at(18)))).toBe("Störung");
+  });
+
+  it("unterscheidet entzogenen Zugriff von einer kurzen Störung", async () => {
+    const answers: [unknown, string][] = [
+      [Object.assign(new Error("invalid_grant"), { status: 400, response: { data: { error: "invalid_grant" } } }), "access"],
+      [new Error("No refresh token is set."), "access"],
+      [failure(401, "authError"), "access"],
+      [failure(403, "insufficientPermissions"), "access"],
+      [failure(403, "rateLimitExceeded"), "Störung"],
+      [failure(503, "backendError"), "Störung"],
+    ];
+    for (const [err, kind] of answers) {
+      api.freebusy.query.mockRejectedValueOnce(err);
+      expect(await kindOf(getGoogleBusy(account, ["primary"], at(8), at(18)))).toBe(kind);
+    }
+    expect(await kindOf(getGoogleBusy({ ...account, refresh_token: null }, ["primary"], at(8), at(18)))).toBe("access");
   });
 
   it("lässt beim Verschieben nur den alten Termin weg, nicht einen zweiten zur selben Zeit", async () => {
-    api.freebusy.query.mockResolvedValue({ data: { calendars: { primary: { busy: [span(at(9), at(12))] } } } });
+    busyIn({ primary: { busy: [span(at(9), at(12))] } });
     api.events.list.mockResolvedValue({
       data: {
         items: [
@@ -52,24 +77,54 @@ describe.skipIf(!hasDb)("Google Kalender", async () => {
       },
     });
     const ignore = { start: at(10), end: at(11), eventId: null, uid: "alt@google.com" };
-    expect(await getGoogleBusy(userId, at(8), at(18), ignore)).toEqual([
+    expect(await getGoogleBusy(account, ["primary"], at(8), at(18), ignore)).toEqual([
       { start: at(9), end: at(10) },
       { start: at(11), end: at(12) },
       { start: at(10, 30), end: at(11, 30) },
     ]);
     // Liegt der alte Termin außerhalb des Zeitraums, reicht eine Abfrage
     api.events.list.mockClear();
-    await getGoogleBusy(userId, at(12), at(18), ignore);
+    await getGoogleBusy(account, ["primary"], at(12), at(18), ignore);
     expect(api.events.list).not.toHaveBeenCalled();
+  });
+
+  it("bleibt beim Verschieben vorsichtig, wenn ein Kalender nur frei oder belegt zeigt", async () => {
+    busyIn({ primary: { busy: [span(at(10), at(11))] }, [TEAM]: { busy: [span(at(10), at(11))] } });
+    api.events.list.mockImplementation(async ({ calendarId }) => {
+      if (calendarId === TEAM) throw failure(403, "forbidden");
+      return { data: { items: [event("alt", at(10), at(11))] } };
+    });
+    const ignore = { start: at(10), end: at(11), eventId: "alt", uid: null };
+    expect(await getGoogleBusy(account, ["primary", TEAM], at(8), at(18), ignore)).toEqual([{ start: at(10), end: at(11) }]);
+  });
+
+  it("nennt die Kalender so, dass die Person sie wiedererkennt", async () => {
+    api.calendarList.list.mockResolvedValue({
+      data: {
+        items: [
+          { id: "de.german#holiday@group.v.calendar.google.com", summary: "Feiertage", accessRole: "reader" },
+          { id: TEAM, summary: "calendar-7", summaryOverride: "Team", accessRole: "writer" },
+          { id: "anna@example.com", summary: "Anna", primary: true, accessRole: "owner" },
+        ],
+      },
+    });
+    expect(await listGoogleCalendars(account)).toEqual({
+      email: "anna@example.com",
+      calendars: [
+        { id: "primary", name: "Anna", writable: true },
+        { id: "de.german#holiday@group.v.calendar.google.com", name: "Feiertage", writable: false },
+        { id: TEAM, name: "Team", writable: true },
+      ],
+    });
   });
 
   it("ist zufrieden, wenn der Termin schon gelöscht ist, und meldet echte Fehler", async () => {
     for (const status of [404, 410]) {
       api.events.delete.mockRejectedValueOnce(Object.assign(new Error("weg"), { status }));
-      await expect(cancelGoogleEvent(userId, "e1", "team@group.calendar.google.com")).resolves.toBeUndefined();
+      await expect(cancelGoogleEvent(account, TEAM, "e1")).resolves.toBeUndefined();
     }
-    expect(api.events.delete.mock.calls[0][0]).toMatchObject({ calendarId: "team@group.calendar.google.com", eventId: "e1" });
+    expect(api.events.delete.mock.calls[0][0]).toMatchObject({ calendarId: TEAM, eventId: "e1" });
     api.events.delete.mockRejectedValueOnce(Object.assign(new Error("Serverfehler"), { status: 500 }));
-    await expect(cancelGoogleEvent(userId, "e1")).rejects.toThrow("Serverfehler");
+    await expect(cancelGoogleEvent(account, "primary", "e1")).rejects.toThrow("Serverfehler");
   });
 });

@@ -18,20 +18,35 @@ const ERRORS: Record<string, string> = {
   Configuration: "Die Anmeldung ist auf diesem Server noch nicht fertig eingerichtet. Bitte wende dich an die Person, die ihn betreibt.",
 };
 
+/** Wer angemeldet mit einem Fehler zurückkommt, wollte ein weiteres Konto verbinden (siehe Verfügbarkeit) */
+const LINK_ERRORS: Record<string, string> = {
+  OAuthAccountNotLinked: "Mit diesem Konto gibt es schon einen eigenen Zugang. Es lässt sich deshalb nicht zusätzlich verbinden.",
+  OAuthCallbackError: "Du hast abgebrochen oder den Zugriff nicht erlaubt. An deinen Kalendern hat sich nichts geändert.",
+};
+
+const messageFor = (error: string, texts: Record<string, string>) => (Object.hasOwn(texts, error) ? texts[error] : "Das hat nicht geklappt. Bitte versuche es noch einmal.");
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const [{ error }, session] = await Promise.all([searchParams, auth()]);
-  if (session?.user && !error) redirect("/dashboard");
-  const message = error && (Object.hasOwn(ERRORS, error) ? ERRORS[error] : "Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.");
+  const signedIn = !!session?.user;
+  if (signedIn && !error) redirect("/dashboard");
+  const message = error && messageFor(error, signedIn ? { ...ERRORS, ...LINK_ERRORS } : ERRORS);
   return (
     <main className="app mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
       <Link href="/" className="mb-8 flex items-center gap-3 self-start font-bold"><Logo />Kalenderbuchung</Link>
       <div className="card space-y-5 p-8">
-        <h1 className="text-3xl font-bold tracking-tight">Anmelden</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{signedIn ? "Konto nicht verbunden" : "Anmelden"}</h1>
         {message && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{message}</p>}
-        <p className="text-soft">
-          Melde dich mit dem Konto an, in dem dein Kalender liegt. Wir lesen daraus belegte Zeiten und tragen gebuchte Termine ein.
-        </p>
-        <SignInButtons redirectTo="/dashboard" />
+        {signedIn ? (
+          <Link href="/dashboard/availability#kalender" className="btn w-full">Zurück zu deinen Kalendern</Link>
+        ) : (
+          <>
+            <p className="text-soft">
+              Melde dich mit dem Konto an, in dem dein Kalender liegt. Wir lesen daraus belegte Zeiten und tragen gebuchte Termine ein.
+            </p>
+            <SignInButtons redirectTo="/dashboard" />
+          </>
+        )}
       </div>
       <LegalLinks {...operatorLinks()} className="mt-8" />
     </main>

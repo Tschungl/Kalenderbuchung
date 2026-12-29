@@ -181,9 +181,7 @@ async function complete(et: LoadedEventType, req: Request, booking: BookingDetai
       phone: answers.find((a) => a.questionId === phoneQuestion?.id)?.answer,
       seed: booking.id,
     });
-    event = await createCalendarEvent({
-      organizerUserId: organizer.id,
-      calendarId: organizer.targetCalendarId,
+    event = await createCalendarEvent(organizer.id, {
       summary: `${et.title}: ${req.name}`,
       description: [
         conference.descriptionLine,
@@ -208,7 +206,8 @@ async function complete(et: LoadedEventType, req: Request, booking: BookingDetai
     const eventData = {
       googleEventId: event.eventId,
       calendarProvider: event.provider,
-      calendarId: organizer.targetCalendarId,
+      calendarAccountId: event.accountId,
+      calendarId: event.calendarId,
       calendarUid: event.uid ?? null,
       meetingUrl: conference.meetingUrl ?? event.meetUrl,
       zoomMeetingId: conference.zoomMeetingId ?? null,
@@ -238,7 +237,8 @@ async function complete(et: LoadedEventType, req: Request, booking: BookingDetai
         hostId: organizer.id,
         googleEventId: event?.eventId ?? null,
         calendarProvider: event?.provider ?? "",
-        calendarId: organizer.targetCalendarId,
+        calendarAccountId: event?.accountId ?? null,
+        calendarId: event?.calendarId ?? "",
         zoomMeetingId: conference?.zoomMeetingId ?? null,
       }),
     );
@@ -257,10 +257,11 @@ function mailJobs(booking: BookingDetails, coHosts: BookingDetails["host"][], ev
 }
 
 /** Löscht, was zu einer Buchung in Kalender und Zoom steht. */
-function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarId" | "zoomMeetingId">): NewJob[] {
+function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId" | "zoomMeetingId">): NewJob[] {
   const jobs: NewJob[] = [];
   if (b.googleEventId) {
-    jobs.push({ kind: "calendar", payload: { userId: b.hostId, eventId: b.googleEventId, provider: b.calendarProvider, calendarId: b.calendarId } });
+    const place = { userId: b.hostId, eventId: b.googleEventId, provider: b.calendarProvider, accountId: b.calendarAccountId, calendarId: b.calendarId };
+    jobs.push({ kind: "calendar", payload: place });
   }
   if (b.zoomMeetingId && !b.zoomMeetingId.startsWith("demo-")) jobs.push({ kind: "zoom", payload: { userId: b.hostId, meetingId: b.zoomMeetingId } });
   return jobs;

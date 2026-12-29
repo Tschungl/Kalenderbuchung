@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
+import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
 import { addDays } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { failedJobs } from "@/lib/jobs";
@@ -37,7 +38,7 @@ export default async function OverviewPage() {
     status: "CONFIRMED",
     OR: [{ hostId: user.id }, { coHostIds: { has: user.id } }],
   };
-  const [eventTypes, next, leftToday, failed] = await Promise.all([
+  const [eventTypes, next, leftToday, failed, me] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
@@ -51,7 +52,9 @@ export default async function OverviewPage() {
     }),
     db.booking.count({ where: { ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } } }),
     manager ? failedJobs(org.id) : [],
+    db.user.findUniqueOrThrow({ where: { id: user.id }, select: CONNECTION }),
   ]);
+  const calendar = connectionOf(me).state;
   const following = next.find((b) => b.startTime > now);
   const summary = !following
     ? "Zurzeit sind keine Termine mit dir geplant."
@@ -75,7 +78,17 @@ export default async function OverviewPage() {
         </p>
       )}
 
-      {manager && next.length === 0 && <FirstSteps org={org} user={user} />}
+      {calendar !== "ok" && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-warn-wash p-5">
+          <div className="min-w-56 flex-1">
+            <h2 className="section-title">{calendar === "broken" ? "Dein Kalender ist nicht mehr lesbar" : "Dein Kalender ist nicht verbunden"}</h2>
+            <p className="mt-1 text-sm">Bis das behoben ist, zeigt die Buchungsseite keine freien Zeiten mit dir.</p>
+          </div>
+          <Link href="/dashboard/availability#kalender" className="btn">Kalender prüfen</Link>
+        </div>
+      )}
+
+      {manager && next.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
 
       {failed.length > 0 && (
         <section className="rounded-2xl bg-warn-wash p-5">

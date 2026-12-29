@@ -13,15 +13,16 @@ import {
   type Slot,
   type WeeklyHours,
 } from "@/lib/availability";
-import { getBusy, pickProvider } from "@/lib/calendar";
+import { getBusy } from "@/lib/calendar";
 import { getBusyCached } from "@/lib/busyCache";
+import { holidayOverrides } from "@/lib/holidays";
 import { cutOut, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { extendWeekly, type NegotiationRules } from "@/lib/negotiation/rules";
 
 const withHosts = {
   organization: true,
   // Feste Reihenfolge: Der erste Gastgeber legt bei gemeinsamen Terminen den Kalendereintrag an
-  hosts: { orderBy: { id: "asc" }, include: { user: { include: { schedule: true, accounts: { select: { provider: true } } } } } },
+  hosts: { orderBy: { id: "asc" }, include: { user: { include: { schedule: true } } } },
 } satisfies Prisma.EventTypeInclude;
 
 /** Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide den Meeting-Typ) */
@@ -132,18 +133,17 @@ async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotO
   // Pufferzeiten reichen über den Zeitraum hinaus
   const busyFrom = new Date(from.getTime() - et.bufferBeforeMin * MIN_MS);
   const busyTo = new Date(to.getTime() + et.bufferAfterMin * MIN_MS);
-  const loadBusy = async ({ userId, user }: LoadedEventType["hosts"][number]) => {
-    const provider = pickProvider(user.accounts);
+  const loadBusy = async (userId: string) => {
     const ignore = moved?.hostIds.includes(userId) ? moved : undefined;
-    if (!cached) return getBusy(userId, busyFrom, busyTo, provider, ignore);
-    const busy = await getBusyCached(userId, from, to, provider);
+    if (!cached) return getBusy(userId, busyFrom, busyTo, ignore);
+    const busy = await getBusyCached(userId, from, to);
     return ignore ? cutOut(busy, ignore) : busy;
   };
   const [own, calendars] = await Promise.all([
     occupancy(et, et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id }),
     Promise.all(
       et.hosts.map((h) =>
-        loadBusy(h).catch((err) => {
+        loadBusy(h.userId).catch((err) => {
           console.error(`[slots] Kalender-Abfrage für ${h.userId} fehlgeschlagen`, err);
           return null;
         }),
@@ -161,7 +161,7 @@ async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotO
       required: h.required,
       timeZone: schedule?.timeZone ?? h.user.timeZone,
       weekly: unreachable ? {} : rules ? extendWeekly(weekly, rules) : weekly,
-      overrides: unreachable ? [] : ((schedule?.overrides ?? []) as DateOverride[]),
+      overrides: unreachable ? [] : [...holidayOverrides(schedule?.holidays, from, to), ...((schedule?.overrides ?? []) as DateOverride[])],
       busy: [...(calendarBusy ?? []), ...own.get(h.userId)!.busy],
       full: own.get(h.userId)!.full,
     };
@@ -218,9 +218,9 @@ export function initialStartTimes(et: LoadedEventType, moved?: MovedBooking): Pr
 export async function warmUpOrganization(organizationId: string) {
   const hosts = await db.user.findMany({
     where: { hostOf: { some: { eventType: { organizationId, active: true } } } },
-    select: { id: true, accounts: { select: { provider: true } } },
+    select: { id: true },
     take: 20,
   });
   const { from, to } = initialRange();
-  await Promise.allSettled(hosts.map((h) => getBusyCached(h.id, from, to, pickProvider(h.accounts))));
+  await Promise.allSettled(hosts.map((h) => getBusyCached(h.id, from, to)));
 }

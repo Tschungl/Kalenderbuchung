@@ -2,10 +2,10 @@
  * Simuliert Google, Microsoft und einen Mailserver im Serverprozess. So laufen die Browser-Tests
  * ohne echte Konten. Wird mit `node --require` vor der App geladen, siehe playwright.config.ts.
  *
- * Der HTTP-Dienst auf MOCK_PORT nimmt die Kalender-Aufrufe der App an und zeigt den Tests,
+ * Der HTTP-Dienst auf MOCK_PORT nimmt die Aufrufe an den Google Kalender an und zeigt den Tests,
  * was passiert ist:
  *   /_test/mails?an=<Adresse>       verschickte Mails als Text
- *   /_test/termine?zugang=<Token>   Termine im Kalender dieser Person
+ *   /_test/termine?zugang=<Token>   Termine in den Kalendern dieses Kontos
  */
 const crypto = require("node:crypto");
 const http = require("node:http");
@@ -20,51 +20,97 @@ const json = (body, status = 200) =>
 
 // ---------- Kalender ----------
 
-/** Angelegte Termine je Zugang */
-const calendars = new Map();
-const calendarOf = (token) => calendars.get(token) ?? calendars.set(token, new Map()).get(token);
+const TEAM = "team@group.calendar.google.com";
+/** Jeder Zugang hat dieselben Kalender. `busyAt`: täglich diese Stunde (UTC) belegt */
+const CALENDARS = [
+  { id: "primary", name: "Mein Kalender", busyAt: 11, writable: true },
+  { id: TEAM, name: "Team", busyAt: 14, writable: true },
+  { id: "geburtstage", name: "Geburtstage", busyAt: null, writable: false },
+];
 
-/** Fest belegt: täglich 11 bis 12 Uhr UTC */
-function busyBlocks(from, to) {
-  const blocks = [];
-  for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) blocks.push([day + 11 * HOUR, day + 12 * HOUR]);
-  return blocks.filter(([start, end]) => end > from && start < to);
+/** Angelegte Termine je Zugang */
+const events = new Map();
+const eventsOf = (token) => events.get(token) ?? events.set(token, new Map()).get(token);
+const iso = (ms) => new Date(ms).toISOString();
+
+/** Belegte Zeiten eines Kalenders als [Beginn, Ende, Termin] */
+function entries(token, calendarId, from, to) {
+  const list = [...eventsOf(token).values()].filter((e) => e.calendar === calendarId).map((e) => [e.startsAt, e.endsAt, e]);
+  const hour = CALENDARS.find((c) => c.id === calendarId)?.busyAt;
+  if (hour != null) {
+    for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) list.push([day + hour * HOUR, day + (hour + 1) * HOUR, null]);
+  }
+  return list.filter(([start, end]) => end > from && start < to).sort((a, b) => a[0] - b[0]);
 }
 
 let eventCount = 0;
+function addEvent(token, calendar, event) {
+  const id = `termin${++eventCount}`;
+  const saved = { ...event, id, iCalUID: `${id}@example.com`, iCalUId: `${id}@example.com`, calendar };
+  // Outlook schickt Zeiten in UTC ohne „Z“
+  const at = ({ dateTime }) => Date.parse(/Z|[+-]\d\d:\d\d$/.test(dateTime) ? dateTime : `${dateTime}Z`);
+  eventsOf(token).set(id, { ...saved, startsAt: at(event.start), endsAt: at(event.end) });
+  return saved;
+}
 
-async function calendarApi({ url, method, token, body }) {
+async function googleApi({ url, method, token, body }) {
   const { pathname, searchParams } = new URL(url);
-  const mine = calendarOf(token);
-  const own = (from, to) => [...mine.values()].filter((e) => Date.parse(e.end.dateTime) > from && Date.parse(e.start.dateTime) < to);
-  const iso = (ms) => new Date(ms).toISOString();
-
+  if (pathname.endsWith("/calendarList")) {
+    const items = CALENDARS.map(({ id, name, writable }) => ({
+      id: id === "primary" ? `${token}@example.com` : id,
+      primary: id === "primary" || undefined,
+      summary: name,
+      accessRole: writable ? "owner" : "reader",
+    }));
+    return json({ items });
+  }
   if (pathname.endsWith("/freeBusy")) {
     const [from, to] = [Date.parse(body.timeMin), Date.parse(body.timeMax)];
-    const busy = [...busyBlocks(from, to), ...own(from, to).map((e) => [Date.parse(e.start.dateTime), Date.parse(e.end.dateTime)])];
-    const entry = { busy: busy.sort((a, b) => a[0] - b[0]).map(([start, end]) => ({ start: iso(start), end: iso(end) })) };
-    return json({ calendars: Object.fromEntries((body.items ?? [{ id: "primary" }]).map(({ id }) => [id, entry])) });
+    const answer = (id) => (CALENDARS.some((c) => c.id === id) ? { busy: entries(token, id, from, to).map(([start, end]) => ({ start: iso(start), end: iso(end) })) } : { errors: [{ reason: "notFound" }] });
+    return json({ calendars: Object.fromEntries(body.items.map(({ id }) => [id, answer(id)])) });
   }
+  const calendar = decodeURIComponent(pathname.match(/\/calendars\/([^/]+)/)?.[1] ?? "");
   if (/\/events$/.test(pathname) && method === "GET") {
-    const [from, to] = [Date.parse(searchParams.get("timeMin")), Date.parse(searchParams.get("timeMax"))];
-    const fixed = busyBlocks(from, to).map(([start, end], i) => ({ id: `fest${i}`, iCalUID: `fest${i}`, start: { dateTime: iso(start) }, end: { dateTime: iso(end) } }));
-    return json({ items: [...fixed, ...own(from, to)] });
+    const found = entries(token, calendar, Date.parse(searchParams.get("timeMin")), Date.parse(searchParams.get("timeMax")));
+    return json({ items: found.map(([start, end, event], i) => event ?? { id: `fest${i}`, iCalUID: `fest${i}`, start: { dateTime: iso(start) }, end: { dateTime: iso(end) } }) });
   }
   if (/\/events$/.test(pathname) && method === "POST") {
-    const id = `termin${++eventCount}`;
-    const event = { ...body, id, iCalUID: `${id}@google.com` };
-    mine.set(id, event);
-    return json({ ...event, hangoutLink: body.conferenceData ? "https://meet.google.com/abc-defg-hij" : undefined });
+    return json({ ...addEvent(token, calendar, body), hangoutLink: body.conferenceData ? "https://meet.google.com/abc-defg-hij" : undefined });
   }
   if (method === "DELETE") {
-    mine.delete(pathname.split("/").pop());
+    eventsOf(token).delete(pathname.split("/").pop());
     return json({}, 204);
   }
   return json({ error: { message: `Nicht simuliert: ${method} ${pathname}` } }, 501);
 }
 
+async function outlookApi(url, init) {
+  const { pathname, searchParams } = new URL(url);
+  const method = init?.method ?? "GET";
+  const token = String(init?.headers?.Authorization ?? "").replace("Bearer ", "");
+  const path = pathname.replace("/v1.0/me", "");
+  if (path === "/calendars") {
+    const owner = { address: `${token}@example.com` };
+    return json({ value: CALENDARS.map(({ id, name, writable }) => ({ id, name, canEdit: writable, isDefaultCalendar: id === "primary", owner })) });
+  }
+  const calendar = decodeURIComponent(path.match(/^\/calendars\/([^/]+)/)?.[1] ?? "primary");
+  if (path.endsWith("/calendarView")) {
+    const found = entries(token, calendar, Date.parse(searchParams.get("startDateTime")), Date.parse(searchParams.get("endDateTime")));
+    return json({ value: found.map(([start, end, event]) => ({ id: event?.id, iCalUId: event?.iCalUId, showAs: "busy", start: { dateTime: iso(start) }, end: { dateTime: iso(end) } })) });
+  }
+  if (path.endsWith("/events") && method === "POST") {
+    const event = JSON.parse(init.body);
+    return json({ ...addEvent(token, calendar, event), onlineMeeting: event.isOnlineMeeting ? { joinUrl: "https://teams.microsoft.com/l/meetup-join/test" } : null });
+  }
+  if (path.endsWith("/cancel")) {
+    eventsOf(token).delete(path.split("/").at(-2));
+    return json({}, 204);
+  }
+  return null;
+}
+
 // ---------- Anmeldung ----------
-// Der Anmelde-Code enthält die Person als base64url-JSON: { sub, email, name }
+// Der Anmelde-Code enthält die Person als base64url-JSON: { sub, email, name }, mit `noCalendar` ohne Zugriff auf den Kalender
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const TENANT = "11111111-2222-3333-4444-555555555555";
@@ -99,6 +145,7 @@ async function login(url, readBody) {
   }
   if (/\/certs$|\/keys$/.test(url)) return json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test", alg: "RS256", use: "sig" }] });
   if (url.includes("/photos/")) return new Response(null, { status: 404 });
+  if (/\/revoke$/.test(url)) return json({});
   if (/\/token$/.test(url)) {
     const body = new URLSearchParams(await readBody());
     if (body.get("grant_type") !== "authorization_code") return json({ access_token: body.get("refresh_token"), expires_in: 3599 });
@@ -109,7 +156,7 @@ async function login(url, readBody) {
       refresh_token: `kalender-${person.sub}`,
       expires_in: 3599,
       token_type: "Bearer",
-      scope: microsoft ? "openid profile email Calendars.ReadWrite" : "openid email profile https://www.googleapis.com/auth/calendar.events",
+      scope: `openid profile email${person.noCalendar ? "" : microsoft ? " Calendars.ReadWrite" : " https://www.googleapis.com/auth/calendar.events"}`,
       id_token: signedToken({
         iss: microsoft ? `https://login.microsoftonline.com/${TENANT}/v2.0` : "https://accounts.google.com",
         tid: microsoft ? TENANT : undefined,
@@ -130,7 +177,8 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : (input.url ?? String(input));
   if (!/^https:\/\/([\w.-]+\.)?(google\.com|googleapis\.com|microsoftonline\.com|graph\.microsoft\.com)\//.test(url)) return realFetch(input, init);
-  return (await login(url, () => new Response(init?.body ?? input.body).text())) ?? json({ error: `Nicht simuliert: ${url}` }, 501);
+  const answer = (await login(url, () => new Response(init?.body ?? input.body).text())) ?? (url.includes("graph.microsoft.com") ? await outlookApi(url, init) : null);
+  return answer ?? json({ error: `Nicht simuliert: ${url}` }, 501);
 };
 
 // Die Kalender-Bibliothek von Google benutzt https statt fetch
@@ -188,10 +236,10 @@ http
     const { pathname, searchParams } = new URL(req.url, "http://127.0.0.1");
     let answer;
     if (pathname === "/_test/mails") answer = json(mails.filter((m) => m.to.includes(searchParams.get("an")?.toLowerCase())).map((m) => m.text));
-    else if (pathname === "/_test/termine") answer = json([...calendarOf(searchParams.get("zugang")).values()]);
+    else if (pathname === "/_test/termine") answer = json([...eventsOf(searchParams.get("zugang")).values()]);
     else {
       const text = Buffer.concat(chunks).toString();
-      answer = await calendarApi({
+      answer = await googleApi({
         url: `https://www.googleapis.com${req.url}`,
         method: req.method,
         token: String(req.headers.authorization ?? "").replace("Bearer ", ""),
