@@ -22,6 +22,7 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   maxPerDay: null,
   maxPerWeek: null,
   changeNoticeMin: 0,
+  requiresConfirmation: false,
   mode: "SINGLE",
   locationType: "GOOGLE_MEET",
   locationValue: null,

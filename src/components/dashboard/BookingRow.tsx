@@ -1,22 +1,19 @@
+import type { Booking } from "@prisma/client";
+import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { formatDateTime } from "@/lib/mail";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
 
-type RowBooking = {
-  id: string;
-  manageToken: string;
-  startTime: Date;
-  endTime: Date;
-  status: string;
-  meetingUrl: string | null;
-  notes: string | null;
-  cancelReason: string | null;
-  intakeAnswers: unknown;
-  anonymizedAt: Date | null;
+type RowBooking = Pick<
+  Booking,
+  | "id" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
+  | "intakeAnswers" | "anonymizedAt"
+> & {
   eventType: { title: string };
   host: { name: string | null; email: string | null };
   attendees: { id: string; name: string; email: string; isGuest: boolean }[];
@@ -47,7 +44,7 @@ const SOON_MS = 60 * 60_000;
 type RowOptions = {
   /** Gastgeber und alle Angaben zeigen */
   details?: boolean;
-  /** Darf verschoben und abgesagt werden */
+  /** Darf bestätigt, verschoben und abgesagt werden */
   editable?: boolean;
   /** Alle Termine gehören derselben Person, deren Name schon oben auf der Seite steht */
   oneCustomer?: boolean;
@@ -58,22 +55,25 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
   const answers = Array.isArray(b.intakeAnswers) ? (b.intakeAnswers as { question: string; answer: string }[]) : [];
-  const cancelled = b.status === "CANCELLED";
+  const pending = b.status === "PENDING";
+  // Abgesagt, abgelehnt oder zurückgezogen
+  const over = !pending && b.status !== "CONFIRMED";
   const now = nowMs();
-  const upcoming = !cancelled && b.endTime.getTime() > now;
+  const upcoming = !over && b.endTime.getTime() > now;
+  const changeable = editable && b.startTime.getTime() > now;
   const soon = upcoming && b.startTime.getTime() - now < SOON_MS;
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
-        <p className={`w-28 shrink-0 tabular-nums ${cancelled ? "text-muted line-through" : ""}`}>
+        <p className={`w-28 shrink-0 tabular-nums ${over ? "text-muted line-through" : ""}`}>
           <span className="font-bold">{formatTime(b.startTime.getTime(), timeZone)}</span>
           <span className="text-muted"> – {formatTime(b.endTime.getTime(), timeZone)}</span>
         </p>
         <div className="min-w-0 flex-1">
-          <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${cancelled || !customer ? "text-muted" : ""}`}>
+          <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
             {oneCustomer ? b.eventType.title : name}
-            {cancelled && <span className="badge ml-2 bg-bad-wash text-bad">abgesagt</span>}
+            {b.status !== "CONFIRMED" && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
           </p>
           <p className="text-sm text-muted">
             {[
@@ -93,11 +93,12 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
-                {cancelled && b.cancelReason && <Detail label="Grund der Absage">{b.cancelReason}</Detail>}
+                {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
                 {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
             </details>
           )}
+          {pending && changeable && <div className="mt-3"><RequestAnswer request={b} customer={name} timeZone={timeZone} /></div>}
         </div>
       </div>
       {upcoming && (
@@ -113,7 +114,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             label={`${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`}
             email={customer?.email}
             meetingUrl={b.meetingUrl}
-            moveUrl={editable && b.startTime.getTime() > now ? `/booking/${b.manageToken}/verschieben` : undefined}
+            moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}
           />
         </div>
       )}

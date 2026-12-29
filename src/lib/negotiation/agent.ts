@@ -269,7 +269,12 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
         ctx.status = "BOOKED";
         ctx.booked = bookedResult(booking);
         ctx.proposals = [];
-        return JSON.stringify({ booked: true, when: label(slot.start, timeZone), meetingUrl: booking.meetingUrl });
+        const when = label(slot.start, timeZone);
+        return JSON.stringify(
+          ctx.booked.pending
+            ? { requested: true, when, note: "Der Termin steht noch nicht. Der Gastgeber muss ihn bestätigen, dann bekommt der Kunde eine E-Mail." }
+            : { booked: true, when, meetingUrl: booking.meetingUrl },
+        );
       } catch (err) {
         if (err instanceof BookingError) return JSON.stringify({ error: err.message });
         throw err;
@@ -419,6 +424,9 @@ function systemPrompt(ctx: Ctx) {
     `- Schlage 2 bis 3 passende Zeiten mit propose_times vor. Bevorzuge Zeiten der Art "regular", dann "auto", dann "approval".`,
     `- Bei "approval"-Zeiten sag dem Kunden, dass der Gastgeber zustimmen muss und er per E-Mail Bescheid bekommt.`,
     `- Buche erst, wenn der Kunde eine konkrete Zeit ausdrücklich bestätigt hat (z.B. durch Klick auf einen Vorschlag).`,
+    ...(et.requiresConfirmation
+      ? [`- Jede Buchung ist hier zuerst eine Anfrage: Der Gastgeber muss sie noch bestätigen, dann bekommt der Kunde eine E-Mail. Sag ihm das, bevor du buchst.`]
+      : []),
     `- Findest du nichts Passendes, sag das offen und frag nach anderen Tagen oder Tageszeiten.`,
     `- Antworte kurz und freundlich, in der Sprache des Kunden, ohne Markdown. Nenne Zeiten in der Zeitzone ${timeZone}.`,
     `- ${t(et.organization.salutation).aiAddress} Auf Englisch oder in anderen Sprachen die passende höfliche Form.`,
@@ -564,7 +572,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
   }
 
   if (!replyText) {
-    replyText = ctx.status === "BOOKED" ? tx.bookedFallback : ctx.status === "AWAITING_APPROVAL" ? tx.waitingForHost : tx.retryFallback;
+    replyText = ctx.booked?.pending ? tx.requestSent : ctx.status === "BOOKED" ? tx.bookedFallback : ctx.status === "AWAITING_APPROVAL" ? tx.waitingForHost : tx.retryFallback;
     messages.push({ role: "assistant", content: replyText });
   }
 

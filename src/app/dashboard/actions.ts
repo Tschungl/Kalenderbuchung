@@ -9,7 +9,7 @@ import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
 import { retryJob } from "@/lib/jobs";
 import { slugify } from "@/lib/slug";
-import { canManage, requireManager, requireMember } from "@/lib/session";
+import { mayEdit, requireManager, requireMember } from "@/lib/session";
 import { MAX_BUFFER_MIN, MAX_DURATION_MIN, type DateOverride, type WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
@@ -25,6 +25,8 @@ const optionalInt = (min: number, max: number) =>
     .transform((value) => (value.trim() ? Number(value) : null))
     .pipe(z.number().int().min(min).max(max).nullable());
 
+const checkbox = z.literal("on").optional().transform((value) => value === "on");
+
 const EventTypeForm = z.object({
   title: z.string().trim().min(1).max(120),
   slug: z.string().trim().max(60).optional(),
@@ -38,6 +40,7 @@ const EventTypeForm = z.object({
   maxPerDay: optionalInt(1, 100),
   maxPerWeek: optionalInt(1, 500),
   changeNoticeMin: int(0, 60 * 24 * 30),
+  requiresConfirmation: checkbox,
   mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
   locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
   locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
@@ -227,7 +230,7 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
   const { org, user, membership } = await requireMember();
   const booking = await db.booking.findFirst({ where: { id: String(formData.get("id")), organizationId: org.id } });
   if (!booking) throw new UserError("Diesen Termin gibt es nicht mehr.");
-  if (![booking.hostId, ...booking.coHostIds].includes(user.id) && !canManage(membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
+  if (!mayEdit(booking, user.id, membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
   const reason = String(formData.get("reason") ?? "").slice(0, 500);
   await cancelBooking(booking.manageToken, { by: { userId: user.id, name: user.name ?? user.email ?? org.name }, reason });
   revalidatePath("/dashboard/bookings");

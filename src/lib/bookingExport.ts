@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { statusLabel } from "@/lib/bookingStatus";
 import { CSV_START, csvRow } from "@/lib/csv";
 import { db } from "@/lib/db";
 import { readAnswers } from "@/lib/intake";
@@ -35,15 +36,15 @@ async function answeredQuestions(where: Prisma.BookingWhereInput, orderBy: Prism
 }
 
 /** Buchungen als CSV, Stück für Stück. Zeiten stehen in der Zeitzone der Person, die exportiert. */
-export async function* bookingTable(where: Prisma.BookingWhereInput, { past, timeZone }: { past: boolean; timeZone: string }) {
-  const order = past ? "desc" : "asc";
+export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFirst, timeZone }: { newestFirst: boolean; timeZone: string }) {
+  const order = newestFirst ? "desc" : "asc";
   const orderBy: Prisma.BookingOrderByWithRelationInput[] = [{ startTime: order }, { id: order }];
   const questions = await answeredQuestions(where, orderBy);
   yield CSV_START + csvRow([...HEAD, ...questions]);
 
   const people = new Map<string, string>();
   const select = {
-    id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, intakeAnswers: true, hostId: true, coHostIds: true,
+    id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, closedBy: true, intakeAnswers: true, hostId: true, coHostIds: true,
     eventType: { select: { title: true } },
     attendees: { select: { name: true, email: true, isGuest: true } },
   } satisfies Prisma.BookingSelect;
@@ -62,7 +63,7 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { past, tim
           formatTime(b.startTime.getTime(), timeZone),
           formatTime(b.endTime.getTime(), timeZone),
           b.eventType.title,
-          b.status === "CANCELLED" ? "abgesagt" : "gebucht",
+          statusLabel(b),
           customer?.name,
           customer?.email,
           b.attendees.filter((a) => a !== customer).map(person).join(", "),

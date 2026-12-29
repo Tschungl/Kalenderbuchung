@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/bookingStatus";
 import { PROVIDER_LABEL, type CalendarProvider } from "@/lib/calendarAccounts";
 import { db } from "@/lib/db";
 import { readAnswers } from "@/lib/intake";
@@ -41,7 +42,7 @@ export async function customerReport(org: Org, email: string, timeZone: string, 
       ...facts(
         [
           ["Dauer", `${Math.round((b.endTime.getTime() - b.startTime.getTime()) / 60_000)} Minuten`],
-          ["Status", b.status === "CANCELLED" ? "abgesagt oder verschoben" : "gebucht"],
+          ["Status", b.status === "CANCELLED" ? "abgesagt oder verschoben" : statusLabel(b)],
           ["Gebucht am", at(b.createdAt)],
           ["Gastgeber", b.host.name ?? b.host.email],
           ...(own.isGuest

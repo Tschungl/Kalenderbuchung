@@ -112,3 +112,23 @@ export async function fillContact(page: Page | FrameLocator, name: string, email
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("E-Mail", { exact: true }).fill(email);
 }
+
+/**
+ * Öffnet die Seite wie bei sehr langsamer Verbindung: Der Inhalt steht schon da, die Skripte noch nicht.
+ * Das Ergebnis lässt sie laden und wartet, bis die Seite ganz fertig ist.
+ */
+export async function openBeforeScripts(page: Page, path: string) {
+  let load = () => {};
+  const waiting = new Promise<void>((resolve) => (load = resolve));
+  const scripts = /\/_next\/static\/.*\.js/;
+  await page.route(scripts, async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await page.goto(path, { waitUntil: "commit" });
+  return async () => {
+    load();
+    await page.waitForLoadState("networkidle");
+    await page.unroute(scripts);
+  };
+}

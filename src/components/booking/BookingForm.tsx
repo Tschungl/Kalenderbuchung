@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
 import type { IntakeQuestion } from "@/lib/intake";
-import type { Anrede } from "@/lib/salutation";
+import { t, type Anrede } from "@/lib/salutation";
 import { BackButton } from "./BackButton";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields, answersFrom } from "./QuestionFields";
@@ -21,6 +21,7 @@ export function BookingForm({
   questions,
   privacyUrl,
   anrede,
+  asRequest,
   onBack,
   onDone,
 }: {
@@ -32,6 +33,7 @@ export function BookingForm({
   questions: IntakeQuestion[];
   privacyUrl?: string | null;
   anrede?: Anrede;
+  asRequest?: boolean;
   /** taken = die Zeit wurde inzwischen vergeben */
   onBack: (taken: boolean) => void;
   onDone: (result: Booked) => void;
@@ -138,8 +140,9 @@ export function BookingForm({
             )}
           </div>
         )}
+        {asRequest && <p className="text-sm text-soft">{t(anrede).waitForConfirmation}</p>}
         <button className="btn min-h-12 w-full text-base" disabled={busy || error?.taken}>
-          {busy ? "Wird gebucht…" : "Termin buchen"}
+          {asRequest ? (busy ? "Wird gesendet…" : "Termin anfragen") : busy ? "Wird gebucht…" : "Termin buchen"}
         </button>
         <PrivacyNote url={privacyUrl} anrede={anrede} />
       </div>

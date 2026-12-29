@@ -37,6 +37,14 @@ const SIE = {
   reminder: (title: string, org: string) => `wir erinnern Sie an den Termin "${title}" (${org}).`,
   declined: (title: string, when: string) => `die angefragte Zeit für "${title}" (${when}) ist leider nicht möglich.`,
   invitedAlso: (names: string) => `Eine Kalendereinladung ist unterwegs, auch an ${names}.`,
+  waitForConfirmation: "Sie bekommen eine E-Mail, sobald der Termin bestätigt ist.",
+  requestSent: "Ihre Anfrage ist gesendet. Sie bekommen eine E-Mail, sobald der Termin bestätigt ist.",
+  oldTimeStands: "Ihr bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
+  oldTimeRemains: "Ihr bisheriger Termin bleibt bestehen.",
+  requestReceived: (title: string, host: string) => `Ihre Anfrage für "${title}" mit ${host} ist angekommen. Sie bekommen eine E-Mail, sobald der Termin bestätigt ist.`,
+  requestDeclined: (title: string, host: string) => `${host} kann Ihre Anfrage für "${title}" leider nicht annehmen.`,
+  requestExpired: (title: string, host: string) => `Ihre Anfrage für "${title}" mit ${host} wurde leider nicht rechtzeitig bestätigt.`,
+  requestWithdrawn: (title: string, host: string) => `Sie haben Ihre Anfrage für "${title}" mit ${host} zurückgezogen.`,
   aiAddress: "Sprich den Kunden mit „Sie“ an (förmlich).",
 };
 
@@ -70,6 +78,14 @@ const DU: Texts = {
   reminder: (title, org) => `kurze Erinnerung an den Termin "${title}" (${org}).`,
   declined: (title, when) => `die angefragte Zeit für "${title}" (${when}) ist leider nicht möglich.`,
   invitedAlso: (names) => `Eine Kalendereinladung ist unterwegs, auch an ${names}.`,
+  waitForConfirmation: "Du bekommst eine E-Mail, sobald der Termin bestätigt ist.",
+  requestSent: "Deine Anfrage ist gesendet. Du bekommst eine E-Mail, sobald der Termin bestätigt ist.",
+  oldTimeStands: "Dein bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
+  oldTimeRemains: "Dein bisheriger Termin bleibt bestehen.",
+  requestReceived: (title, host) => `deine Anfrage für "${title}" mit ${host} ist angekommen. Du bekommst eine E-Mail, sobald der Termin bestätigt ist.`,
+  requestDeclined: (title, host) => `${host} kann deine Anfrage für "${title}" leider nicht annehmen.`,
+  requestExpired: (title, host) => `deine Anfrage für "${title}" mit ${host} wurde leider nicht rechtzeitig bestätigt.`,
+  requestWithdrawn: (title, host) => `du hast deine Anfrage für "${title}" mit ${host} zurückgezogen.`,
   aiAddress: "Duze den Kunden (persönlich, aber höflich).",
 };
 

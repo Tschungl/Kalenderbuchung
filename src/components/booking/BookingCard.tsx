@@ -21,6 +21,15 @@ const NegotiationChat = dynamic(() => import("@/components/NegotiationChat").the
   loading: () => <div className="skeleton h-64" />,
 });
 
+/** Bestehende Buchung, die eine andere Zeit bekommen soll */
+export type RescheduleInfo = {
+  token: string;
+  /** Bisherige Zeit */
+  currentLabel: string;
+  /** Es ist selbst noch eine offene Anfrage */
+  pending: boolean;
+};
+
 export type BookingCardProps = {
   org: { slug: string; name: string; logoUrl: string | null; href?: string; privacyUrl: string | null };
   event: {
@@ -40,6 +49,8 @@ export type BookingCardProps = {
   initial: Promise<StartTimes | null>;
   rendered: RenderedWith;
   confirmationText?: string | null;
+  /** Der Termin steht erst, wenn ein Gastgeber zustimmt */
+  asRequest?: boolean;
   embed?: boolean;
   negotiationEnabled?: boolean;
   /** Fragen im Chat: Die Buchung läuft über den Assistenten */
@@ -48,15 +59,15 @@ export type BookingCardProps = {
   questions: IntakeQuestion[];
   /** Anrede der Kunden (Organisationseinstellung) */
   anrede?: Anrede;
-  /** Bestehende Buchung: dann wird verschoben statt neu gebucht */
-  reschedule?: { token: string; currentLabel: string };
+  /** Gesetzt, wenn verschoben statt neu gebucht wird */
+  reschedule?: RescheduleInfo;
 };
 
 type Picked = { start: number; timeZone: string };
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
-export function BookingCard({ org, event, initial, rendered, confirmationText, embed, negotiationEnabled, intake, questions, anrede, reschedule }: BookingCardProps) {
+export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, anrede, reschedule }: BookingCardProps) {
   const tx = t(anrede);
   const [picked, setPicked] = useState<Picked | null>(null);
   /** Zeit, für die das Formular ausgefüllt wird. Bleibt stehen, während jemand eine andere sucht. */
@@ -84,7 +95,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
     });
     // Einbettende Seite informieren (z.B. für Tracking oder Weiterleitung)
     if (embed && window.parent !== window) {
-      window.parent.postMessage({ type: "kalender:booked", start: result.start, event: event.slug }, "*");
+      window.parent.postMessage({ type: "kalender:booked", start: result.start, event: event.slug, pending: result.pending }, "*");
     }
   }
 
@@ -108,7 +119,9 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
-    if (reschedule) return <RescheduleConfirm token={reschedule.token} start={start} onBack={chooseOtherTime} onDone={finish} />;
+    if (reschedule) {
+      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} anrede={anrede} onBack={chooseOtherTime} onDone={finish} />;
+    }
     if (intake) {
       return (
         <NegotiationChat
@@ -143,16 +156,17 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
               {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
             </Fact>
             {event.hostNames.length > 0 && <Fact icon="user">{event.hostNames.join(", ")}</Fact>}
+            {asRequest && !done && <Fact icon="check">Wird vom Gastgeber bestätigt</Fact>}
           </ul>
         </div>
         {event.description && step === "time" && <p className="whitespace-pre-line text-sm">{event.description}</p>}
         {reschedule && (
           <p className="text-sm">
-            Bisher: {reschedule.currentLabel}
+            {reschedule.pending ? "Angefragt" : "Bisher"}: {reschedule.currentLabel}
             {!done && (
               <>
                 <br />
-                <a href={`/booking/${reschedule.token}`} className="font-semibold underline underline-offset-4">Termin so lassen</a>
+                <a href={`/booking/${reschedule.token}`} className="font-semibold underline underline-offset-4">{reschedule.pending ? "Anfrage" : "Termin"} so lassen</a>
               </>
             )}
           </p>
@@ -206,6 +220,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
                 questions={questions}
                 privacyUrl={org.privacyUrl}
                 anrede={anrede}
+                asRequest={asRequest}
                 onBack={chooseOtherTime}
                 onDone={finish}
               />

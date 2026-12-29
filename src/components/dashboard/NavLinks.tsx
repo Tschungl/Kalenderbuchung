@@ -26,8 +26,21 @@ const MORE: Item[] = [
 const isActive = (pathname: string, href: string) =>
   href === "/dashboard" ? pathname === href || pathname.startsWith("/dashboard/event-types") : pathname.startsWith(href);
 
+/** Offene Anfragen, die auf die angemeldete Person warten */
+type Requests = { requests: number };
+const hasRequests = (href: string, requests: number) => href === "/dashboard/bookings" && requests > 0;
+
+function Count({ requests, className }: Requests & { className: string }) {
+  return (
+    <span className={`badge bg-warn-wash px-2 text-warn ${className}`}>
+      {requests > 99 ? "99+" : requests}
+      <span className="sr-only">{requests === 1 ? "offene Anfrage" : "offene Anfragen"}</span>
+    </span>
+  );
+}
+
 /** Seitenleiste auf großen Bildschirmen */
-export function NavLinks() {
+export function NavLinks({ requests }: Requests) {
   const pathname = usePathname();
   return (
     <ul className="flex flex-col gap-1">
@@ -44,6 +57,7 @@ export function NavLinks() {
             >
               <Icon name={icon} />
               <Label text={label} />
+              {hasRequests(href, requests) && <Count requests={requests} className="ml-auto" />}
             </WarmLink>
           </li>
         );
@@ -53,7 +67,7 @@ export function NavLinks() {
 }
 
 /** Leiste am unteren Rand auf dem Handy. Alles Seltenere steht unter „Mehr“, zusammen mit `children`. */
-export function MobileNav({ children }: { children: React.ReactNode }) {
+export function MobileNav({ requests, children }: Requests & { children: React.ReactNode }) {
   const pathname = usePathname();
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -61,7 +75,7 @@ export function MobileNav({ children }: { children: React.ReactNode }) {
   }, [pathname]);
   const inMore = MORE.some((item) => isActive(pathname, item.href));
   const tab = (active: boolean) =>
-    `flex w-full flex-col items-center gap-0.5 px-1 pb-2 pt-2 text-[0.6875rem] font-semibold ${active ? "text-accent-text" : "text-muted"}`;
+    `relative flex w-full flex-col items-center gap-0.5 px-1 pb-2 pt-2 text-[0.6875rem] font-semibold ${active ? "text-accent-text" : "text-muted"}`;
   const mark = (active: boolean) => `grid h-7 w-14 place-items-center rounded-full transition-colors ${active ? "bg-accent-wash" : ""}`;
   return (
     <>
@@ -73,6 +87,7 @@ export function MobileNav({ children }: { children: React.ReactNode }) {
               <WarmLink href={href} aria-current={active ? "page" : undefined} className={tab(active)}>
                 <span className={mark(active)}><Icon name={icon} /></span>
                 <Label text={label} />
+                {hasRequests(href, requests) && <Count requests={requests} className="absolute left-1/2 top-1 ml-1.5" />}
               </WarmLink>
             </li>
           );

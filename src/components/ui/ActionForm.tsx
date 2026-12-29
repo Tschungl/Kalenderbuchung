@@ -3,6 +3,7 @@
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef } from "react";
 import type { ActionState } from "@/lib/formAction";
 import { Icon } from "./Icon";
+import { useEarlyInput } from "./useEarlyInput";
 
 type Context = { pending: boolean; state: ActionState };
 const FormContext = createContext<Context>({ pending: false, state: null });
@@ -25,7 +26,7 @@ export function ActionForm({
   hideMessage?: boolean;
 }) {
   const [state, dispatch, pending] = useActionState(action, null);
-  const ref = useRef<HTMLFormElement>(null);
+  const ref = useEarlyInput<HTMLFormElement>();
   const succeeded = useRef(onSuccess);
   useEffect(() => {
     succeeded.current = onSuccess;
@@ -34,7 +35,7 @@ export function ActionForm({
     if (!state?.ok) return;
     if (resetOnSuccess) ref.current?.reset();
     succeeded.current?.();
-  }, [state, resetOnSuccess]);
+  }, [state, resetOnSuccess, ref]);
 
   return (
     <FormContext.Provider value={{ pending, state }}>

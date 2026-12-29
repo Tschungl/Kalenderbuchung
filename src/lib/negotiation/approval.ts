@@ -57,6 +57,7 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
         },
         {
           rules,
+          approved: true,
           maxGuests: Math.max(et.maxGuests, 3),
           answers: intakeActive(intake) ? storedAnswers(intake, neg.intakeAnswers as unknown as IntakeAnswer[], participants) : undefined,
         },

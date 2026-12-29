@@ -1,0 +1,213 @@
+import { randomUUID } from "crypto";
+import type { BookingStatus, ClosedBy, Prisma } from "@prisma/client";
+import { appUrl } from "@/lib/appUrl";
+import { bookingMails, type BookingEvent } from "@/lib/bookingMails";
+import { forgetBusy } from "@/lib/busyCache";
+import { createCalendarEvent } from "@/lib/calendar";
+import { planConference, type ConferencePlan } from "@/lib/conference";
+import { db } from "@/lib/db";
+import { UserError } from "@/lib/formAction";
+import { answerLines, parseIntake, readAnswers } from "@/lib/intake";
+import { bookingPayload } from "@/lib/integrations/webhooks";
+import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
+
+/** Was zu einer Buchung außerhalb der eigenen Datenbank gehört: Kalender, Videokonferenz, Mails und Webhooks. */
+
+export class BookingError extends UserError {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+/** Was Mails, Webhooks und das Aufräumen über eine Buchung wissen müssen */
+export const BOOKING_DETAILS = { eventType: true, organization: true, attendees: true, host: true } satisfies Prisma.BookingInclude;
+export type BookingDetails = Prisma.BookingGetPayload<{ include: typeof BOOKING_DETAILS }>;
+
+/** Wer aus dem Team etwas entschieden hat. Ohne `userId` kam die Entscheidung über einen Link oder die API. */
+export type Actor = { userId?: string; name: string };
+
+/** Alle Gastgeber einer Buchung, der Organisator zuerst */
+export async function hostsOf(booking: BookingDetails, client: Prisma.TransactionClient = db) {
+  const { host, coHostIds } = booking;
+  const coHosts = coHostIds.length ? await client.user.findMany({ where: { id: { in: coHostIds } } }) : [];
+  return [host, ...coHostIds.flatMap((id) => coHosts.find((u) => u.id === id) ?? [])];
+}
+
+/** Nur bei diesem Stand der Buchung stimmt der Inhalt der Mail noch */
+const VALID_WHILE: Record<BookingEvent["type"], BookingStatus> = {
+  requested: "PENDING",
+  openRequest: "PENDING",
+  declined: "DECLINED",
+  created: "CONFIRMED",
+  rescheduled: "CONFIRMED",
+  reminder: "CONFIRMED",
+  cancelled: "CANCELLED",
+};
+
+/** Mails an alle Beteiligten */
+export function mailJobs(booking: BookingDetails, hosts: BookingDetails["host"][], event: BookingEvent): NewJob[] {
+  const onlyIf = { bookingId: booking.id, status: VALID_WHILE[event.type] };
+  const expiresAt = event.type === "reminder" ? booking.startTime : booking.endTime;
+  return bookingMails({ ...booking, hosts }, event).map((mail) => ({ kind: "mail", payload: { ...mail, onlyIf }, expiresAt }));
+}
+
+/** Löscht, was zu einer Buchung in Kalender und Zoom steht. */
+export function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId" | "zoomMeetingId">): NewJob[] {
+  const jobs: NewJob[] = [];
+  if (b.googleEventId) {
+    const place = { userId: b.hostId, eventId: b.googleEventId, provider: b.calendarProvider, accountId: b.calendarAccountId, calendarId: b.calendarId };
+    jobs.push({ kind: "calendar", payload: place });
+  }
+  if (b.zoomMeetingId && !b.zoomMeetingId.startsWith("demo-")) jobs.push({ kind: "zoom", payload: { userId: b.hostId, meetingId: b.zoomMeetingId } });
+  return jobs;
+}
+
+/** Webhook-Ereignisse einer neuen oder verschobenen Buchung */
+function changeEvents(booking: BookingDetails, replaces?: BookingDetails): Parameters<typeof webhookJobs>[2] {
+  const created = { event: "booking.created" as const, data: { ...bookingPayload(booking), eventTypeSlug: booking.eventType.slug } };
+  if (!replaces) return [created];
+  return [
+    created,
+    { event: "booking.cancelled", data: bookingPayload({ ...replaces, status: "CANCELLED" }) },
+    {
+      event: "booking.rescheduled",
+      data: {
+        from: { id: replaces.id, start: replaces.startTime.toISOString() },
+        to: { id: booking.id, start: booking.startTime.toISOString() },
+      },
+    },
+  ];
+}
+
+/** Round Robin: Fällt ein Termin weg, rückt die Person in der Reihenfolge wieder nach vorn. */
+export async function giveBackTurn(tx: Prisma.TransactionClient, booking: BookingDetails) {
+  if (booking.eventType.mode !== "ROUND_ROBIN") return;
+  const where = { eventTypeId: booking.eventTypeId, userId: booking.hostId };
+  const host = await tx.eventTypeHost.findFirst({ where, select: { weight: true, turn: true } });
+  if (host) await tx.eventTypeHost.updateMany({ where, data: { turn: Math.max(0, host.turn - 1 / Math.max(1, host.weight)) } });
+}
+
+/**
+ * Schließt eine offene Anfrage und gibt ihre Zeit wieder frei. Liefert false, wenn sie inzwischen beantwortet
+ * oder auf eine andere Zeit geändert wurde.
+ */
+export async function closeRequest(tx: Prisma.TransactionClient, request: BookingDetails, closed: { closedBy: ClosedBy; cancelReason?: string | null }) {
+  const { count } = await tx.booking.updateMany({
+    where: { id: request.id, status: "PENDING", startTime: request.startTime },
+    data: { status: "DECLINED", cancelledAt: new Date(), ...closed },
+  });
+  if (!count) return false;
+  // Sollte ein Termin bei derselben Person verschoben werden, kam niemand Neues an die Reihe
+  const original = request.rescheduledFromId ? await tx.booking.findUnique({ where: { id: request.rescheduledFromId }, select: { hostId: true } }) : null;
+  if (original?.hostId !== request.hostId) await giveBackTurn(tx, request);
+  return true;
+}
+
+/** Fällt ein Termin weg, erledigen sich auch offene Anfragen, ihn zu verschieben. */
+export async function closeMoveRequests(tx: Prisma.TransactionClient, booking: BookingDetails, closedBy: ClosedBy) {
+  const open = await tx.booking.findMany({ where: { rescheduledFromId: booking.id, status: "PENDING" }, include: BOOKING_DETAILS });
+  for (const request of open) await closeRequest(tx, request, { closedBy });
+}
+
+type Completion = {
+  /** Bisheriger Termin, an dessen Stelle dieser tritt */
+  replaces?: BookingDetails;
+  /** Wer die Anfrage bestätigt hat */
+  approvedBy?: Partial<Actor>;
+  /** Nimmt die Buchung zurück, wenn sie nicht in den Kalender kommt */
+  undo: () => Promise<unknown>;
+};
+
+/**
+ * Macht einen Termin fest: Videokonferenz (Zoom) und Kalender-Eintrag (Google oder Outlook) anlegen, danach
+ * Mails und Webhooks. Schlägt etwas fehl, wird alles zurückgenommen.
+ */
+export async function complete(booking: BookingDetails, { replaces, approvedBy, undo }: Completion): Promise<BookingDetails> {
+  const { host: organizer, eventType: et, startTime: start, endTime: end } = booking;
+  const [, ...coHosts] = await hostsOf(booking);
+  const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
+  const guests = booking.attendees.filter((a) => a !== customer);
+  const answers = readAnswers(booking.intakeAnswers);
+  const phoneQuestion = parseIntake(et.intake).questions.find((q) => q.kind === "phone");
+  // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
+  const details = [booking.notes, answerLines(answers).join("\n")].filter(Boolean).join("\n\n") || undefined;
+  let conference: ConferencePlan | null = null;
+  let event: Awaited<ReturnType<typeof createCalendarEvent>> | null = null;
+  let jobIds: number[];
+  let stillWanted = true;
+  try {
+    conference = await planConference(et, organizer.id, {
+      topic: `${et.title}: ${customer.name}`,
+      start,
+      durationMin: (end.getTime() - start.getTime()) / 60_000,
+      timeZone: organizer.timeZone,
+      agenda: details,
+      phone: answers.find((a) => a.questionId === phoneQuestion?.id)?.answer,
+      seed: booking.id,
+    });
+    event = await createCalendarEvent(organizer.id, {
+      summary: `${et.title}: ${customer.name}`,
+      description: [
+        conference.descriptionLine,
+        details,
+        // Die Beschreibung sehen alle Eingeladenen. Absagen soll nur können, wer gebucht hat.
+        guests.length ? null : `Verschieben oder absagen: ${appUrl()}/booking/${booking.manageToken}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      start,
+      end,
+      timeZone: organizer.timeZone,
+      attendees: [
+        { email: customer.email, displayName: customer.name },
+        ...guests.map((g) => ({ email: g.email, displayName: g.name === g.email ? undefined : g.name })),
+        ...coHosts.filter((u) => u.email).map((u) => ({ email: u.email!, displayName: u.name ?? undefined })),
+      ],
+      withMeet: conference.withMeet,
+      location: conference.location,
+      requestId: randomUUID(),
+    });
+    const eventData = {
+      googleEventId: event.eventId,
+      calendarProvider: event.provider,
+      calendarAccountId: event.accountId,
+      calendarId: event.calendarId,
+      calendarUid: event.uid ?? null,
+      meetingUrl: conference.meetingUrl ?? event.meetUrl,
+      zoomMeetingId: conference.zoomMeetingId ?? null,
+    };
+    Object.assign(booking, eventData);
+    const mailEvent: BookingEvent = replaces ? { type: "rescheduled", previousStart: replaces.startTime, approvedBy } : { type: "created", approvedBy };
+    jobIds = await db.$transaction(async (tx) => {
+      const { count } = await tx.booking.updateMany({ where: { id: booking.id, status: "CONFIRMED" }, data: eventData });
+      stillWanted = count > 0;
+      if (replaces) await closeMoveRequests(tx, replaces, "HOST");
+      return enqueue(tx, booking.organizationId, [
+        ...(stillWanted
+          ? [...mailJobs(booking, [organizer, ...coHosts], mailEvent), ...(await webhookJobs(tx, booking.organizationId, changeEvents(booking, replaces)))]
+          : cleanupJobs(booking)),
+        ...(replaces ? cleanupJobs(replaces) : []),
+      ]);
+    });
+  } catch (err) {
+    console.error("[booking] Termin konnte nicht angelegt werden", err);
+    await undo();
+    await enqueueAndRun(
+      booking.organizationId,
+      cleanupJobs({
+        hostId: organizer.id,
+        googleEventId: event?.eventId ?? null,
+        calendarProvider: event?.provider ?? "",
+        calendarAccountId: event?.accountId ?? null,
+        calendarId: event?.calendarId ?? "",
+        zoomMeetingId: conference?.zoomMeetingId ?? null,
+      }),
+    );
+    throw new BookingError("Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.", 502);
+  }
+  for (const id of [organizer.id, ...booking.coHostIds, ...(replaces ? [replaces.hostId, ...replaces.coHostIds] : [])]) forgetBusy(id);
+  await runSoon(jobIds);
+  // Während der Eintrag entstand, hat jemand abgesagt. Aufgeräumt ist schon.
+  if (!stillWanted) throw new BookingError("Dieser Termin wurde in diesem Moment abgesagt.", 409);
+  return booking;
+}

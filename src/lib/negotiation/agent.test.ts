@@ -194,4 +194,35 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(after.status).toBe("BOOKED");
     expect(await db.booking.count({ where: { hostId: userId, status: "CONFIRMED" } })).toBe(1);
   });
+
+  it("stellt nur eine Anfrage, wenn der Gastgeber jeden Termin bestätigen möchte", async () => {
+    const { eventTypeId } = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
+    await db.eventType.update({ where: { id: eventTypeId }, data: { requiresConfirmation: true } });
+    const start = async (data: object = {}) =>
+      (await db.negotiation.create({ data: { organizationId: orgId, eventTypeId, customerName: "Kim", customerEmail: `kim2-${suffix}@example.com`, timeZone: "Europe/Berlin", ...data } })).id;
+    let system = "";
+    let result: unknown;
+    create
+      .mockImplementationOnce(async (request) => {
+        system = request.system;
+        return toolUse("t7", "book_time", { start: `${monday} 10:00` });
+      })
+      .mockImplementationOnce(async ({ messages }) => {
+        result = lastResult(messages);
+        throw new Error("Ausfall nach der Anfrage");
+      });
+    const res = await runNegotiationTurn(await start(), "Montag um zehn passt.");
+    expect(system).toContain("zuerst eine Anfrage");
+    expect(result).toMatchObject({ requested: true });
+    expect(res).toMatchObject({ status: "BOOKED", booked: { pending: true } });
+    expect(res.transcript.at(-1)?.text).toContain("Ihre Anfrage ist gesendet");
+
+    // Hat der Gastgeber die Zeit schon freigegeben, muss er nicht noch einmal zustimmen
+    const { decideApproval } = await import("./approval");
+    const approvalToken = `frei-${suffix}`;
+    const id = await start({ status: "AWAITING_APPROVAL", approvalToken, pendingStart: new Date(`${monday}T14:00:00Z`) });
+    expect(await decideApproval(approvalToken, true)).toBe("gebucht");
+    const { bookingId } = await db.negotiation.findUniqueOrThrow({ where: { id } });
+    expect((await db.booking.findUniqueOrThrow({ where: { id: bookingId! } })).status).toBe("CONFIRMED");
+  });
 });

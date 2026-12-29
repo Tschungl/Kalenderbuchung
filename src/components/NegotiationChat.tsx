@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/booking/BackButton";
 import { PrivacyNote } from "@/components/booking/PrivacyNote";
 import { fromLink, postJson } from "@/components/booking/request";
+import { useEarlyInput } from "@/components/ui/useEarlyInput";
 import type { Booked } from "@/lib/bookedResult";
 import { t, type Anrede } from "@/lib/salutation";
 
@@ -23,7 +24,7 @@ type Props = { anrede?: Anrede; privacyUrl?: string | null } & (
   /** Fragen vor der Buchung; start ist die vorab gewählte Zeit */
   | ({ mode: "intake"; start: string; startLabel: string; intro?: string } & Start)
   /** Link aus der Mail: dort weitermachen, wo das Gespräch stand */
-  | { mode: "resume"; token: string; initialTranscript: Entry[]; initialStatus: Status; bookingUrl?: string }
+  | { mode: "resume"; token: string; initialTranscript: Entry[]; initialStatus: Status; booking?: Pick<Booked, "manageToken" | "pending"> }
 );
 
 export function NegotiationChat(props: Props) {
@@ -33,12 +34,13 @@ export function NegotiationChat(props: Props) {
   const [token, setToken] = useState(mode === "resume" ? props.token : null);
   const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
   const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
-  const [bookingUrl, setBookingUrl] = useState(mode === "resume" ? props.bookingUrl : undefined);
+  const [booking, setBooking] = useState(mode === "resume" ? props.booking : undefined);
   const [contact, setContact] = useState(() => (mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const fields = useEarlyInput<HTMLDivElement>();
   const id = useId();
 
   // Nur das Gespräch bewegen, nicht die Seite
@@ -75,7 +77,7 @@ export function NegotiationChat(props: Props) {
     setTranscript(data.transcript);
     setStatus(data.status);
     if (!data.booked) return;
-    if (mode === "resume") setBookingUrl(`/booking/${data.booked.manageToken}`);
+    if (mode === "resume") setBooking(data.booked);
     else props.onBooked(data.booked);
   }
 
@@ -131,7 +133,7 @@ export function NegotiationChat(props: Props) {
   const closed = status === "BOOKED" || status === "CLOSED" || status === "AWAITING_APPROVAL";
   const lastAssistant = transcript.findLast((e) => e.role === "assistant");
   return (
-    <div className="space-y-4">
+    <div ref={fields} className="space-y-4">
       {mode !== "resume" && <h2 className="text-xl font-bold">{mode === "intake" ? "Fragen vor der Buchung" : "Passende Zeit finden"}</h2>}
       <div ref={logRef} role="log" aria-label="Gespräch" aria-busy={busy} tabIndex={0} className="max-h-[26rem] min-h-40 space-y-3 overflow-y-auto rounded-xl bg-raised p-3 sm:p-4">
         {transcript.map((e, i) =>
@@ -163,8 +165,8 @@ export function NegotiationChat(props: Props) {
 
       {status === "BOOKED" && (
         <p className="font-medium text-good">
-          Termin gebucht. Die Einladung kommt per E-Mail.
-          {bookingUrl && <> <a href={bookingUrl} className="link">Termin ansehen</a></>}
+          {booking?.pending ? tx.requestSent : "Termin gebucht. Die Einladung kommt per E-Mail."}
+          {booking && <> <a href={`/booking/${booking.manageToken}`} className="link">{booking.pending ? "Anfrage" : "Termin"} ansehen</a></>}
         </p>
       )}
       {status === "AWAITING_APPROVAL" && <p className="font-medium text-warn">{tx.waitingForHost}</p>}
