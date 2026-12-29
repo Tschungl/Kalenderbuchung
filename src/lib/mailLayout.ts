@@ -1,0 +1,92 @@
+import { readableOn, textOn } from "@/lib/branding";
+
+/** Fertige Mail: dieselbe Aussage als Text und als HTML */
+export type Mail = { subject: string; text: string; html: string };
+
+export type MailBrand = { name: string; brandColor: string; logoUrl: string | null };
+
+type MailLink = { label: string; href: string };
+
+export type MailContent = {
+  subject: string;
+  /** Überschrift in der HTML-Fassung */
+  title: string;
+  greeting: string;
+  paragraphs: string[];
+  /** Eckdaten, z.B. Zeit und Ort */
+  facts?: { label: string; value: string; href?: string }[];
+  action?: MailLink;
+  /** Weitere Links unter dem Button */
+  links?: MailLink[];
+  /** Kleiner Hinweis am Ende */
+  note?: string;
+};
+
+const APP_BRAND: MailBrand = { name: "Kalenderbuchung", brandColor: "#17604b", logoUrl: null };
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const INK = "#15211c";
+const SOFT = "#4b5a54";
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Nur Web- und Mailadressen werden anklickbar */
+const safeHref = (href: string) => (/^(https?:|mailto:)/i.test(href) ? escapeHtml(href) : "#");
+
+/** Baut Text- und HTML-Fassung. Alle Werte werden maskiert, denn Namen und Nachrichten kommen von Kunden. */
+export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): Mail {
+  return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content), html: html(content, brand) };
+}
+
+function plainText({ greeting, paragraphs, facts = [], action, links = [], note }: MailContent) {
+  return [
+    greeting,
+    "",
+    ...paragraphs,
+    ...facts.map((f) => `${f.label}: ${f.value}`),
+    ...(action || links.length ? [""] : []),
+    ...[action, ...links].filter((l) => l !== undefined).map((l) => `${l.label}: ${l.href}`),
+    ...(note ? ["", note] : []),
+  ].join("\n");
+}
+
+function html({ subject, title, greeting, paragraphs, facts = [], action, links = [], note }: MailContent, brand: MailBrand) {
+  const onBrand = textOn(brand.brandColor);
+  const linkColor = readableOn(brand.brandColor, "#ffffff");
+  const p = (text: string, style = "") =>
+    `<p style="margin:0 0 14px;font:400 16px/1.55 ${FONT};color:${INK};${style}">${escapeHtml(text).replace(/\n/g, "<br>")}</p>`;
+  const mark = brand.logoUrl
+    ? `<img src="${safeHref(brand.logoUrl)}" width="32" height="32" alt="" style="border-radius:16px;vertical-align:middle;margin-right:10px;background:#ffffff">`
+    : "";
+  const factRows = facts
+    .map(({ label, value, href }) => {
+      const text = escapeHtml(value).replace(/\n/g, "<br>");
+      return (
+        `<tr><td style="padding:6px 16px 6px 0;font:400 14px/1.5 ${FONT};color:${SOFT};vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>` +
+        `<td style="padding:6px 0;font:600 15px/1.5 ${FONT};color:${INK};word-break:break-word">` +
+        (href ? `<a href="${safeHref(href)}" style="color:${linkColor}">${text}</a>` : text) +
+        `</td></tr>`
+      );
+    })
+    .join("");
+  return [
+    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`,
+    `<title>${escapeHtml(subject)}</title></head>`,
+    `<body style="margin:0;padding:0;background:#f2f5f3">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3"><tr><td align="center" style="padding:24px 12px">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;text-align:left">`,
+    `<tr><td bgcolor="${brand.brandColor}" style="background:${brand.brandColor};border-radius:16px 16px 0 0;padding:18px 28px;font:600 16px/32px ${FONT};color:${onBrand}">${mark}${escapeHtml(brand.name)}</td></tr>`,
+    `<tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:0 0 16px 16px;padding:28px">`,
+    `<h1 style="margin:0 0 18px;font:700 23px/1.3 ${FONT};color:${INK}">${escapeHtml(title)}</h1>`,
+    p(greeting),
+    ...paragraphs.map((text) => p(text)),
+    factRows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 20px">${factRows}</table>` : "",
+    action
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td bgcolor="${brand.brandColor}" style="background:${brand.brandColor};border-radius:10px;padding:12px 22px">` +
+        `<a href="${safeHref(action.href)}" style="font:600 16px/1.3 ${FONT};color:${onBrand};text-decoration:none">${escapeHtml(action.label)}</a></td></tr></table>`
+      : "",
+    ...links.map((l) => `<p style="margin:0 0 10px;font:600 15px/1.5 ${FONT}"><a href="${safeHref(l.href)}" style="color:${linkColor}">${escapeHtml(l.label)}</a></p>`),
+    note ? p(note, `margin:0;font-size:14px;color:${SOFT}`) : "",
+    `</td></tr></table></td></tr></table></body></html>`,
+  ].join("");
+}

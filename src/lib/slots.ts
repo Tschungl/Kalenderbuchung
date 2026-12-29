@@ -1,9 +1,19 @@
 import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { computeSlots, type DateOverride, type HostAvailabilityInput, type Interval, type Slot, type WeeklyHours } from "@/lib/availability";
+import {
+  MAX_BUFFER_MIN,
+  MAX_DURATION_MIN,
+  computeSlots,
+  type BusyInterval,
+  type DateOverride,
+  type HostAvailabilityInput,
+  type Slot,
+  type WeeklyHours,
+} from "@/lib/availability";
 import { getBusy, pickProvider } from "@/lib/calendar";
 import { getBusyCached } from "@/lib/busyCache";
+import { cutOut, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { extendWeekly, type NegotiationRules } from "@/lib/negotiation/rules";
 
 const withHosts = {
@@ -25,34 +35,39 @@ export async function loadEventTypeById(id: string) {
 
 export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>>;
 
-/** Eigene Buchungen aller Gastgeber in einer Abfrage; kollektive Termine blockieren jeden Gastgeber. */
-async function bookingsByHost(hostIds: string[], from: Date, to: Date) {
-  const bookings = await db.booking.findMany({
-    where: {
-      status: "CONFIRMED",
-      startTime: { lt: to },
-      endTime: { gt: from },
-      OR: [{ hostId: { in: hostIds } }, { eventType: { mode: "COLLECTIVE", hosts: { some: { userId: { in: hostIds } } } } }],
-    },
-    select: { startTime: true, endTime: true, hostId: true, eventTypeId: true },
-  });
-  const collective = bookings.length
-    ? await db.eventTypeHost.findMany({
-        where: {
-          userId: { in: hostIds },
-          eventType: { mode: "COLLECTIVE" },
-          eventTypeId: { in: [...new Set(bookings.map((b) => b.eventTypeId))] },
-        },
-        select: { eventTypeId: true, userId: true },
-      })
-    : [];
-  const result = new Map<string, Interval[]>(hostIds.map((id) => [id, []]));
-  for (const b of bookings) {
-    const affected = new Set([b.hostId, ...collective.filter((c) => c.eventTypeId === b.eventTypeId).map((c) => c.userId)]);
-    for (const id of affected) result.get(id)?.push({ start: b.startTime, end: b.endTime });
+const MIN_MS = 60_000;
+type BusyRow = { startTime: Date; endTime: Date; hostIds: string[]; bufferBeforeMin: number; bufferAfterMin: number };
+
+/**
+ * Bestätigte Termine der Gastgeber, die in den Zeitraum hineinreichen, mit Pufferzeiten.
+ * Die untere Grenze beim Beginn hält die Abfrage schnell: ohne sie liefe sie durch alle vergangenen Termine.
+ */
+export async function bookingsByHost(
+  hostIds: string[],
+  from: Date,
+  to: Date,
+  { ignoreId, client = db }: { ignoreId?: string; client?: Prisma.TransactionClient } = {},
+): Promise<Map<string, BusyInterval[]>> {
+  const startsBefore = new Date(to.getTime() + MAX_BUFFER_MIN * MIN_MS);
+  const endsAfter = new Date(from.getTime() - MAX_BUFFER_MIN * MIN_MS);
+  const startsAfter = new Date(endsAfter.getTime() - MAX_DURATION_MIN * MIN_MS);
+  const rows = await client.$queryRaw<BusyRow[]>`
+    SELECT b."startTime", b."endTime", b."hostId" || b."coHostIds" AS "hostIds", e."bufferBeforeMin", e."bufferAfterMin"
+    FROM "Booking" b JOIN "EventType" e ON e."id" = b."eventTypeId"
+    WHERE b."status" = 'CONFIRMED'
+      AND b."startTime" >= ${startsAfter} AND b."startTime" < ${startsBefore} AND b."endTime" > ${endsAfter}
+      AND (b."hostId" = ANY(${hostIds}) OR b."coHostIds" && ${hostIds})
+      AND b."id" <> ${ignoreId ?? ""}`;
+  const result = new Map<string, BusyInterval[]>(hostIds.map((id) => [id, []]));
+  for (const r of rows) {
+    const busy = { start: r.startTime, end: r.endTime, bufferBeforeMin: r.bufferBeforeMin, bufferAfterMin: r.bufferAfterMin };
+    for (const id of r.hostIds) result.get(id)?.push(busy);
   }
   return result;
 }
+
+/** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt als frei. */
+export type MovedBooking = IgnoredEvent & { id: string; hostIds: string[] };
 
 /**
  * Sammelt Arbeitszeiten + Belegt-Zeiten (Google/Outlook + eigene Buchungen) und berechnet Slots.
@@ -65,15 +80,25 @@ export async function getSlotsForEventType(
   et: LoadedEventType,
   from: Date,
   to: Date,
-  opts: { rules?: NegotiationRules; cached?: boolean } = {},
+  opts: { rules?: NegotiationRules; cached?: boolean; moved?: MovedBooking } = {},
 ): Promise<Slot[]> {
+  const { moved, cached } = opts;
   const rules = opts.rules?.enabled ? opts.rules : undefined;
-  const loadBusy = opts.cached ? getBusyCached : getBusy;
+  // Pufferzeiten reichen über den Zeitraum hinaus
+  const busyFrom = new Date(from.getTime() - et.bufferBeforeMin * MIN_MS);
+  const busyTo = new Date(to.getTime() + et.bufferAfterMin * MIN_MS);
+  const loadBusy = async ({ userId, user }: LoadedEventType["hosts"][number]) => {
+    const provider = pickProvider(user.accounts);
+    const ignore = moved?.hostIds.includes(userId) ? moved : undefined;
+    if (!cached) return getBusy(userId, busyFrom, busyTo, provider, ignore);
+    const busy = await getBusyCached(userId, from, to, provider);
+    return ignore ? cutOut(busy, ignore) : busy;
+  };
   const [ownBookings, calendars] = await Promise.all([
-    bookingsByHost(et.hosts.map((h) => h.userId), from, to),
+    bookingsByHost(et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id }),
     Promise.all(
       et.hosts.map((h) =>
-        loadBusy(h.userId, from, to, pickProvider(h.user.accounts)).catch((err) => {
+        loadBusy(h).catch((err) => {
           console.error(`[slots] Kalender-Abfrage für ${h.userId} fehlgeschlagen`, err);
           return null;
         }),
@@ -117,9 +142,11 @@ export const MAX_RANGE_DAYS = 42;
 export type StartTimes = { from: string; to: string; starts: number[] };
 
 /** Freie Startzeiten in kompakter Form (Minuten seit 1970) für das Buchungs-Widget. */
-export async function getStartTimes(et: LoadedEventType, from: Date, to: Date): Promise<StartTimes> {
-  const slots = await getSlotsForEventType(et, from, to, { cached: true });
-  return { from: from.toISOString(), to: to.toISOString(), starts: slots.map((s) => s.start.getTime() / 60_000) };
+export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, moved?: MovedBooking): Promise<StartTimes> {
+  const slots = await getSlotsForEventType(et, from, to, { cached: true, moved });
+  // Auf die bisherige Zeit lässt sich nicht verschieben
+  const starts = slots.map((s) => s.start.getTime()).filter((start) => start !== moved?.start.getTime());
+  return { from: from.toISOString(), to: to.toISOString(), starts: starts.map((ms) => ms / MIN_MS) };
 }
 
 /** Erster Zeitraum einer Buchungsseite: ab heute (mit Rand für andere Zeitzonen) sechs Wochen. */
@@ -129,9 +156,9 @@ export function initialRange(now = Date.now()) {
 }
 
 /** Startet die Abfrage beim Rendern, damit die Zeiten im selben Seitenaufruf mitkommen. null = Browser fragt selbst nach. */
-export function initialStartTimes(et: LoadedEventType): Promise<StartTimes | null> {
+export function initialStartTimes(et: LoadedEventType, moved?: MovedBooking): Promise<StartTimes | null> {
   const { from, to } = initialRange();
-  return getStartTimes(et, from, to).catch((err) => {
+  return getStartTimes(et, from, to, moved).catch((err) => {
     console.error("[slots] Vorladen fehlgeschlagen", err);
     return null;
   });

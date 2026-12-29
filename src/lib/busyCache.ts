@@ -27,9 +27,10 @@ function store(key: string, entry: Entry) {
 }
 
 export async function getBusyCached(userId: string, from: Date, to: Date, provider?: CalendarProvider): Promise<Interval[]> {
-  // Auf ganze Tage runden, damit Besucher mit leicht anderem Zeitraum denselben Eintrag treffen
-  const start = new Date(Math.floor(from.getTime() / DAY) * DAY);
-  const end = new Date(Math.ceil(to.getTime() / DAY) * DAY);
+  // Auf ganze Tage runden, damit Besucher mit leicht anderem Zeitraum denselben Eintrag treffen.
+  // Der Tag davor und danach gehört dazu, weil Pufferzeiten über den Zeitraum hinausreichen.
+  const start = new Date((Math.floor(from.getTime() / DAY) - 1) * DAY);
+  const end = new Date((Math.ceil(to.getTime() / DAY) + 1) * DAY);
   const key = `${userId}|${start.getTime()}|${end.getTime()}`;
   const load = () => getBusy(userId, start, end, provider);
 

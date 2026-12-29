@@ -5,7 +5,7 @@ import { withApiKey } from "@/lib/integrations/api";
 /** GET /api/v1/event-types  ->  Meeting-Typen der Organisation */
 export const GET = withApiKey(async (_req, org) => {
   const types = await db.eventType.findMany({
-    where: { organizationId: org.id },
+    where: { organizationId: org.id, archivedAt: null },
     include: { hosts: { include: { user: { select: { id: true, name: true, email: true } } } } },
     orderBy: { createdAt: "asc" },
   });

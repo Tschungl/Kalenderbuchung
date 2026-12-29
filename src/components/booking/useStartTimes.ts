@@ -20,11 +20,14 @@ export function useStartTimes({
   event,
   initial,
   neededUntil,
+  move,
 }: {
   org: string;
   event: string;
   initial: Promise<StartTimes | null>;
   neededUntil: number;
+  /** Verwaltungs-Link des Termins, der verschoben wird */
+  move?: string;
 }) {
   const [state, setState] = useState<State>(EMPTY);
   const [ready, setReady] = useState(false);
@@ -60,6 +63,7 @@ export function useStartTimes({
         event,
         from: new Date(from).toISOString(),
         to: new Date(from + CHUNK_DAYS * DAY_MS).toISOString(),
+        ...(move ? { move } : {}),
       });
       let next: ((s: State) => State) | null = null;
       try {
@@ -77,7 +81,7 @@ export function useStartTimes({
         setState(next);
       } else setState((s) => ({ ...s }));
     },
-    [org, event],
+    [org, event, move],
   );
 
   useEffect(() => {

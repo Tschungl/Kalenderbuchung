@@ -9,6 +9,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Monatskalender, Zeitzone des Kunden (umstellbar). Die freien Zeiten kommen schon mit dem Seitenaufruf, der nächste Monat wird vorgeladen.
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
 - Bestätigungsmail mit Link zum Verschieben oder Absagen; Erinnerungsmails vorher (Zeitpunkte wählbar)
+- Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
 - Kein Kalender erreichbar = keine Slots, damit es keine Doppelbuchungen gibt. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
 
@@ -129,7 +130,9 @@ Nach „Prüfen“ ist die Domain aktiv. Caddy holt das Zertifikat beim ersten A
 
 SMTP-Zugang (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`) eintragen, z.B. von Postmark, Brevo, Mailgun oder dem eigenen Mailserver. Ohne SMTP werden Mails nur ins Log geschrieben.
 
-Erinnerungen verschickt die App selbst im Minutentakt. Bei mehreren App-Instanzen `DISABLE_REMINDER_LOOP=1` setzen und stattdessen `POST /api/cron/reminders` mit `Authorization: Bearer <CRON_SECRET>` per Cron aufrufen.
+**Nichts geht verloren:** Mails, Webhooks und das Löschen abgesagter Termine in Kalender und Zoom stehen in der Datenbank, bis sie geklappt haben. Fällt der Mailserver aus oder startet die App neu, versucht sie es nach 1, 5, 20 und 60 Minuten, dann nach 3, 8 und 12 Stunden noch einmal. Was danach offen bleibt oder an einer unbekannten Adresse scheitert, sehen Inhaber und Admins in der Übersicht.
+
+Erinnerungen und Wiederholungen laufen im Minutentakt in der App selbst, auch bei mehreren App-Instanzen geht jede Nachricht nur einmal raus. Wer den Takt lieber von außen steuert, setzt `DISABLE_REMINDER_LOOP=1` und ruft jede Minute `POST /api/cron/reminders` mit `Authorization: Bearer <CRON_SECRET>` auf.
 
 ## Einbettung
 
@@ -150,11 +153,11 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 | --- | --- | --- |
 | GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern |
 | GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) |
-| GET | `/api/v1/bookings?from=&to=&status=&limit=` | Buchungen |
+| GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
 | POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
-| DELETE | `/api/v1/bookings/:id` | Absagen, Kalender-Event wird mitgelöscht |
+| DELETE | `/api/v1/bookings/:id?reason=…` | Absagen, Kalender-Event wird mitgelöscht. Der Grund (optional) steht in den Mails |
 
 Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
 
@@ -162,6 +165,8 @@ Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Er
 
 Ereignisse: `booking.created`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`.
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
+
+Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden.
 
 ## Aufbau
 
@@ -171,14 +176,17 @@ Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `
 | `src/lib/availability.ts` | Verfügbarkeits-Engine (reine Funktionen) |
 | `src/lib/slots.ts` | Lädt Arbeitszeiten und Belegt-Zeiten, berechnet Slots |
 | `src/lib/busyCache.ts` | Belegt-Zeiten kurz zwischenspeichern (nur für die Anzeige, 30 Sekunden frisch, höchstens 3 Minuten alt) |
-| `src/lib/background.ts` | Mails und Webhooks nach der Antwort ausführen |
+| `src/lib/jobs.ts` | Nacharbeiten: Mails, Webhooks, Aufräumen im Kalender, mit Wiederholung |
+| `src/lib/loop.ts` | Minutentakt für Erinnerungen und Wiederholungen, tägliches Aufräumen (startet in `src/instrumentation.ts`) |
+| `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Texte und Gestaltung der Mails |
+| `src/lib/background.ts` | Arbeit nach der Antwort an den Browser ausführen |
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
 | `src/lib/calendar.ts` | Kalender-Schicht: wählt pro Gastgeber Google oder Outlook |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
 | `src/lib/negotiation/` | KI-Verhandlung: Regeln, Agent, Freigaben |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
-| `src/lib/reminders.ts` | Erinnerungsmails (Takt startet in `src/instrumentation.ts`) |
+| `src/lib/reminders.ts` | Erinnerungsmails |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
 | `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains, Sicherheits-Kopfzeilen pro Aufruf |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |

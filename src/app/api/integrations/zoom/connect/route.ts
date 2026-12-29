@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { appUrl } from "@/lib/booking";
+import { appUrl } from "@/lib/appUrl";
 import { zoomAuthorizeUrl, zoomEnabled } from "@/lib/zoom";
 
 /** GET /api/integrations/zoom/connect  ->  weiter zur Zoom-Anmeldung */

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { BrandedPage } from "@/components/BrandedPage";
 import { EventBookingView } from "@/components/EventBookingView";
+import { movedBooking } from "@/lib/booking";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { loadEventTypeById } from "@/lib/slots";
@@ -17,7 +18,7 @@ export default async function ReschedulePage({ params }: { params: Promise<{ tok
   const tz = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
   return (
     <BrandedPage org={et.organization}>
-      <EventBookingView et={et} reschedule={{ token, currentLabel: formatDateTime(booking.startTime, tz) }} />
+      <EventBookingView et={et} reschedule={{ token, currentLabel: formatDateTime(booking.startTime, tz), moved: movedBooking(booking) }} />
     </BrandedPage>
   );
 }

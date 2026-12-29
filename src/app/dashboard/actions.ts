@@ -6,9 +6,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { cancelBooking } from "@/lib/booking";
+import { retryJob } from "@/lib/jobs";
 import { slugify } from "@/lib/org";
 import { canManage, requireManager, requireMember } from "@/lib/session";
-import type { DateOverride, WeeklyHours } from "@/lib/availability";
+import { MAX_BUFFER_MIN, MAX_DURATION_MIN, type DateOverride, type WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
 import { IntakeConfigSchema, IntakeQuestionSchema } from "@/lib/negotiation/intake";
@@ -19,9 +20,9 @@ const EventTypeForm = z.object({
   title: z.string().trim().min(1).max(120),
   slug: z.string().trim().max(60).optional(),
   description: z.string().max(5000).optional(),
-  durationMin: int(5, 600),
-  bufferBeforeMin: int(0, 240),
-  bufferAfterMin: int(0, 240),
+  durationMin: int(5, MAX_DURATION_MIN),
+  bufferBeforeMin: int(0, MAX_BUFFER_MIN),
+  bufferAfterMin: int(0, MAX_BUFFER_MIN),
   minNoticeMin: int(0, 60 * 24 * 30),
   maxDaysAhead: int(1, 365),
   slotStepMin: int(5, 120),
@@ -102,8 +103,8 @@ export const createEventType = formAction(async (formData: FormData) => {
 
 export const updateEventType = formAction(async (id: string, formData: FormData) => {
   const { org, user } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id } });
-  if (!existing) throw new UserError("Nicht gefunden");
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null } });
+  if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   const { data, hostIds, hostSettings } = parseEventTypeForm(formData);
   const hosts = await validHostIds(org.id, hostIds, user.id);
   const taken = await db.eventType.findFirst({ where: { organizationId: org.id, slug: data.slug, id: { not: id } }, select: { id: true } });
@@ -123,9 +124,16 @@ export const updateEventType = formAction(async (id: string, formData: FormData)
   redirect("/dashboard");
 });
 
+/** Löscht einen Meeting-Typ. Gibt es schon Buchungen, wird er nur unsichtbar, damit Übersicht und Statistik vollständig bleiben. */
 export const deleteEventType = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
-  await db.eventType.deleteMany({ where: { id, organizationId: org.id } });
+  const mine = { id, organizationId: org.id, archivedAt: null };
+  const { count } = await db.eventType.deleteMany({ where: { ...mine, bookings: { none: {} } } });
+  if (!count) {
+    const et = await db.eventType.findFirst({ where: mine, select: { slug: true } });
+    // Das Kürzel wird frei für einen neuen Meeting-Typ
+    if (et) await db.eventType.update({ where: { id }, data: { active: false, archivedAt: new Date(), slug: `${et.slug}-${id}` } });
+  }
   revalidatePath("/dashboard");
   redirect("/dashboard");
 });
@@ -167,18 +175,36 @@ export const saveSchedule = formAction(async (formData: FormData) => {
 /** Meeting-Typ auf der Buchungsseite ein- oder ausblenden */
 export const toggleEventType = formAction(async (id: string, _formData: FormData) => {
   const { org } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id }, select: { active: true } });
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { active: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   await db.eventType.update({ where: { id }, data: { active: !existing.active } });
   revalidatePath("/dashboard");
 });
 
-export const cancelBookingFromDashboard = formAction(async (bookingId: string, _formData: FormData) => {
+export const cancelBookingFromDashboard = formAction(async (formData: FormData) => {
   const { org, user, membership } = await requireMember();
-  const booking = await db.booking.findFirst({ where: { id: bookingId, organizationId: org.id } });
-  if (!booking) throw new UserError("Nicht gefunden");
-  if (booking.hostId !== user.id && !canManage(membership.role)) throw new UserError("Keine Berechtigung");
-  await cancelBooking(booking.manageToken);
+  const booking = await db.booking.findFirst({ where: { id: String(formData.get("id")), organizationId: org.id } });
+  if (!booking) throw new UserError("Diesen Termin gibt es nicht mehr.");
+  if (![booking.hostId, ...booking.coHostIds].includes(user.id) && !canManage(membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
+  const reason = String(formData.get("reason") ?? "").slice(0, 500);
+  await cancelBooking(booking.manageToken, { by: { userId: user.id, name: user.name ?? user.email ?? org.name }, reason });
   revalidatePath("/dashboard/bookings");
   return "Termin abgesagt";
+});
+
+/** Nacharbeiten, die nicht geklappt haben: noch einmal versuchen oder den Hinweis entfernen */
+export const settleJob = formAction(async (formData: FormData) => {
+  const { org } = await requireManager();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) throw new UserError("Diesen Eintrag gibt es nicht mehr.");
+  if (formData.get("step") === "retry") await retryJob(org.id, id);
+  else await db.job.deleteMany({ where: { id, organizationId: org.id, failedAt: { not: null } } });
+  revalidatePath("/dashboard");
+});
+
+/** Mails zu Terminen für die eigene Person an- oder abschalten */
+export const saveNotifications = formAction(async (formData: FormData) => {
+  const { user } = await requireMember();
+  await db.user.update({ where: { id: user.id }, data: { notifyBookings: formData.get("notifyBookings") === "on" } });
+  revalidatePath("/dashboard/availability");
 });

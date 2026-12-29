@@ -92,6 +92,8 @@ model User {
   timeZone      String          @default("Europe/Berlin")
   // Kalender, in den neue Buchungen eingetragen werden
   targetCalendarId String       @default("primary")
+  // E-Mail bei neuen, verschobenen und abgesagten Terminen
+  notifyBookings Boolean        @default(true)
   accounts      Account[]
   sessions      Session[]
   memberships   Membership[]
@@ -191,6 +193,8 @@ model EventType {
   locationValue   String?
   maxGuests       Int             @default(0)
   active          Boolean         @default(true)
+  // Gelöscht, aber noch mit Buchungen: bleibt für Übersicht und Statistik erhalten
+  archivedAt      DateTime?
   // Regeln für die KI-Verhandlung (siehe src/lib/negotiation/rules.ts), null = aus
   negotiation     Json?
   // KI-Vorabfragen: Pflicht-Chat vor der Buchung (siehe src/lib/negotiation/intake.ts)
@@ -209,6 +213,8 @@ model EventTypeHost {
   userId      String
   required    Boolean   @default(true)
   weight      Int       @default(1)
+  // Stand der Verteilung bei Round Robin (siehe rankRoundRobin in src/lib/availability.ts)
+  turn        Float     @default(0)
   eventType   EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -232,6 +238,8 @@ model Booking {
   // Hauptgastgeber (bei Kollektiv: Organisator des Google-Events)
   hostId         String
   host           User          @relation("BookingHost", fields: [hostId], references: [id])
+  // Weitere Gastgeber, die bei einem Kollektiv-Termin dabei sind
+  coHostIds      String[]      @default([])
   startTime      DateTime
   endTime        DateTime
   status         BookingStatus @default(CONFIRMED)
@@ -239,6 +247,10 @@ model Booking {
   googleEventId  String?
   // "google" | "microsoft"
   calendarProvider String     @default("google")
+  // Kalender, in dem der Termin steht
+  calendarId     String        @default("primary")
+  // Kalenderweite Kennung (iCalUID), in allen Kalendern der Teilnehmer gleich
+  calendarUid    String?
   meetingUrl     String?
   // Zoom-Meeting-ID (zum Löschen bei Absage)
   zoomMeetingId  String?
@@ -246,6 +258,8 @@ model Booking {
   intakeAnswers  Json?
   // Gesetzt, wenn diese Buchung eine verschobene ersetzt
   rescheduledFromId String?
+  cancelledAt    DateTime?
+  cancelReason   String?       @db.Text
   // Geheimer Token für Absage/Verschiebung per Link
   manageToken    String        @unique @default(nanoid(32))
   notes          String?       @db.Text
@@ -254,6 +268,7 @@ model Booking {
   createdAt      DateTime      @default(now())
 
   @@index([hostId, startTime])
+  @@index([coHostIds], type: Gin)
   @@index([status, startTime])
   @@index([organizationId, startTime])
   @@index([organizationId, endTime])
@@ -283,6 +298,29 @@ model Attendee {
   isGuest   Boolean @default(false)
 
   @@index([bookingId])
+}
+
+// ---------- Nacharbeiten ----------
+
+// Mails, Webhooks und Aufräumen in fremden Kalendern. Ein Eintrag verschwindet, sobald er erledigt ist;
+// klappt er nicht, folgen weitere Versuche (siehe src/lib/jobs.ts).
+model Job {
+  id        Int       @id @default(autoincrement())
+  // Für wen die Arbeit anfällt, damit Fehler im richtigen Dashboard erscheinen
+  organizationId String?
+  kind      String
+  payload   Json
+  attempts  Int       @default(0)
+  runAt     DateTime
+  // Danach ist die Nachricht sinnlos, z.B. eine Erinnerung nach Terminbeginn
+  expiresAt DateTime?
+  // Aufgegeben nach allen Versuchen
+  failedAt  DateTime?
+  lastError String?
+  createdAt DateTime  @default(now())
+
+  @@index([failedAt, runAt])
+  @@index([organizationId, failedAt])
 }
 
 // ---------- KI-Verhandlung ----------
@@ -320,6 +358,8 @@ model Negotiation {
   pendingStart   DateTime?
   pendingReason  String?
   approvalToken  String?           @unique
+  // Solange der Assistent an einer Antwort arbeitet, nimmt er keine weitere Nachricht an
+  busyUntil      DateTime?
   bookingId      String?
   turnCount      Int               @default(0)
   createdAt      DateTime          @default(now())

@@ -8,6 +8,8 @@ import { fromZonedTime } from "date-fns-tz";
 import { dateFormat } from "@/lib/format";
 
 export type Interval = { start: Date; end: Date };
+/** Belegte Zeit. Eigene Buchungen bringen die Pufferzeiten ihres Meeting-Typs mit. */
+export type BusyInterval = Interval & { bufferBeforeMin?: number; bufferAfterMin?: number };
 export type TimeRange = { start: string; end: string }; // "HH:mm"
 /** Schlüssel "1".."7" = Montag..Sonntag */
 export type WeeklyHours = Partial<Record<"1" | "2" | "3" | "4" | "5" | "6" | "7", TimeRange[]>>;
@@ -19,7 +21,7 @@ export type HostAvailabilityInput = {
   weekly: WeeklyHours;
   overrides?: DateOverride[];
   /** Belegte Zeiten (Google freeBusy + bestehende Buchungen) */
-  busy: Interval[];
+  busy: BusyInterval[];
   /** Nur für Round Robin: optional, Pflicht-Gastgeber bei Kollektiv */
   required?: boolean;
 };
@@ -52,6 +54,11 @@ export const DEFAULT_WEEKLY: WeeklyHours = {
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
+/** Obergrenzen eines Meeting-Typs. Danach richtet sich, wie weit neben einem Zeitraum noch gesucht werden muss. */
+export const MAX_DURATION_MIN = 600;
+export const MAX_BUFFER_MIN = 240;
+/** Was jetzt noch läuft oder erst kommt, hat frühestens hier begonnen. Mit dieser Grenze muss die Datenbank keine alten Termine durchsehen. */
+export const earliestStart = (now: Date) => new Date(now.getTime() - MAX_DURATION_MIN * MIN);
 
 function addDaysToDateString(date: string, days: number): string {
   const d = new Date(`${date}T12:00:00Z`);
@@ -84,7 +91,8 @@ export function workingIntervals(
     const ranges = overrides.get(date) ?? host.weekly[isoWeekday(date)] ?? [];
     for (const r of ranges) {
       const start = fromZonedTime(`${date}T${r.start}:00`, host.timeZone);
-      const end = fromZonedTime(`${date}T${r.end}:00`, host.timeZone);
+      // Später als 23:59 lässt sich nicht eingeben, gemeint ist das Ende des Tages
+      const end = r.end === "23:59" ? fromZonedTime(`${addDaysToDateString(date, 1)}T00:00:00`, host.timeZone) : fromZonedTime(`${date}T${r.end}:00`, host.timeZone);
       if (end > start && end > rangeStart && start < rangeEnd) {
         result.push({ start, end });
       }
@@ -96,43 +104,82 @@ export function workingIntervals(
 
 type Span = [start: number, end: number];
 
-/** Sortiert und verschmilzt überlappende Intervalle, damit ein Durchlauf genügt. */
-function mergeSpans(intervals: Interval[]): Span[] {
-  const spans = intervals
-    .map((i): Span => [i.start.getTime(), i.end.getTime()])
-    .filter(([start, end]) => end > start)
-    .sort((a, b) => a[0] - b[0]);
+const toSpan = (i: Interval): Span => [i.start.getTime(), i.end.getTime()];
+
+/** Sortiert und verschmilzt Zeiträume, die sich überlappen oder berühren, damit ein Durchlauf genügt. */
+function mergeSpans(spans: Span[]): Span[] {
   const merged: Span[] = [];
-  for (const s of spans) {
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
     const last = merged[merged.length - 1];
-    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
-    else merged.push(s);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
   }
   return merged;
 }
 
+/** Gemeinsame Zeiträume zweier sortierter Listen */
+function intersectSpans(a: Span[], b: Span[]): Span[] {
+  const result: Span[] = [];
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    const start = Math.max(a[i][0], b[j][0]);
+    const end = Math.min(a[i][1], b[j][1]);
+    if (end > start) result.push([start, end]);
+    if (a[i][1] < b[j][1]) i++;
+    else j++;
+  }
+  return result;
+}
+
+type Buffers = { bufferBeforeMin?: number; bufferAfterMin?: number };
+
 /**
- * Prüft aufsteigende Startzeiten gegen Arbeits- und Belegt-Zeiten. Der Zeiger auf die
- * Belegt-Zeiten läuft nur vorwärts, statt für jeden Slot alle Termine neu zu prüfen.
+ * Zeiten, mit denen sich ein neuer Termin nicht überschneiden darf. Zwischen zwei Terminen zählt
+ * der größere der beiden Puffer: beim früheren der danach, beim späteren der davor.
  */
-function freeChecker(host: HostAvailabilityInput, from: Date, to: Date, bufferBefore: number, bufferAfter: number) {
-  const working = workingIntervals(host, from, to).map((w): Span => [w.start.getTime(), w.end.getTime()]);
-  const busy = mergeSpans(host.busy);
-  let firstWorking = 0;
-  let nextBusy = 0;
+function blockedSpans(busy: BusyInterval[], own: Buffers): Span[] {
+  return busy
+    .filter((b) => b.end > b.start)
+    .map((b): Span => [
+      b.start.getTime() - Math.max(own.bufferAfterMin ?? 0, b.bufferBeforeMin ?? 0) * MIN,
+      b.end.getTime() + Math.max(own.bufferBeforeMin ?? 0, b.bufferAfterMin ?? 0) * MIN,
+    ]);
+}
+
+/** Überschneidet sich ein Termin (mit seinen Pufferzeiten) mit einer belegten Zeit? */
+export function collides(slot: Interval & Buffers, busy: BusyInterval[]): boolean {
+  const [start, end] = toSpan(slot);
+  return blockedSpans(busy, slot).some(([from, to]) => from < end && to > start);
+}
+
+/**
+ * Prüft aufsteigende Startzeiten gegen Arbeits- und Belegt-Zeiten. Die Zeiger laufen nur
+ * vorwärts, statt für jeden Slot alle Termine neu zu prüfen.
+ */
+function freeChecker(windows: Span[], busy: BusyInterval[], own: Buffers) {
+  const working = mergeSpans(windows);
+  const blocked = mergeSpans(blockedSpans(busy, own));
+  let nextWorking = 0;
+  let nextBlocked = 0;
   return (start: number, end: number) => {
-    while (firstWorking < working.length && working[firstWorking][1] <= start) firstWorking++;
-    let inside = false;
-    for (let i = firstWorking; i < working.length && working[i][0] <= start; i++) {
-      if (end <= working[i][1]) {
-        inside = true;
-        break;
-      }
-    }
-    if (!inside) return false;
-    while (nextBusy < busy.length && busy[nextBusy][1] <= start - bufferBefore) nextBusy++;
-    return nextBusy >= busy.length || busy[nextBusy][0] >= end + bufferAfter;
+    while (nextWorking < working.length && working[nextWorking][1] <= start) nextWorking++;
+    const window = working[nextWorking];
+    if (!window || window[0] > start || window[1] < end) return false;
+    while (nextBlocked < blocked.length && blocked[nextBlocked][1] <= start) nextBlocked++;
+    return nextBlocked >= blocked.length || blocked[nextBlocked][0] >= end;
   };
+}
+
+/**
+ * Mögliche Startzeiten. Das Raster beginnt mit jedem Arbeitszeitfenster. An der Weltzeit ausgerichtet
+ * lägen z.B. 45-Minuten-Termine bei Arbeitsbeginn um 9:00 Uhr auf 9:15, 10:00 und 10:45.
+ */
+function candidateStarts(windows: Span[], earliest: number, latestEnd: number, stepMs: number, durationMs: number): number[] {
+  const starts = new Set<number>();
+  for (const [from, to] of windows) {
+    const skipped = Math.max(0, Math.ceil((earliest - from) / stepMs));
+    for (let t = from + skipped * stepMs; t < to && t + durationMs <= latestEnd; t += stepMs) starts.add(t);
+  }
+  return [...starts].sort((a, b) => a - b);
 }
 
 /** Berechnet buchbare Slots für einen Meeting-Typ. */
@@ -145,15 +192,16 @@ export function computeSlots(q: SlotQuery): Slot[] {
   const latest = Math.min(q.rangeEnd.getTime(), now.getTime() + (q.maxDaysAhead ?? 60) * DAY);
   if (latest <= earliest || q.hosts.length === 0) return [];
 
-  const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => ({
-    id: h.id,
-    required: q.mode === "COLLECTIVE" && h.required !== false,
-    isFree: freeChecker(h, new Date(earliest), new Date(latest), (q.bufferBeforeMin ?? 0) * MIN, (q.bufferAfterMin ?? 0) * MIN),
-  }));
+  const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => {
+    const windows = workingIntervals(h, new Date(earliest), new Date(latest)).map(toSpan);
+    return { id: h.id, required: q.mode === "COLLECTIVE" && h.required !== false, windows, isFree: freeChecker(windows, h.busy, q) };
+  });
+  // Müssen alle dabei sein, beginnt das Raster mit der gemeinsamen Arbeitszeit, sonst hat jeder sein eigenes
+  const required = hosts.filter((h) => h.required).map((h) => h.windows);
+  const windows = required.length ? required.reduce(intersectSpans) : hosts.flatMap((h) => h.windows);
 
   const slots: Slot[] = [];
-  // Startzeiten am Raster ausrichten (z.B. :00, :15, :30, :45)
-  for (let t = Math.ceil(earliest / stepMs) * stepMs; t + durationMs <= latest; t += stepMs) {
+  for (const t of candidateStarts(windows, earliest, latest, stepMs, durationMs)) {
     const hostIds: string[] = [];
     let blocked = false;
     for (const h of hosts) {
@@ -168,18 +216,27 @@ export function computeSlots(q: SlotQuery): Slot[] {
   return slots;
 }
 
+export type RoundRobinHost = {
+  id: string;
+  /** Höhere Gewichtung bekommt anteilig mehr Termine */
+  weight: number;
+  /** Bisheriger Stand, wächst mit jedem Termin um 1/Gewichtung */
+  turn: number;
+};
+
 /**
- * Round Robin: wählt aus den freien Gastgebern den mit der geringsten
- * gewichteten Anzahl bisheriger Buchungen.
+ * Round Robin: freie Gastgeber in der Reihenfolge, in der sie an der Reihe sind, mit ihrem neuen
+ * Stand, falls sie den Termin bekommen.
+ *
+ * Wer lange weg oder neu im Team ist, hat einen alten Stand. Er zählt höchstens so viel wie der des
+ * letzten Termins, sonst bekäme diese Person nach dem Urlaub erst einmal alle Buchungen.
  */
-export function pickRoundRobinHost(
-  candidates: { id: string; weight: number; bookingCount: number }[],
-): string | null {
-  if (candidates.length === 0) return null;
-  const sorted = [...candidates].sort(
-    (a, b) =>
-      a.bookingCount / Math.max(1, a.weight) - b.bookingCount / Math.max(1, b.weight) ||
-      a.id.localeCompare(b.id),
-  );
-  return sorted[0].id;
+export function rankRoundRobin(hosts: RoundRobinHost[], freeIds: string[]): { id: string; nextTurn: number }[] {
+  const share = (h: RoundRobinHost) => 1 / Math.max(1, h.weight);
+  const current = Math.max(0, ...hosts.filter((h) => h.turn > 0).map((h) => h.turn - share(h)));
+  return hosts
+    .filter((h) => freeIds.includes(h.id))
+    .map((h) => ({ id: h.id, from: Math.max(h.turn, current), turn: h.turn, share: share(h) }))
+    .sort((a, b) => a.from - b.from || a.turn - b.turn || a.id.localeCompare(b.id))
+    .map((h) => ({ id: h.id, nextTurn: h.from + h.share }));
 }

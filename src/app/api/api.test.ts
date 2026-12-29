@@ -7,6 +7,9 @@ vi.mock("@/lib/google", () => ({
   createGoogleEvent: vi.fn(async () => ({ eventId: "ev", meetUrl: "https://meet.example/abc" })),
   cancelGoogleEvent: vi.fn(async () => {}),
 }));
+// Die Warteschlange gilt für die ganze Datenbank, die sich gleichzeitig laufende Tests teilen
+const jobs = vi.hoisted(() => ({ runDueJobs: vi.fn(async () => 2) }));
+vi.mock("@/lib/jobs", async (orig) => ({ ...(await orig<typeof import("@/lib/jobs")>()), ...jobs }));
 
 describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
   const { db } = await import("@/lib/db");
@@ -77,7 +80,7 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
       cron.POST(new Request("http://x", { method: "POST", headers: secret ? { authorization: `Bearer ${secret}` } : {} }));
     expect((await call()).status).toBe(401);
     expect((await call("falsch")).status).toBe(401);
-    expect((await call("richtig-richtig-richtig")).status).toBe(200);
+    expect(await (await call("richtig-richtig-richtig")).json()).toMatchObject({ retried: 2 });
     vi.stubEnv("CRON_SECRET", "");
     expect((await call("")).status).toBe(401);
     vi.unstubAllEnvs();

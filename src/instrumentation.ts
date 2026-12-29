@@ -1,11 +1,11 @@
 /** Wird beim Serverstart einmal aufgerufen. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const [{ environmentWarnings }, { protectStoredSecrets }, { db }, { startReminderLoop }] = await Promise.all([
+  const [{ environmentWarnings }, { protectStoredSecrets }, { db }, { startBackgroundLoop }] = await Promise.all([
     import("@/lib/environment"),
     import("@/lib/security/sessionStore"),
     import("@/lib/db"),
-    import("@/lib/reminders"),
+    import("@/lib/loop"),
   ]);
   for (const warning of environmentWarnings()) console.warn(`[start] ${warning}`);
 
@@ -19,5 +19,5 @@ export async function register() {
     console.error("[start] Zugangsdaten konnten nicht geschützt werden", err);
   }
 
-  startReminderLoop();
+  startBackgroundLoop();
 }

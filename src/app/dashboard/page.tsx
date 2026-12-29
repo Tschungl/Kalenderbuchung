@@ -3,11 +3,13 @@ import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRo
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
-import { appUrl } from "@/lib/booking";
+import { bookingPageUrl } from "@/lib/appUrl";
+import { earliestStart } from "@/lib/availability";
 import { db } from "@/lib/db";
+import { failedJobs } from "@/lib/jobs";
 import { mailEnabled } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
-import { toggleEventType } from "./actions";
+import { settleJob, toggleEventType } from "./actions";
 
 export const metadata = { title: "Übersicht" };
 
@@ -16,25 +18,32 @@ const MODE_LABEL = { SINGLE: "Einzeln", COLLECTIVE: "Alle zusammen", ROUND_ROBIN
 export default async function OverviewPage() {
   const { org, user, membership } = await requireMember();
   const manager = canManage(membership.role);
-  const [eventTypes, next] = await Promise.all([
+  const now = new Date();
+  const [eventTypes, next, failed] = await Promise.all([
     db.eventType.findMany({
-      where: { organizationId: org.id },
+      where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
     db.booking.findMany({
-      where: { organizationId: org.id, hostId: user.id, status: "CONFIRMED", endTime: { gte: new Date() } },
+      where: {
+        organizationId: org.id,
+        OR: [{ hostId: user.id }, { coHostIds: { has: user.id } }],
+        status: "CONFIRMED",
+        startTime: { gte: earliestStart(now) },
+        endTime: { gte: now },
+      },
       include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
       orderBy: { startTime: "asc" },
       take: 4,
     }),
+    manager ? failedJobs(org.id) : [],
   ]);
-  const base = org.customDomain && org.domainVerifiedAt ? `https://${org.customDomain}` : `${appUrl()}/${org.slug}`;
   return (
     <div className="space-y-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">Übersicht</h1>
-        <CopyButton value={base} label="Link zur Buchungsseite kopieren" className="btn-secondary" />
+        <CopyButton value={bookingPageUrl(org)} label="Link zur Buchungsseite kopieren" className="btn-secondary" />
       </div>
 
       {manager && !mailEnabled() && (
@@ -42,6 +51,27 @@ export default async function OverviewPage() {
           Auf diesem Server ist kein E-Mail-Versand eingerichtet. Kunden bekommen deshalb keine Bestätigungen und Erinnerungen,
           nur die Einladung aus dem Kalender. Zum Einrichten SMTP_HOST und die zugehörigen Werte setzen.
         </p>
+      )}
+
+      {failed.length > 0 && (
+        <section className="rounded-2xl bg-warn-wash p-5">
+          <h2 className="section-title">Das hat trotz mehrerer Versuche nicht geklappt</h2>
+          <ul className="mt-3 divide-y divide-line-strong/50">
+            {failed.map((job) => (
+              <li key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+                <div className="min-w-56 flex-1">
+                  <p className="font-medium break-words">{job.text}</p>
+                  {job.error && <p className="text-muted break-words">{job.error}</p>}
+                </div>
+                <ActionForm action={settleJob} hideMessage className="flex gap-2">
+                  <input type="hidden" name="id" value={job.id} />
+                  <SubmitButton name="step" value="retry" className="btn-secondary btn-sm">Noch einmal versuchen</SubmitButton>
+                  <SubmitButton name="step" value="done" className="btn-secondary btn-sm">Erledigt</SubmitButton>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section>
@@ -91,7 +121,7 @@ export default async function OverviewPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {et.active && <CopyButton value={`${base}/${et.slug}`} label="Link kopieren" />}
+                {et.active && <CopyButton value={bookingPageUrl(org, et.slug)} label="Link kopieren" />}
                 {et.active && (
                   <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="btn-secondary btn-sm">Ansehen</Link>
                 )}

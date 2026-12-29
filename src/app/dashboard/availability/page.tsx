@@ -1,11 +1,12 @@
 import { ScheduleEditor } from "@/components/dashboard/ScheduleEditor";
+import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { dayInZone } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
 import { groupOverrides } from "@/lib/schedule";
 import { requireMember } from "@/lib/session";
-import { saveSchedule } from "../actions";
+import { saveNotifications, saveSchedule } from "../actions";
 
 export const metadata = { title: "Verfügbarkeit" };
 
@@ -32,6 +33,17 @@ export default async function AvailabilityPage() {
         exceptions={groupOverrides((schedule?.overrides ?? []) as DateOverride[], today)}
         today={today}
       />
+      <ActionForm action={saveNotifications} className="card space-y-4">
+        <h2 className="section-title">Benachrichtigungen</h2>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="notifyBookings" defaultChecked={user.notifyBookings} className="mt-0.5" />
+          <span>
+            Mir eine E-Mail schicken, wenn ein Termin mit mir gebucht, verschoben oder abgesagt wird
+            <span className="mt-0.5 block text-muted">Die Einladung im Kalender kommt immer.</span>
+          </span>
+        </label>
+        <SubmitButton className="btn-secondary">Speichern</SubmitButton>
+      </ActionForm>
     </div>
   );
 }
