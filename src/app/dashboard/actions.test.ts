@@ -37,7 +37,7 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
   const eventForm = (values: Record<string, string | string[]> = {}) =>
     form({
       title: "Erstgespräch", durationMin: "30", bufferBeforeMin: "0", bufferAfterMin: "0", minNoticeMin: "60", maxDaysAhead: "30", slotStepMin: "15",
-      mode: "SINGLE", locationType: "PHONE", locationValue: "", maxGuests: "0", active: "on", hostIds: f.hosts[0].id,
+      mode: "SINGLE", locationType: "PHONE", locationValue: "", maxGuests: "0", visibility: "public", changeNoticeMin: "0", hostIds: f.hosts[0].id,
       neg_extendedStart: "08:00", neg_extendedEnd: "20:00", ...values,
     });
   const book = async (eventTypeId: string, day: number, hostIndex = 0) =>
@@ -69,7 +69,7 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
     expect(await db.booking.findUnique({ where: { id: booking.id } })).toMatchObject({ status: "CONFIRMED" });
     const archived = await db.eventType.findUniqueOrThrow({ where: { id: used.id } });
     expect(archived).toMatchObject({ active: false, archivedAt: expect.any(Date) });
-    // Das Kürzel ist wieder frei, und der alte Typ lässt sich nicht versehentlich wieder einblenden
+    // Das Kürzel ist wieder frei, und der alte Typ lässt sich nicht versehentlich wieder freigeben
     await f.eventType({ slug: "benutzt" });
     expect(await actions.toggleEventType(used.id, null, form({}))).toMatchObject({ ok: false });
   });
@@ -128,6 +128,10 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
       [{ locationType: "CUSTOM_LINK", locationValue: "javascript:alert(1)" }, "vollständigen Link"],
       [{ neg_enabled: "on", neg_extendedStart: "18:00", neg_extendedEnd: "08:00" }, "späteste Ende"],
       [{ intake_enabled: "on", intake_questions: "[]" }, "mindestens eine Frage"],
+      [{ intake_enabled: "on", intake_questions: JSON.stringify([{ id: "a", text: "Farbe?", kind: "select", options: ["Rot"] }]) }, "„Farbe?“ mindestens zwei"],
+      [{ intake_enabled: "on", intake_questions: JSON.stringify([{ id: "a", text: "" }]) }, "prüfe deine Fragen"],
+      [{ maxPerDay: "0" }, ""],
+      [{ maxPerWeek: "1.5" }, ""],
       [{ durationMin: "0" }, ""],
     ];
     for (const [values, message] of rejected) expect(await save(values)).toMatchObject({ ok: false, message: expect.stringContaining(message) });
@@ -141,7 +145,37 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
     expect(await save({})).toMatchObject({ ok: false, message: expect.stringContaining("gehört schon zu einem anderen") });
   });
 
-  it("kopiert einen Meeting-Typ vollständig, aber ausgeblendet", async () => {
+  it("speichert Sichtbarkeit, Limits, Frist und Fragen", async () => {
+    await signIn(0);
+    const et = await f.eventType({ slug: "regeln" });
+    const questions = [{ id: "a", text: "Farbe?", kind: "select", required: true, options: ["Rot", "Blau"] }];
+    const save = (values: Record<string, string>) => actions.updateEventType(et.id, null, eventForm({ title: "Regeln", slug: "regeln", ...values }));
+    const saved = () => db.eventType.findUniqueOrThrow({ where: { id: et.id } });
+    expect(
+      await save({ visibility: "link", maxPerDay: "3", maxPerWeek: "", changeNoticeMin: "1440", intake_enabled: "on", intake_mode: "form", intake_intro: "Kurz", intake_questions: JSON.stringify(questions) }),
+    ).toMatchObject({ ok: true });
+    expect(await saved()).toMatchObject({ active: true, listed: false, maxPerDay: 3, maxPerWeek: null, changeNoticeMin: 1440, intake: { enabled: true, mode: "form", intro: "Kurz", questions } });
+    // Beim Pausieren merkt sich der Meeting-Typ, dass er nicht auf der Buchungsseite stand
+    await save({ visibility: "off" });
+    expect(await saved()).toMatchObject({ active: false, listed: false, maxPerDay: null, changeNoticeMin: 0 });
+    await actions.toggleEventType(et.id, null, form({}));
+    expect(await saved()).toMatchObject({ active: true, listed: false });
+  });
+
+  it("speichert Arbeitszeiten mit eigenem Tageslimit", async () => {
+    await signIn(0);
+    const weekly = JSON.stringify({ "1": [{ start: "09:00", end: "17:00" }] });
+    const save = (maxPerDay: string) => actions.saveSchedule(null, form({ timeZone: "Europe/Berlin", weekly, exceptions: "[]", maxPerDay }));
+    const saved = async () => (await db.schedule.findUniqueOrThrow({ where: { userId: f.hosts[0].id } })).maxPerDay;
+    expect(await save("4")).toMatchObject({ ok: true });
+    expect(await saved()).toBe(4);
+    expect(await save("-1")).toMatchObject({ ok: false });
+    expect(await saved()).toBe(4);
+    await save("");
+    expect(await saved()).toBeNull();
+  });
+
+  it("kopiert einen Meeting-Typ vollständig, aber pausiert", async () => {
     await signIn(0);
     const original = await f.eventType({
       slug: "original",

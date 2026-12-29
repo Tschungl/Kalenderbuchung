@@ -30,6 +30,13 @@ export const LOCATION_LABEL: Record<LocationType, string> = {
   CUSTOM_LINK: "Online",
 };
 
+/**
+ * Ort, den Kunden schon vor der Buchung sehen dürfen: Adresse oder Hinweis zum Telefonat. Feste Links zu
+ * Videokonferenzen gehören nicht dazu, die sollen nur gebuchte Teilnehmer kennen.
+ */
+export const publicPlace = (et: { locationType: LocationType; locationValue: string | null }) =>
+  et.locationType === "IN_PERSON" || et.locationType === "PHONE" ? et.locationValue : null;
+
 function demoDigits(seed: string, n: number) {
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -39,7 +46,8 @@ function demoDigits(seed: string, n: number) {
 export async function planConference(
   et: { locationType: LocationType; locationValue: string | null },
   organizerId: string,
-  meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; seed: string },
+  /** phone: Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
+  meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string },
 ): Promise<ConferencePlan> {
   const fixed = et.locationValue?.trim() || undefined;
   const fixedLink = fixed && /^https?:\/\//i.test(fixed) ? fixed : undefined;
@@ -75,6 +83,9 @@ export async function planConference(
 
     case "CUSTOM_LINK":
       return { withMeet: false, location: fixed, meetingUrl: fixedLink };
+
+    case "PHONE":
+      return { withMeet: false, location: fixed ?? (meeting.phone && `Telefon: ${meeting.phone}`) };
 
     default:
       return { withMeet: false, location: fixed };

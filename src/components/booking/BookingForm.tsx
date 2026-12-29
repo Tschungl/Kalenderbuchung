@@ -2,11 +2,16 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import type { Booked } from "@/lib/bookedResult";
+import type { IntakeQuestion } from "@/lib/intake";
 import { BackButton } from "./BackButton";
+import { QuestionFields, answersFrom } from "./QuestionFields";
 import { postJson } from "./request";
 
-export type BookingResult = { start: number; meetingUrl: string | null; manageToken?: string; guestNames: string[] };
 type Guest = { id: number; name: string; email: string };
+
+/** Name und E-Mail können im Link zur Buchungsseite stehen, z.B. aus einem CRM: ?name=Kim&email=kim@firma.de */
+const fromLink = (field: "name" | "email") => new URLSearchParams(window.location.search).get(field)?.slice(0, 254) ?? "";
 
 export function BookingForm({
   org,
@@ -14,6 +19,7 @@ export function BookingForm({
   start,
   timeZone,
   maxGuests,
+  questions,
   onBack,
   onDone,
 }: {
@@ -22,13 +28,16 @@ export function BookingForm({
   start: number;
   timeZone: string;
   maxGuests: number;
+  questions: IntakeQuestion[];
   /** taken = die Zeit wurde inzwischen vergeben */
   onBack: (taken: boolean) => void;
-  onDone: (result: BookingResult) => void;
+  onDone: (result: Booked) => void;
 }) {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ text: string; taken: boolean } | null>(null);
+  const [failed, setFailed] = useState<{ start: number; text: string; taken: boolean } | null>(null);
+  // Das Formular bleibt erhalten, wenn jemand eine andere Zeit wählt. Der Fehler gehört zur alten.
+  const error = failed?.start === start ? failed : null;
 
   const updateGuest = (id: number, change: Partial<Guest>) => setGuests((all) => all.map((g) => (g.id === id ? { ...g, ...change } : g)));
 
@@ -38,8 +47,8 @@ export function BookingForm({
     const form = new FormData(e.currentTarget);
     const invited = guests.map((g) => ({ email: g.email.trim(), name: g.name.trim() || undefined })).filter((g) => g.email);
     setBusy(true);
-    setError(null);
-    const res = await postJson<{ meetingUrl: string | null; manageToken: string }>(
+    setFailed(null);
+    const res = await postJson<Booked>(
       "/api/bookings",
       {
         org,
@@ -49,13 +58,14 @@ export function BookingForm({
         email: form.get("email"),
         notes: form.get("notes") || undefined,
         guests: invited,
+        answers: answersFrom(form, questions),
         timeZone,
       },
       "Die Buchung hat nicht geklappt. Bitte erneut versuchen.",
     );
     setBusy(false);
-    if (res.ok) onDone({ ...res.data, start, guestNames: invited.map((g) => g.name ?? g.email) });
-    else setError({ text: res.error, taken: res.status === 409 });
+    if (res.ok) onDone(res.data);
+    else setFailed({ start, text: res.error, taken: res.status === 409 });
   }
 
   return (
@@ -65,14 +75,17 @@ export function BookingForm({
       <div className="mt-5 space-y-4">
         <div>
           <label className="label" htmlFor="name">Name</label>
-          <input className="input" id="name" name="name" autoComplete="name" maxLength={120} required />
+          <input className="input" id="name" name="name" autoComplete="name" maxLength={120} required defaultValue={fromLink("name")} />
         </div>
         <div>
           <label className="label" htmlFor="email">E-Mail</label>
-          <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required />
+          <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={fromLink("email")} />
         </div>
+        <QuestionFields questions={questions} />
         <div>
-          <label className="label" htmlFor="notes">Worum geht es? <span className="font-normal text-muted">(optional)</span></label>
+          <label className="label" htmlFor="notes">
+            {questions.length ? "Weitere Hinweise" : "Worum geht es?"} <span className="font-normal text-muted">(optional)</span>
+          </label>
           <textarea className="input" id="notes" name="notes" rows={3} maxLength={2000} />
         </div>
         {maxGuests > 0 && (

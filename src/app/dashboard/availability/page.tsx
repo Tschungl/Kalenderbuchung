@@ -29,6 +29,7 @@ export default async function AvailabilityPage() {
         timeZone={tz}
         weekly={(schedule?.weekly ?? {}) as WeeklyHours}
         exceptions={groupOverrides((schedule?.overrides ?? []) as DateOverride[], today)}
+        maxPerDay={schedule?.maxPerDay ?? null}
         today={today}
       />
       <ActionForm action={saveNotifications} className="card space-y-4">

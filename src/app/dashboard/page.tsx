@@ -40,7 +40,7 @@ export default async function OverviewPage() {
   const [eventTypes, next, leftToday, failed] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
-      include: { hosts: { select: { user: { select: { name: true, email: true } } } } },
+      include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
     db.booking.findMany({
@@ -138,7 +138,7 @@ export default async function OverviewPage() {
               <div className="min-w-48 flex-1">
                 <p className="font-semibold">
                   {manager ? <WarmLink href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</WarmLink> : et.title}
-                  {!et.active && <span className="badge ml-2 bg-raised text-soft">ausgeblendet</span>}
+                  {!et.active ? <span className="badge ml-2 bg-raised text-soft">pausiert</span> : !et.listed && <span className="badge ml-2 bg-raised text-soft">nur mit Link</span>}
                 </p>
                 <p className="text-sm text-muted">
                   {MODE_LABEL[et.mode]} · {et.hosts.map((h) => h.user.name ?? h.user.email).join(", ")}

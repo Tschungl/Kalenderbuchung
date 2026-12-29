@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { negotiationAvailable, NegotiationError, runNegotiationTurn } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
-import { intakeActive, parseIntake } from "@/lib/negotiation/intake";
+import { intakeActive, parseIntake } from "@/lib/intake";
 import { limited, readJson } from "@/lib/security/http";
 import { getSlotsForEventType, loadEventType } from "@/lib/slots";
 import { emailSchema, instantSchema, issueMessage, nameSchema, timeZoneSchema } from "@/lib/validation";

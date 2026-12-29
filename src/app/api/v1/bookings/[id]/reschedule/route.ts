@@ -16,7 +16,7 @@ export const POST = withApiKey<Ctx>(async (req, org, { params }) => {
   if (!parsed.success) return NextResponse.json({ error: "Ungültige Zeit" }, { status: 400 });
   const old = await db.booking.findFirst({ where: { id: (await params).id, organizationId: org.id } });
   if (!old) return NextResponse.json({ error: "Buchung nicht gefunden" }, { status: 404 });
-  const created = await rescheduleBooking(old.manageToken, parsed.data.start);
+  const created = await rescheduleBooking(old.manageToken, parsed.data.start, { byTeam: true });
   const full = await db.booking.findUniqueOrThrow({ where: { id: created.id }, include: { attendees: true } });
   return NextResponse.json({ data: { ...bookingPayload(full), rescheduledFromId: old.id } }, { status: 201 });
 });

@@ -30,12 +30,14 @@ export function ScheduleEditor({
   timeZone: savedZone,
   weekly: savedWeekly,
   exceptions: savedExceptions,
+  maxPerDay,
   today,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   timeZone: string;
   weekly: WeeklyHours;
   exceptions: Exception[];
+  maxPerDay: number | null;
   today: string;
 }) {
   const [weekly, setWeekly] = useState(savedWeekly);
@@ -87,6 +89,14 @@ export function ScheduleEditor({
               </div>
             );
           })}
+        </div>
+        <div className="border-t border-line pt-5">
+          <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            <span className="font-semibold">Höchstens</span>
+            <input className="input w-20" type="number" name="maxPerDay" min={1} max={100} defaultValue={maxPerDay ?? ""} />
+            <span className="font-semibold">Termine pro Tag</span>
+          </label>
+          <p className="hint">Zählt über alle Meeting-Typen hinweg. Leer lassen für beliebig viele.</p>
         </div>
       </section>
 

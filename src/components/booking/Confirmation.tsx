@@ -1,15 +1,18 @@
 import { Icon } from "@/components/ui/Icon";
+import type { Booked } from "@/lib/bookedResult";
 import { t, type Anrede } from "@/lib/salutation";
-import type { BookingResult } from "./BookingForm";
+import { CalendarLinks } from "./CalendarLinks";
 
 export function Confirmation({
   result,
+  place,
   text,
   rescheduled,
   embed,
   anrede,
 }: {
-  result: BookingResult;
+  result: Booked;
+  place: string | null;
   text?: string | null;
   rescheduled: boolean;
   embed?: boolean;
@@ -32,8 +35,15 @@ export function Confirmation({
           <a href={result.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{result.meetingUrl}</a>
         </p>
       )}
-      {result.manageToken && (
-        <p className="mt-6">
+      {place && (
+        <p className="mt-6 text-sm">
+          <span className="block font-semibold">Ort</span>
+          {place}
+        </p>
+      )}
+      <CalendarLinks links={result.calendarLinks} className="mt-6" />
+      {result.changeable && (
+        <p className="mt-8">
           <a href={`/booking/${result.manageToken}`} target={embed ? "_blank" : undefined} rel="noreferrer" className="btn-secondary">
             Termin verschieben oder absagen
           </a>

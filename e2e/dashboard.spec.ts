@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { db } from "@/lib/db";
 import { png } from "@/test/png";
@@ -17,7 +18,7 @@ async function book(page: Page, world: World, slug: string, name: string) {
   await expect(page.getByRole("heading", { name: "Der Termin steht" })).toBeVisible();
 }
 
-test("Meeting-Typ anlegen, ändern, kopieren, ausblenden und löschen", async ({ page, world }) => {
+test("Meeting-Typ anlegen, ändern, kopieren, pausieren und löschen", async ({ page, world }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "Neuer Meeting-Typ" }).click();
   await page.getByLabel("Titel").fill("Erstgespräch");
@@ -46,14 +47,66 @@ test("Meeting-Typ anlegen, ändern, kopieren, ausblenden und löschen", async ({
 
   await page.goto("/dashboard");
   await moreFor(page, "Kennenlernen (Kopie)").click();
-  await page.getByRole("button", { name: "Einblenden" }).click();
-  await expect(page.getByText("ausgeblendet")).toHaveCount(0);
+  await expect(page.getByText("pausiert", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Wieder buchbar machen" }).click();
+  await expect(page.getByText("pausiert", { exact: true })).toHaveCount(0);
   await moreFor(page, "Kennenlernen (Kopie)").click();
   await page.getByRole("button", { name: "Löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
   await expect(moreFor(page, "Kennenlernen (Kopie)")).toHaveCount(0);
   await expect(moreFor(page, "Kennenlernen")).toHaveCount(1);
   expect(await db.eventType.count({ where: { organizationId: world.org.id } })).toBe(1);
+});
+
+test("Eigene Fragen, Limit, Frist und Sichtbarkeit wirken auf der Buchungsseite", async ({ page, world }) => {
+  const type = await world.eventType({ title: "Beratung", locationType: "PHONE" });
+  // Tage zählen in der Zeitzone des Gastgebers, hier ist es dieselbe wie im Browser
+  await db.schedule.update({ where: { userId: world.hosts[0].id }, data: { timeZone: "Europe/Berlin" } });
+  await page.goto(`/dashboard/event-types/${type.id}`);
+  await page.getByText("Nur mit Link", { exact: true }).click();
+  await page.getByRole("button", { name: "Telefonnummer des Kunden abfragen" }).click();
+  await expect(page.getByLabel("Frage 1", { exact: true })).toHaveValue("Telefonnummer");
+  await page.getByRole("button", { name: "Weitere Frage" }).click();
+  await page.getByLabel("Frage 2", { exact: true }).fill("Worum geht es?");
+  await page.getByLabel("Art der Frage 2").selectOption("select");
+  await page.getByLabel("Möglichkeiten, eine pro Zeile").fill("Angebot");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "mindestens zwei" })).toBeVisible();
+  await page.getByLabel("Möglichkeiten, eine pro Zeile").fill("Angebot\nReklamation\n");
+  await page.getByLabel("pro Tag").fill("1");
+  await page.getByLabel("Absagen und Verschieben möglich bis", { exact: true }).fill("300");
+  await page.getByLabel("Absagen und Verschieben möglich bis, Einheit").selectOption("60");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Gespeichert" })).toBeVisible();
+  expect(await db.eventType.findUnique({ where: { id: type.id } })).toMatchObject({ active: true, listed: false, maxPerDay: 1, changeNoticeMin: 18_000 });
+
+  await page.goto(`/${world.org.slug}`);
+  await expect(page.getByText("Beratung", { exact: true })).toHaveCount(0);
+  await page.goto(`/${world.org.slug}/${type.slug}`);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await chooseDay(page);
+  const day = (await page.locator(".day-btn.is-selected").textContent())!;
+  await chooseTime(page);
+  await fillContact(page, "Erika Beispiel", world.address("erika"));
+  await page.getByLabel("Telefonnummer").fill("030 123456");
+  await page.getByLabel("Reklamation").check();
+  await page.getByRole("button", { name: "Termin buchen" }).click();
+  await expect(page.getByRole("heading", { name: "Der Termin steht" })).toBeVisible();
+  // Ein Termin am Tag genügt
+  await page.goto(`/${world.org.slug}/${type.slug}`);
+  await page.locator(".slot-btn").first().waitFor();
+  await page.getByRole("button", { name: "Nächster Monat" }).click();
+  await expect(page.locator(".day-btn.is-free").first()).toBeVisible();
+  await expect(page.locator(".day-btn.is-free").getByText(day, { exact: true })).toHaveCount(0);
+
+  await page.goto("/dashboard/bookings");
+  await page.getByText("Details", { exact: true }).click();
+  await expect(page.getByText("Reklamation", { exact: true })).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Als Tabelle laden" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^buchungen-kommend-.*\.csv$/);
+  const table = await readFile(await download.path(), "utf8");
+  expect(table).toContain('"Telefonnummer";"Worum geht es?"');
+  expect(table).toContain('"030 123456";"Reklamation"');
 });
 
 test("Termin finden und mit Grund absagen", async ({ page, world }) => {
@@ -158,6 +211,10 @@ test("Einstellungen: Impressum, Erinnerungen und Verfügbarkeit bleiben gespeich
   await expect(page.getByRole("link", { name: "Impressum" })).toHaveAttribute("href", "https://example.com/impressum");
 
   await page.goto("/dashboard/availability");
+  await page.getByLabel("Höchstens").fill("4");
+  await page.getByRole("button", { name: "Verfügbarkeit speichern" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Gespeichert" }).first()).toBeVisible();
+  expect(await db.schedule.findUnique({ where: { userId: world.hosts[0].id }, select: { maxPerDay: true } })).toEqual({ maxPerDay: 4 });
   await page.locator('input[name="notifyBookings"]').click({ force: true });
   await page.getByRole("button", { name: "Speichern", exact: true }).last().click();
   await expect(page.getByRole("status").first()).toBeVisible();

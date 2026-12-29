@@ -28,6 +28,8 @@ export const RULES = {
   /** Neue Organisationen, pro Person */
   organization: { limit: 5, windowMs: 24 * HOUR },
   webhookTest: { limit: 20, windowMs: 10 * MINUTE },
+  /** Buchungen als Tabelle, pro Person */
+  export: { limit: 20, windowMs: 10 * MINUTE },
 } satisfies Record<string, Rule>;
 
 type Bucket = { tokens: number; at: number };

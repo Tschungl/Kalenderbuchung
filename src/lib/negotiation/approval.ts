@@ -1,4 +1,4 @@
-import { intakeActive, intakeSummary, parseIntake, type IntakeAnswer, type Participant } from "./intake";
+import { intakeActive, parseIntake, storedAnswers, type IntakeAnswer, type Participant } from "@/lib/intake";
 import { t } from "@/lib/salutation";
 import { db } from "@/lib/db";
 import { appUrl } from "@/lib/appUrl";
@@ -43,6 +43,8 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     try {
       // Für die Freigabe gelten die erweiterten Regeln inkl. Wochenende
       const rules = { ...parseRules(et.negotiation), enabled: true };
+      const intake = parseIntake(et.intake);
+      const participants = neg.participants as unknown as Participant[];
       const booking = await createBooking(
         et,
         {
@@ -50,18 +52,13 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
           name: neg.customerName,
           email: neg.customerEmail,
           timeZone: neg.timeZone,
-          guests: neg.participants as unknown as Participant[],
-          notes: [
-            `Per KI-Assistent vereinbart, vom Gastgeber freigegeben.${neg.pendingReason ? ` Begründung: ${neg.pendingReason}` : ""}`,
-            intakeSummary(neg.intakeAnswers as unknown as IntakeAnswer[], neg.participants as unknown as Participant[], parseIntake(et.intake)),
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
+          guests: participants,
+          notes: `Per KI-Assistent vereinbart, vom Gastgeber freigegeben.${neg.pendingReason ? ` Begründung: ${neg.pendingReason}` : ""}`,
         },
         {
           rules,
           maxGuests: Math.max(et.maxGuests, 3),
-          intakeAnswers: intakeActive(parseIntake(et.intake)) ? (neg.intakeAnswers as unknown as IntakeAnswer[]) : undefined,
+          answers: intakeActive(intake) ? storedAnswers(intake, neg.intakeAnswers as unknown as IntakeAnswer[], participants) : undefined,
         },
       );
       await db.negotiation.update({

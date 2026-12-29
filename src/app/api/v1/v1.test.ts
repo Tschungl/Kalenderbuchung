@@ -72,4 +72,18 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect(data.length).toBeGreaterThan(0);
     expect(data.map((t: { id: string }) => t.id)).not.toContain(et.id);
   });
+
+  it("nennt eigene Fragen und bucht mit den Antworten", async () => {
+    const questions = [{ id: "tel", text: "Telefonnummer", kind: "phone", required: true }];
+    const et = await f.eventType({ listed: false, intake: { enabled: true, mode: "form", questions } });
+    const { data } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(data.find((t: { id: string }) => t.id === et.id)).toMatchObject({ listed: false, questions: [{ id: "tel", text: "Telefonnummer", kind: "phone", required: true }] });
+
+    const post = (answers: unknown) =>
+      list.POST(req("bookings", { method: "POST", body: JSON.stringify({ eventTypeId: et.id, start: inDays(22, "09:00").toISOString(), name: "Kim", email: "kim@example.com", answers }) }), undefined);
+    for (const answers of [undefined, { tel: "keine" }, { telefon: "030 123456" }]) expect((await post(answers)).status).toBe(400);
+    const res = await post({ tel: "030 123456" });
+    expect(res.status).toBe(201);
+    expect((await res.json()).data.intakeAnswers).toEqual([{ questionId: "tel", question: "Telefonnummer", answer: "030 123456" }]);
+  });
 });

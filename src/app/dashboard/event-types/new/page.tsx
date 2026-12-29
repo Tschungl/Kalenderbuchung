@@ -2,7 +2,7 @@ import { EventTypeForm, type EventTypeValues } from "@/components/eventType/Even
 import { bookingPageUrl } from "@/lib/appUrl";
 import { loadMembers } from "@/lib/members";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
-import { DEFAULT_INTAKE } from "@/lib/negotiation/intake";
+import { DEFAULT_INTAKE } from "@/lib/intake";
 import { DEFAULT_RULES } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
 import { createEventType } from "../../actions";
@@ -19,11 +19,15 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   minNoticeMin: 240,
   maxDaysAhead: 60,
   slotStepMin: 15,
+  maxPerDay: null,
+  maxPerWeek: null,
+  changeNoticeMin: 0,
   mode: "SINGLE",
   locationType: "GOOGLE_MEET",
   locationValue: null,
   maxGuests: 3,
   active: true,
+  listed: true,
   intake: DEFAULT_INTAKE,
   negotiation: DEFAULT_RULES,
 };

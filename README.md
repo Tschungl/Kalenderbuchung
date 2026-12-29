@@ -8,24 +8,27 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 **Buchen**
 - Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Monatskalender, Zeitzone des Kunden (umstellbar). Die freien Zeiten kommen schon mit dem Seitenaufruf, der nächste Monat wird vorgeladen.
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
-- Bestätigungsmail mit Link zum Verschieben oder Absagen; Erinnerungsmails vorher (Zeitpunkte wählbar)
+- **Eigene Fragen** im Buchungsformular pro Meeting-Typ: Text, Telefonnummer, Auswahl, Häkchen oder eine weitere Person, Pflicht oder freiwillig. Die Antworten stehen im Kalender, in der Mail an den Gastgeber, in der Übersicht, im Webhook und im Export.
+- Bestätigungsmail mit Link zum Verschieben oder Absagen, auf Wunsch nur bis zu einer Frist vor dem Termin; Erinnerungsmails vorher (Zeitpunkte wählbar)
+- Nach der Buchung mit einem Klick in den eigenen Kalender: Google, Outlook, Apple und andere
 - Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
 - Kein Kalender erreichbar = keine Slots, damit es keine Doppelbuchungen gibt. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
 
 **Meeting-Typen und Teams**
-- Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort und Gäste
+- Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort, Gäste und höchstens so viele Termine pro Tag und Woche
+- Öffentlich, nur über den Link erreichbar oder pausiert
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
-- Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone
-- Zentrale Buchungsübersicht mit Suche, Statistik
+- Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
+- Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
 
 **KI-Terminverhandlung** (Claude API)
 - Passt keine angebotene Zeit, schreibt der Kunde frei, wann er kann
 - Der Assistent prüft Zeiten und schlägt sie vor, bucht direkt oder fragt beim Gastgeber nach. Er handelt nur über Werkzeuge, die serverseitig gegen die Regeln prüfen.
 - Pro Meeting-Typ einstellbar: erweiterte Zeiten, Wochenende, kürzerer Vorlauf, direkt buchen oder Freigabe, Hinweise
-- **Vorabfragen:** Pro Meeting-Typ legt der Gastgeber Fragen fest (Pflicht oder optional, z.B. „Wer aus der IT nimmt teil?“). Dann läuft jede Buchung über den Chat. Der Assistent klärt die Fragen, lädt genannte Personen mit ein und bucht erst, wenn alle Pflichtfragen beantwortet sind (prüft der Server). Die Antworten stehen im Kalender-Event, in der Buchungsübersicht und im Webhook.
+- **Fragen im Gespräch:** Statt im Formular klärt auf Wunsch der Assistent die eigenen Fragen im Chat. Er lädt genannte Personen mit ein und bucht erst, wenn alle Pflichtfragen beantwortet sind (prüft der Server).
 
 **Gestaltung und Ausbau**
 - Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo (Datei auswählen genügt), Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
@@ -134,7 +137,7 @@ Nach „Prüfen“ ist die Domain aktiv. Caddy holt das Zertifikat beim ersten A
 
 ## KI-Terminverhandlung
 
-`ANTHROPIC_API_KEY` setzen (Schlüssel von [console.anthropic.com](https://console.anthropic.com/)). Ohne Schlüssel sind Verhandlung und Vorabfragen ausgeblendet, gebucht wird dann normal. Optional wählt `NEGOTIATION_MODEL` ein anderes Modell (Standard: `claude-opus-5-5`). Aktiviert wird sie pro Meeting-Typ.
+`ANTHROPIC_API_KEY` setzen (Schlüssel von [console.anthropic.com](https://console.anthropic.com/)). Ohne Schlüssel gibt es keinen Chat: Gebucht wird dann normal, eigene Fragen stehen im Formular. Optional wählt `NEGOTIATION_MODEL` ein anderes Modell (Standard: `claude-opus-5-5`). Aktiviert wird sie pro Meeting-Typ.
 
 ## E-Mail
 
@@ -155,19 +158,23 @@ Im Dashboard unter „Integrationen“ steht fertiger Code, zum Beispiel:
 
 Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht gibt es mit `<a href="…/firma/beratung" data-kalender-popup>Termin buchen</a>`. Nach einer Buchung löst die Seite das Ereignis `kalender:booked` auf `window` aus.
 
+Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
+
 ## REST-API
 
 Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: Bearer kb_…` aufrufen.
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern |
+| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern und eigenen Fragen (`questions`) |
 | GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) |
 | GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
-| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`) |
+| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `answers`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
 | DELETE | `/api/v1/bookings/:id?reason=…` | Absagen, Kalender-Event wird mitgelöscht. Der Grund (optional) steht in den Mails |
+
+`answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
 
 Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
 
@@ -194,6 +201,9 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/calendar.ts` | Kalender-Schicht: wählt pro Gastgeber Google oder Outlook |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
+| `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
+| `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |
+| `src/lib/bookingExport.ts`, `src/lib/csv.ts` | Buchungen als Tabelle |
 | `src/lib/negotiation/` | KI-Verhandlung: Regeln, Agent, Freigaben |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
 | `src/lib/reminders.ts` | Erinnerungsmails |
@@ -217,6 +227,5 @@ GitHub Actions prüft bei jedem Push und Pull Request: Typen, Lint, alle Tests g
 ## Mögliche Erweiterungen
 
 - Zahlungen vor der Buchung (z.B. Stripe)
-- Eigene Fragen im Buchungsformular
 - Kalender-Auswahl pro Person (mehrere Kalender für Belegt-Zeiten)
 - SMS-Erinnerungen

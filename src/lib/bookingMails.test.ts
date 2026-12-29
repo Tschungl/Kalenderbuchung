@@ -7,7 +7,8 @@ const booking: MailBooking = {
   startTime: new Date("2030-01-14T09:00:00Z"),
   meetingUrl: "https://meet.example/abc",
   notes: "Bitte <b>pünktlich</b>",
-  eventType: { title: "Beratung & Angebot", slug: "beratung", active: true, locationValue: null },
+  intakeAnswers: null,
+  eventType: { title: "Beratung & Angebot", slug: "beratung", active: true, locationValue: null, changeNoticeMin: 0 },
   organization: { name: "Muster GmbH", slug: "muster", salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
@@ -54,6 +55,20 @@ describe("Mails zu Buchungen", () => {
     expect(cancelled["hanna@example.com"]).toBeUndefined();
     const hidden = mailsFor({ type: "cancelled" }, { eventType: { ...booking.eventType, active: false } });
     expect(hidden["kim@example.com"].text).not.toContain("Neuen Termin buchen");
+  });
+
+  it("zeigt dem Gastgeber die Antworten und nennt dem Kunden die Frist", () => {
+    const intakeAnswers = [{ questionId: "a", question: "Was ist das Ziel des Projekts?", answer: "CRM <einführen>" }];
+    const answered = mailsFor({ type: "created" }, { intakeAnswers });
+    expect(answered["hanna@example.com"].text).toContain("CRM <einführen>");
+    expect(answered["hanna@example.com"].html).toContain("CRM &lt;einführen&gt;");
+    expect(answered["gast@example.com"].text).not.toContain("CRM");
+
+    const withNotice = (changeNoticeMin: number) => mailsFor({ type: "created" }, { eventType: { ...booking.eventType, changeNoticeMin } })["kim@example.com"].text;
+    expect(withNotice(24 * 60)).toMatch(/13\. Januar.*10:00/);
+    expect(withNotice(24 * 60)).toContain("geheimer-link");
+    // Die Frist ist schon vorbei: der Link würde ins Leere führen
+    expect(withNotice(100 * 365 * 24 * 60)).not.toContain("geheimer-link");
   });
 
   it("erinnert auch Gastgeber, die sonst keine Mails möchten", () => {

@@ -1,14 +1,17 @@
 "use client";
 
+import type { LocationType } from "@prisma/client";
 import dynamic from "next/dynamic";
 import { Activity, Suspense, useRef, useState } from "react";
 import { OrgMark } from "@/components/BrandedPage";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import type { Booked } from "@/lib/bookedResult";
 import { formatDay } from "@/lib/calendarGrid";
+import type { IntakeQuestion } from "@/lib/intake";
 import { t, type Anrede } from "@/lib/salutation";
 import type { StartTimes } from "@/lib/slots";
 import { dayInZone, formatTime } from "@/lib/zone";
-import { BookingForm, type BookingResult } from "./BookingForm";
+import { BookingForm } from "./BookingForm";
 import { Confirmation } from "./Confirmation";
 import { RescheduleConfirm } from "./RescheduleConfirm";
 import { PickerSkeleton, TimePicker, type RenderedWith } from "./TimePicker";
@@ -27,7 +30,10 @@ export type BookingCardProps = {
     durationMin: number;
     maxGuests: number;
     maxDaysAhead: number;
+    locationType: LocationType;
     location: string;
+    /** Adresse oder Hinweis zum Telefonat */
+    place: string | null;
     hostNames: string[];
   };
   /** Freie Zeiten, die der Server schon beim Rendern abfragt */
@@ -36,8 +42,10 @@ export type BookingCardProps = {
   confirmationText?: string | null;
   embed?: boolean;
   negotiationEnabled?: boolean;
-  /** KI-Vorabfragen: Buchung läuft über den Assistenten */
+  /** Fragen im Chat: Die Buchung läuft über den Assistenten */
   intake?: { intro: string };
+  /** Fragen im Buchungsformular */
+  questions: IntakeQuestion[];
   /** Anrede der Kunden (Organisationseinstellung) */
   anrede?: Anrede;
   /** Bestehende Buchung: dann wird verschoben statt neu gebucht */
@@ -46,12 +54,16 @@ export type BookingCardProps = {
 
 type Picked = { start: number; timeZone: string };
 
-export function BookingCard({ org, event, initial, rendered, confirmationText, embed, negotiationEnabled, intake, anrede, reschedule }: BookingCardProps) {
+const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
+
+export function BookingCard({ org, event, initial, rendered, confirmationText, embed, negotiationEnabled, intake, questions, anrede, reschedule }: BookingCardProps) {
   const tx = t(anrede);
   const [picked, setPicked] = useState<Picked | null>(null);
+  /** Zeit, für die das Formular ausgefüllt wird. Bleibt stehen, während jemand eine andere sucht. */
+  const [formTime, setFormTime] = useState<Picked | null>(null);
   const [reloads, setReloads] = useState(0);
   const [negotiating, setNegotiating] = useState(false);
-  const [done, setDone] = useState<BookingResult | null>(null);
+  const [done, setDone] = useState<Booked | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const step = done ? "done" : negotiating ? "chat" : picked ? "form" : "time";
 
@@ -65,12 +77,22 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
     });
   }
 
-  function finish(result: BookingResult) {
-    goToStep(() => setDone(result));
+  function finish(result: Booked) {
+    goToStep(() => {
+      setDone(result);
+      setFormTime(null);
+    });
     // Einbettende Seite informieren (z.B. für Tracking oder Weiterleitung)
     if (embed && window.parent !== window) {
-      window.parent.postMessage({ type: "kalender:booked", start: new Date(result.start).toISOString(), event: event.slug }, "*");
+      window.parent.postMessage({ type: "kalender:booked", start: result.start, event: event.slug }, "*");
     }
+  }
+
+  function pick(time: Picked) {
+    goToStep(() => {
+      setPicked(time);
+      if (!intake && !reschedule) setFormTime(time);
+    });
   }
 
   function chooseOtherTime(taken: boolean) {
@@ -78,8 +100,9 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
     if (taken) setReloads((n) => n + 1);
   }
 
+  /** Alles nach der Zeitauswahl, außer dem Buchungsformular */
   const later = () => {
-    if (done) return <Confirmation result={done} text={confirmationText} rescheduled={!!reschedule} embed={embed} anrede={anrede} />;
+    if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} anrede={anrede} />;
     if (negotiating) {
       return <NegotiationChat mode="new" org={org.slug} event={event.slug} anrede={anrede} onBack={() => goToStep(() => setNegotiating(false))} />;
     }
@@ -100,8 +123,9 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
         />
       );
     }
-    return <BookingForm org={org.slug} event={event.slug} start={start} timeZone={timeZone} maxGuests={event.maxGuests} onBack={chooseOtherTime} onDone={finish} />;
+    return null;
   };
+  const laterView = later();
 
   const mark = <OrgMark name={org.name} logoUrl={org.logoUrl} inverted />;
   return (
@@ -112,7 +136,10 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{event.title}</h1>
           <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium min-[900px]:flex-col">
             <Fact icon="clock">{event.durationMin} Minuten</Fact>
-            <Fact icon={event.location === "Vor Ort" ? "pin" : event.location === "Telefon" ? "chat" : "video"}>{event.location}</Fact>
+            <Fact icon={LOCATION_ICON[event.locationType] ?? "video"}>
+              {event.location}
+              {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
+            </Fact>
             {event.hostNames.length > 0 && <Fact icon="user">{event.hostNames.join(", ")}</Fact>}
           </ul>
         </div>
@@ -152,7 +179,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
               move={reschedule?.token}
               reloadSignal={reloads}
               zoneLabel={tx.yourTimeZone}
-              onPick={(start, timeZone) => goToStep(() => setPicked({ start, timeZone }))}
+              onPick={(start, timeZone) => pick({ start, timeZone })}
             />
           </Suspense>
           {negotiationEnabled && !reschedule && (
@@ -164,7 +191,24 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, e
             </p>
           )}
         </Activity>
-        {step !== "time" && <div key={step} className="step-in">{later()}</div>}
+        {/* Ebenso das Formular: Wer eine andere Zeit wählt, soll nicht alles noch einmal eintippen */}
+        {formTime && (
+          <Activity mode={step === "form" ? "visible" : "hidden"}>
+            <div className="step-in">
+              <BookingForm
+                org={org.slug}
+                event={event.slug}
+                start={formTime.start}
+                timeZone={formTime.timeZone}
+                maxGuests={event.maxGuests}
+                questions={questions}
+                onBack={chooseOtherTime}
+                onDone={finish}
+              />
+            </div>
+          </Activity>
+        )}
+        {laterView && <div key={step} className="step-in">{laterView}</div>}
       </section>
     </div>
   );

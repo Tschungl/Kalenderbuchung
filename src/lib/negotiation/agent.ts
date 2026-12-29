@@ -19,15 +19,18 @@ import { getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@
 import { emailSchema } from "@/lib/validation";
 import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import {
+  answerLines,
+  checkAnswer,
   intakeActive,
-  intakeLines,
-  intakeSummary,
   missingIntake,
   parseIntake,
+  storedAnswers,
   type IntakeAnswer,
   type IntakeConfig,
+  type IntakeQuestion,
   type Participant,
-} from "./intake";
+} from "@/lib/intake";
+import { hasOptions } from "@/lib/questionKinds";
 
 export const NEGOTIATION_MODEL = process.env.NEGOTIATION_MODEL ?? "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
@@ -73,7 +76,8 @@ const INTAKE_TOOLS: Anthropic.Beta.BetaTool[] = [
     name: "record_answer",
     description:
       "Speichert die Antwort des Kunden auf eine Vorabfrage des Gastgebers (Fragen-ID aus dem Systemprompt). " +
-      "Fasse die Antwort sachlich zusammen. Eine erneute Antwort auf dieselbe Frage ersetzt die alte.",
+      "Fasse freie Antworten sachlich zusammen, bei vorgegebenen Möglichkeiten übernimm genau deren Wortlaut. " +
+      "Eine erneute Antwort auf dieselbe Frage ersetzt die alte.",
     strict: true,
     input_schema: {
       type: "object",
@@ -254,12 +258,12 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             email: ctx.customer.email,
             timeZone: ctx.customer.timeZone,
             guests: ctx.participants,
-            notes: bookingNotes(ctx, "Per KI-Assistent vereinbart."),
+            notes: "Per KI-Assistent vereinbart.",
           },
           {
             rules: ctx.rules.enabled ? ctx.rules : undefined,
             maxGuests: maxParticipants(ctx),
-            intakeAnswers: intakeActive(ctx.intake) ? ctx.answers : undefined,
+            answers: intakeActive(ctx.intake) ? storedAnswers(ctx.intake, ctx.answers, ctx.participants) : undefined,
           },
         );
         ctx.status = "BOOKED";
@@ -282,7 +286,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       if (missingApproval) return missingApproval;
       const approvalToken = randomUUID();
       const { organization } = ctx.et;
-      const answers = intakeLines(ctx.answers, ctx.participants, ctx.intake);
+      const answers = answerLines(storedAnswers(ctx.intake, ctx.answers, ctx.participants));
       const mails = ctx.et.hosts
         .filter((h) => h.user.email)
         .map(({ user }): NewJob => ({
@@ -299,7 +303,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
                   { label: "Wann", value: formatDateTime(new Date(start), user.timeZone) },
                   { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
                   { label: "Begründung", value: reason || "keine angegeben" },
-                  ...(answers.length ? [{ label: "Vorabfragen", value: answers.join("\n") }] : []),
+                  ...(answers.length ? [{ label: "Antworten", value: answers.join("\n") }] : []),
                 ],
                 action: { label: "Freigeben oder ablehnen", href: `${appUrl()}/verhandlung/freigabe/${approvalToken}` },
               },
@@ -332,9 +336,10 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
     case "record_answer": {
       const q = ctx.intake.questions.find((x) => x.id === String(input.question_id ?? ""));
       if (!q) return JSON.stringify({ error: "Unbekannte Fragen-ID." });
-      const answer = String(input.answer ?? "").trim().slice(0, 1000);
-      if (!answer) return JSON.stringify({ error: "Leere Antwort." });
-      ctx.answers = [...ctx.answers.filter((a) => a.questionId !== q.id), { questionId: q.id, question: q.text, answer }];
+      const checked = checkAnswer(q, input.answer);
+      if ("problem" in checked) return JSON.stringify({ error: checked.problem });
+      if (!checked.answer) return JSON.stringify({ error: q.kind === "checkbox" ? "Ohne Zustimmung kann nicht gebucht werden." : "Leere Antwort." });
+      ctx.answers = [...ctx.answers.filter((a) => a.questionId !== q.id), { questionId: q.id, question: q.text, answer: checked.answer }];
       return JSON.stringify({ saved: true, missing: missingIntake(ctx.intake, ctx.answers, ctx.participants).map((m) => m.id) });
     }
 
@@ -359,11 +364,22 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
   }
 }
 
-function bookingNotes(ctx: Ctx, prefix: string) {
-  return [prefix, intakeSummary(ctx.answers, ctx.participants, ctx.intake)].filter(Boolean).join("\n\n");
-}
-
 // ---------- Prompt ----------
+
+/** Wie der Assistent eine Frage behandeln soll */
+function questionLine(q: IntakeQuestion) {
+  const how = {
+    participant: "Person mit Name und E-Mail über add_participant erfassen",
+    checkbox: "ausdrückliche Zustimmung, über record_answer mit „Ja“ speichern",
+    phone: "vollständige Telefonnummer, über record_answer speichern",
+    select: "genau eine der Möglichkeiten, über record_answer speichern",
+    multi: "eine oder mehrere der Möglichkeiten, mit Semikolon getrennt über record_answer speichern",
+    text: "Antwort über record_answer speichern",
+    long: "Antwort über record_answer speichern",
+  }[q.kind];
+  const options = hasOptions(q.kind) ? ` Möglichkeiten: ${q.options.map((o) => `„${o}“`).join(", ")}.` : "";
+  return `- [${q.id}] ${q.text} (${q.required ? "Pflicht" : "optional"}, ${how})${options}`;
+}
 
 function systemPrompt(ctx: Ctx) {
   const { et, rules } = ctx;
@@ -378,10 +394,7 @@ function systemPrompt(ctx: Ctx) {
     ? [
         ``,
         `Vorabfragen des Gastgebers (vor jeder Buchung zu klären):`,
-        ...ctx.intake.questions.map(
-          (q) =>
-            `- [${q.id}] ${q.text} (${q.required ? "Pflicht" : "optional"}${q.kind === "participant" ? ", Person mit Name und E-Mail über add_participant erfassen" : ", Antwort über record_answer speichern"})`,
-        ),
+        ...ctx.intake.questions.map(questionLine),
         `So gehst du mit den Vorabfragen um:`,
         `- Stelle sie zuerst, natürlich formuliert, eine oder zwei auf einmal. Speichere jede Antwort sofort mit dem passenden Werkzeug.`,
         `- Buchen geht erst, wenn alle Pflichtfragen geklärt sind. Der Server prüft das.`,

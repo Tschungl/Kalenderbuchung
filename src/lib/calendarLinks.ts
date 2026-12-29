@@ -1,0 +1,106 @@
+/** Termin in den eigenen Kalender eintragen: Links für Google und Outlook, Datei für alle anderen. */
+import { appUrl } from "@/lib/appUrl";
+
+type BookedEntry = {
+  id: string;
+  manageToken: string;
+  startTime: Date;
+  endTime: Date;
+  meetingUrl: string | null;
+  calendarUid: string | null;
+  eventType: { title: string; locationValue: string | null };
+  organization: { name: string };
+};
+type Entry = { title: string; start: Date; end: Date; place: string; details: string; uid: string };
+
+const entryOf = (b: BookedEntry): Entry => ({
+  title: `${b.eventType.title} (${b.organization.name})`,
+  start: b.startTime,
+  end: b.endTime,
+  place: b.meetingUrl ?? b.eventType.locationValue ?? "",
+  details: `Verschieben oder absagen: ${appUrl()}/booking/${b.manageToken}`,
+  // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht
+  uid: b.calendarUid ?? `${b.id}@${new URL(appUrl()).hostname}`,
+});
+
+export type CalendarLink = { label: string; href: string };
+
+export function calendarLinks(booking: BookedEntry): CalendarLink[] {
+  const entry = entryOf(booking);
+  return [
+    { label: "Google", href: googleLink(entry) },
+    { label: "Outlook.com", href: outlookLink("live", entry) },
+    { label: "Microsoft 365", href: outlookLink("office", entry) },
+    { label: "Apple und andere", href: `/api/bookings/${booking.manageToken}/termin.ics` },
+  ];
+}
+
+/** Zeitpunkt in Weltzeit, z.B. "20270113T100000Z" */
+const stamp = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, "");
+
+/** Outlook zeigt „+“ wörtlich an, deshalb stehen Leerzeichen als %20 in der Adresse. */
+const link = (address: string, params: Record<string, string>) => `${address}?${String(new URLSearchParams(params)).replaceAll("+", "%20")}`;
+
+function googleLink({ title, start, end, place, details }: Entry) {
+  return link("https://calendar.google.com/calendar/render", {
+    action: "TEMPLATE",
+    text: title,
+    dates: `${stamp(start)}/${stamp(end)}`,
+    location: place,
+    details,
+  });
+}
+
+/** Private Konten liegen unter outlook.live.com, Firmenkonten unter outlook.office.com. */
+function outlookLink(host: "live" | "office", { title, start, end, place, details }: Entry) {
+  return link(`https://outlook.${host}.com/calendar/0/deeplink/compose`, {
+    path: "/calendar/action/compose",
+    rru: "addevent",
+    subject: title,
+    startdt: start.toISOString(),
+    enddt: end.toISOString(),
+    location: place,
+    body: details,
+  });
+}
+
+const escapeText = (text: string) => text.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
+
+/** Zeilen dürfen höchstens 75 Bytes lang sein, der Rest steht eingerückt in der nächsten. */
+function fold(line: string) {
+  const encoder = new TextEncoder();
+  let out = "";
+  let size = 0;
+  for (const char of line) {
+    const bytes = encoder.encode(char).length;
+    if (size + bytes > 75) {
+      out += "\r\n ";
+      size = 1;
+    }
+    out += char;
+    size += bytes;
+  }
+  return out;
+}
+
+/** Kalenderdatei nach RFC 5545 */
+export function calendarFile(booking: BookedEntry, now = new Date()) {
+  const { title, start, end, place, details, uid } = entryOf(booking);
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Kalenderbuchung//DE",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${escapeText(uid)}`,
+    `DTSTAMP:${stamp(now)}`,
+    `DTSTART:${stamp(start)}`,
+    `DTEND:${stamp(end)}`,
+    `SUMMARY:${escapeText(title)}`,
+    ...(place ? [`LOCATION:${escapeText(place)}`] : []),
+    `DESCRIPTION:${escapeText(details)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return `${lines.map(fold).join("\r\n")}\r\n`;
+}

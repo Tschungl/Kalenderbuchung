@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_OPTIONS } from "@/lib/questionKinds";
 
 /** Gemeinsame Prüfungen für alles, was Kunden, Gastgeber und die REST-API eingeben. */
 
@@ -32,6 +33,15 @@ export const guestsSchema = z
   .max(20)
   .default([]);
 
+/** Antworten auf eigene Fragen des Gastgebers, je Fragen-ID. Ob sie zur Frage passen, prüft `collectAnswers`. */
+export const answersSchema = z
+  .record(
+    z.string().max(40),
+    z.union([z.string().max(4000), z.boolean(), z.array(z.string().max(300)).max(MAX_OPTIONS), z.object({ email: emailSchema, name: nameSchema.optional() })]),
+  )
+  .refine((answers) => Object.keys(answers).length <= 50, "Zu viele Antworten")
+  .default({});
+
 const toDate = (pattern: RegExp, message: string) =>
   z
     .string()
@@ -57,9 +67,10 @@ export const bookingFields = {
   timeZone: timeZoneSchema.default("Europe/Berlin"),
   guests: guestsSchema,
   notes: z.string().trim().max(2000).optional(),
+  answers: answersSchema,
 };
 
-const FIELD_LABEL: Record<string, string> = { name: "Name", email: "E-Mail", guests: "Eingeladene Personen", timeZone: "Zeitzone", start: "Zeit", notes: "Nachricht" };
+const FIELD_LABEL: Record<string, string> = { name: "Name", email: "E-Mail", guests: "Eingeladene Personen", timeZone: "Zeitzone", start: "Zeit", notes: "Nachricht", answers: "Fragen" };
 
 /** Kurze Meldung für Menschen aus einer fehlgeschlagenen Prüfung, z.B. "Bitte Eingaben prüfen: E-Mail" */
 export function issueMessage(error: z.ZodError) {

@@ -1,10 +1,10 @@
 import { BookingCard } from "@/components/booking/BookingCard";
 import { nowMs } from "@/lib/clock";
-import { LOCATION_LABEL } from "@/lib/conference";
+import { LOCATION_LABEL, publicPlace } from "@/lib/conference";
+import { intakePlace, parseIntake } from "@/lib/intake";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
-import { intakeActive, parseIntake } from "@/lib/negotiation/intake";
 import { parseRules } from "@/lib/negotiation/rules";
-import { initialStartTimes, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { eventTimeZone, initialStartTimes, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 
 /** Inhalt einer Meeting-Typ-Seite; genutzt von Buchungsseite, Einbettung und Verschieben. */
 export function EventBookingView({
@@ -20,8 +20,8 @@ export function EventBookingView({
   reschedule?: { token: string; currentLabel: string; moved: MovedBooking; timeZone: string };
 }) {
   const intake = parseIntake(et.intake);
+  const asked = reschedule ? null : intakePlace(intake, negotiationAvailable());
   const org = et.organization;
-  const host = et.hosts[0]?.user;
   return (
     <BookingCard
       org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
@@ -32,17 +32,20 @@ export function EventBookingView({
         durationMin: et.durationMin,
         maxGuests: et.maxGuests,
         maxDaysAhead: et.maxDaysAhead,
+        locationType: et.locationType,
         location: LOCATION_LABEL[et.locationType],
+        place: publicPlace(et),
         hostNames: et.hosts.map((h) => h.user.name ?? "").filter(Boolean),
       }}
       initial={initialStartTimes(et, reschedule?.moved)}
       // Die meisten Besucher haben dieselbe Zeitzone wie der Gastgeber; bei allen anderen stellt der Browser gleich um
-      rendered={{ now: nowMs(), timeZone: reschedule?.timeZone ?? host?.schedule?.timeZone ?? host?.timeZone ?? "Europe/Berlin" }}
+      rendered={{ now: nowMs(), timeZone: reschedule?.timeZone ?? eventTimeZone(et) }}
       confirmationText={org.confirmationText}
       embed={embed}
       negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
       anrede={org.salutation}
-      intake={negotiationAvailable() && intakeActive(intake) ? { intro: intake.intro } : undefined}
+      intake={asked === "chat" ? { intro: intake.intro } : undefined}
+      questions={asked === "form" ? intake.questions : []}
       reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel }}
     />
   );

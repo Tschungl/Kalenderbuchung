@@ -1,65 +1,90 @@
 "use client";
 
-import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Select } from "@/components/ui/Select";
-import type { IntakeQuestion } from "@/lib/negotiation/intake";
+import type { IntakeQuestion } from "@/lib/intake";
+import { MAX_OPTIONS, MAX_QUESTIONS, QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
 
-const MAX = 10;
+const PLACEHOLDER: Partial<Record<QuestionKind, string>> = {
+  phone: "z.B. Unter welcher Nummer erreichen wir Sie?",
+  select: "z.B. Worum geht es?",
+  multi: "z.B. Welche Themen sind wichtig?",
+  checkbox: "z.B. Ich habe die Teilnahmebedingungen gelesen",
+  participant: "z.B. Wer aus der IT nimmt teil?",
+};
 
-/** Fragen für die KI-Vorabfragen. Die Liste geht als JSON in einem versteckten Feld mit. */
-export function IntakeEditor({ initial }: { initial: IntakeQuestion[] }) {
-  const [questions, setQuestions] = useState(initial.length ? initial : [blank([])]);
-  const update = (i: number, patch: Partial<IntakeQuestion>) => setQuestions((all) => all.map((q, j) => (j === i ? { ...q, ...patch } : q)));
+/** Eine Zeile pro Möglichkeit. Beim Tippen bleiben leere Zeilen stehen, gespeichert werden sie nicht. */
+const cleaned = (questions: IntakeQuestion[]) =>
+  questions
+    .filter((q) => q.text.trim())
+    .map((q) => ({ ...q, options: hasOptions(q.kind) ? [...new Set(q.options.map((o) => o.trim()).filter(Boolean))] : [] }));
+
+/** Fragen an den Kunden zusammenstellen. Die Liste geht als JSON in einem versteckten Feld mit. */
+export function IntakeEditor({ questions, onChange }: { questions: IntakeQuestion[]; onChange: (questions: IntakeQuestion[]) => void }) {
+  const update = (i: number, patch: Partial<IntakeQuestion>) => onChange(questions.map((q, j) => (j === i ? { ...q, ...patch } : q)));
+  const move = (from: number, to: number) => {
+    const next = [...questions];
+    next.splice(to, 0, ...next.splice(from, 1));
+    onChange(next);
+  };
 
   return (
     <div>
-      <p className="label">Was soll geklärt sein?</p>
-      <input type="hidden" name="intake_questions" value={JSON.stringify(questions.filter((q) => q.text.trim()))} />
-      <ol className="space-y-2">
+      <input type="hidden" name="intake_questions" value={JSON.stringify(cleaned(questions))} />
+      <ol className="space-y-3">
         {questions.map((q, i) => (
-          <li key={q.id} className="space-y-2 rounded-xl border border-line p-3">
-            <div className="flex items-center gap-2">
+          <li key={q.id} className="space-y-3 rounded-xl border border-line p-3">
+            <div className="flex items-center gap-1">
               <input
                 className="input"
                 aria-label={`Frage ${i + 1}`}
-                placeholder="z.B. Wer aus der IT nimmt teil?"
+                placeholder={PLACEHOLDER[q.kind] ?? "z.B. Was möchten Sie besprechen?"}
                 maxLength={300}
                 value={q.text}
                 onChange={(e) => update(i, { text: e.target.value })}
               />
-              <button type="button" className="btn-icon shrink-0" aria-label={`Frage ${i + 1} entfernen`} title="Entfernen" onClick={() => setQuestions((all) => all.filter((_, j) => j !== i))}>
+              <button type="button" className="btn-icon shrink-0" aria-label={`Frage ${i + 1} nach oben`} title="Nach oben" disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <Icon name="down" className="h-4 w-4 rotate-180" />
+              </button>
+              <button type="button" className="btn-icon shrink-0" aria-label={`Frage ${i + 1} entfernen`} title="Entfernen" onClick={() => onChange(questions.filter((_, j) => j !== i))}>
                 <Icon name="close" className="h-4 w-4" />
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              <Select className="w-56" aria-label={`Art der Frage ${i + 1}`} value={q.kind} onChange={(e) => update(i, { kind: e.target.value as IntakeQuestion["kind"] })}>
-                <option value="text">Antwort genügt</option>
-                <option value="participant">Person mit einladen</option>
+              <Select className="w-64" aria-label={`Art der Frage ${i + 1}`} value={q.kind} onChange={(e) => update(i, { kind: e.target.value as QuestionKind })}>
+                {Object.entries(QUESTION_KINDS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
               </Select>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={q.required} onChange={(e) => update(i, { required: e.target.checked })} /> Pflicht
               </label>
             </div>
+            {hasOptions(q.kind) && (
+              <div>
+                <label className="label" htmlFor={`optionen-${q.id}`}>Möglichkeiten, eine pro Zeile</label>
+                <textarea
+                  className="input"
+                  id={`optionen-${q.id}`}
+                  rows={Math.min(8, Math.max(3, q.options.length + 1))}
+                  value={q.options.join("\n")}
+                  onChange={(e) => update(i, { options: e.target.value.split("\n").slice(0, MAX_OPTIONS) })}
+                />
+              </div>
+            )}
           </li>
         ))}
       </ol>
-      {questions.length < MAX && (
-        <button type="button" className="btn-secondary btn-sm mt-2" onClick={() => setQuestions((all) => [...all, blank(all)])}>
+      {questions.length < MAX_QUESTIONS && (
+        <button type="button" className="btn-secondary btn-sm mt-3" onClick={() => onChange([...questions, newQuestion(questions)])}>
           <Icon name="plus" className="h-4 w-4" />
-          Weitere Frage
+          {questions.length ? "Weitere Frage" : "Frage hinzufügen"}
         </button>
       )}
-      <p className="hint">
-        Bei „Person mit einladen“ fragt der Assistent nach Name und E-Mail und schickt der Person die Einladung. Ohne Antwort auf eine
-        Pflichtfrage ist keine Buchung möglich.
-      </p>
     </div>
   );
 }
 
-function blank(others: IntakeQuestion[]): IntakeQuestion {
+export function newQuestion(others: IntakeQuestion[], values: Partial<IntakeQuestion> = {}): IntakeQuestion {
   let n = others.length + 1;
   while (others.some((q) => q.id === `q${n}`)) n++;
-  return { id: `q${n}`, text: "", kind: "text", required: true };
+  return { id: `q${n}`, text: "", kind: "text", required: true, options: [], ...values };
 }

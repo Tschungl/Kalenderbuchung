@@ -8,7 +8,7 @@ import { bookingPageUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { loadMembers } from "@/lib/members";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
-import { parseIntake } from "@/lib/negotiation/intake";
+import { parseIntake } from "@/lib/intake";
 import { parseRules } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
 import { updateEventType } from "../../actions";
@@ -21,13 +21,13 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
   const [found, members] = await Promise.all([
     db.eventType.findFirst({
       where: { id, organizationId: org.id, archivedAt: null },
-      include: { hosts: { select: { userId: true, required: true, weight: true } } },
+      include: { hosts: { orderBy: { id: "asc" }, select: { userId: true, required: true, weight: true } } },
     }),
     loadMembers(org.id),
   ]);
   if (!found) notFound();
   const { title, slug, active, negotiation, intake, hosts, description, durationMin, bufferBeforeMin, bufferAfterMin } = found;
-  const { minNoticeMin, maxDaysAhead, slotStepMin, mode, locationType, locationValue, maxGuests } = found;
+  const { minNoticeMin, maxDaysAhead, slotStepMin, mode, locationType, locationValue, maxGuests, listed, maxPerDay, maxPerWeek, changeNoticeMin } = found;
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -49,7 +49,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         action={updateEventType.bind(null, id)}
         values={{
           title, slug, description, durationMin, bufferBeforeMin, bufferAfterMin, minNoticeMin, maxDaysAhead, slotStepMin,
-          mode, locationType, locationValue, maxGuests, active, hosts,
+          mode, locationType, locationValue, maxGuests, active, listed, maxPerDay, maxPerWeek, changeNoticeMin, hosts,
           intake: parseIntake(intake),
           negotiation: parseRules(negotiation),
         }}

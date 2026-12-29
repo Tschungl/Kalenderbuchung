@@ -41,6 +41,9 @@ export function limited(req: Request, rule: keyof typeof RULES, key = clientIp(r
 
 const MAX_BODY_BYTES = 64 * 1024;
 
+/** Nullzeichen nimmt PostgreSQL nicht an. In echten Eingaben kommen sie nicht vor. */
+const withoutNulls = (_key: string, value: unknown) => (typeof value === "string" ? value.replaceAll("\0", "") : value);
+
 /** Liest JSON mit Größenlimit. null = kein gültiges JSON oder zu groß. */
 export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   if (Number(req.headers.get("content-length") ?? 0) > maxBytes || !req.body) return null;
@@ -58,7 +61,7 @@ export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise
     chunks.push(value);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"), withoutNulls);
   } catch {
     return null;
   }
