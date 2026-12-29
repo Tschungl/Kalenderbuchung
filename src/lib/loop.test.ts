@@ -36,7 +36,8 @@ describe.skipIf(!hasDb)("Aufräumen", async () => {
       ],
     });
     await cleanUp();
-    expect((await db.session.findMany({ where: { userId } })).map((s) => s.sessionToken)).toEqual([`neu-${userId}`]);
+    // Nicht den Schlüssel vergleichen: ein parallel laufender Test verschlüsselt alle Sitzungen der Datenbank
+    expect((await db.session.findMany({ where: { userId } })).map((s) => s.expires > new Date())).toEqual([true]);
     expect(await db.job.count({ where: { organizationId } })).toBe(1);
     const left = await db.invitation.findMany({ where: { organizationId }, orderBy: { email: "asc" } });
     expect(left.map((i) => i.email)).toEqual(["angenommen@example.com", "offen@example.com"]);

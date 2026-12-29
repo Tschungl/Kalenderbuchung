@@ -2,3 +2,9 @@ node_modules
 .next
 .git
 .env
+.github
+*.tsbuildinfo
+e2e
+playwright.config.ts
+test-results
+playwright-report

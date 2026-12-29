@@ -45,7 +45,7 @@ export function EmbedCode({ base, orgSlug, events }: { base: string; orgSlug: st
         <p className="hint">{KINDS[kind][1]}</p>
       </fieldset>
       <div>
-        <pre className="mb-2 overflow-x-auto rounded-lg bg-raised p-3 text-xs leading-relaxed"><code>{value}</code></pre>
+        <pre className="mb-2 whitespace-pre-wrap rounded-lg bg-raised p-3 text-xs leading-relaxed [overflow-wrap:anywhere]"><code>{value}</code></pre>
         <CopyButton value={value} label="Code kopieren" className="btn-secondary" />
       </div>
     </>

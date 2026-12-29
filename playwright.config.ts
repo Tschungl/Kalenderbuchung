@@ -1,0 +1,59 @@
+import { defineConfig, devices } from "@playwright/test";
+
+/**
+ * Browser-Tests gegen die gebaute App: erst `npm run build`, dann `npm run test:e2e`.
+ * Google, Microsoft und der Mailserver sind simuliert (e2e/support/mocks.cjs), die Datenbank ist echt.
+ */
+const PORT = 3100;
+export const MOCK_PORT = 3102;
+process.env.DATABASE_URL ??= "postgresql://kalender:kalender@localhost:5432/kalender";
+process.env.AUTH_SECRET ??= "nur-fuer-tests-nur-fuer-tests-nur-fuer-tests";
+
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  workers: process.env.CI ? 3 : 4,
+  timeout: 30_000,
+  expect: { timeout: 8_000 },
+  reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    locale: "de-DE",
+    timezoneId: "Europe/Berlin",
+    actionTimeout: 8_000,
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    { name: "computer", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 850 } } },
+    { name: "handy", use: { ...devices["Pixel 7"] } },
+  ],
+  webServer: {
+    command: [
+      "cp -r .next/static .next/standalone/.next/",
+      "cp -r public .next/standalone/",
+      "node --require ./e2e/support/mocks.cjs .next/standalone/server.js",
+    ].join(" && "),
+    url: `http://localhost:${PORT}/api/health`,
+    reuseExistingServer: !process.env.CI,
+    env: {
+      NODE_ENV: "production",
+      PORT: String(PORT),
+      HOSTNAME: "127.0.0.1",
+      APP_URL: `http://localhost:${PORT}`,
+      AUTH_URL: `http://localhost:${PORT}`,
+      AUTH_GOOGLE_ID: "google-test",
+      AUTH_GOOGLE_SECRET: "x",
+      AUTH_MICROSOFT_ENTRA_ID_ID: "microsoft-test",
+      AUTH_MICROSOFT_ENTRA_ID_SECRET: "x",
+      AUTH_MICROSOFT_ENTRA_ID_ISSUER: "https://login.microsoftonline.com/common/v2.0",
+      SMTP_HOST: "127.0.0.1",
+      SMTP_PORT: "3101",
+      MOCK_PORT: String(MOCK_PORT),
+      DEMO_CALENDAR: "",
+      ANTHROPIC_API_KEY: "",
+      DISABLE_REMINDER_LOOP: "1",
+      ENCRYPTION_KEY: "",
+    },
+  },
+});

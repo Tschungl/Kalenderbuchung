@@ -19,24 +19,24 @@ export function Menu({ label, children, className = "btn-icon" }: { label: strin
   useLayoutEffect(() => {
     if (!open) return;
     const menu = panel.current!;
-    // Der Browser zeigt das Menü erst nach diesem Aufruf, vorher hat es keine Größe
-    const frame = requestAnimationFrame(() => {
+    // Das Menü steht fest im Fenster und folgt beim Scrollen seinem Knopf
+    const place = () => {
       const from = button.current!.getBoundingClientRect();
+      const visible = from.bottom > 0 && from.top < window.innerHeight;
+      if (!visible && !menu.querySelector("dialog[open]")) return menu.hidePopover();
       const below = from.bottom + GAP;
       const fits = below + menu.offsetHeight + EDGE <= window.innerHeight;
       menu.style.top = `${fits ? below : Math.max(EDGE, from.top - GAP - menu.offsetHeight)}px`;
       menu.style.left = `${Math.max(EDGE, from.right - menu.offsetWidth)}px`;
-    });
-    // Das Menü steht fest im Fenster, beim Scrollen gehörte es nicht mehr zu seinem Knopf
-    const close = () => {
-      if (!menu.querySelector("dialog[open]")) menu.hidePopover();
     };
-    window.addEventListener("scroll", close, { passive: true });
-    window.addEventListener("resize", close);
+    // Der Browser zeigt das Menü erst nach diesem Aufruf, vorher hat es keine Größe
+    const frame = requestAnimationFrame(place);
+    window.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", close);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
     };
   }, [open]);
 
