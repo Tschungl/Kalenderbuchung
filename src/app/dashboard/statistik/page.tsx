@@ -1,106 +1,92 @@
-import Link from "next/link";
-import { nowMs } from "@/lib/clock";
+import { BarList, ChartCard, Columns, HeatTable } from "@/components/dashboard/charts";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { db } from "@/lib/db";
+import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { requireMember } from "@/lib/session";
-import { computeStats } from "@/lib/stats";
+import { PERIODS, loadStats, type PeriodKey } from "@/lib/stats";
 
-const RANGES = { "30": "30 Tage", "90": "90 Tage", "365": "12 Monate" } as const;
 const pct = (n: number) => `${Math.round(n * 100)} %`;
+const BEFORE: Record<PeriodKey, string> = { "30": "zu den 30 Tagen davor", "84": "zu den 12 Wochen davor", "365": "zum Vorjahr" };
+const SECTION: Record<PeriodKey, string> = { "30": "Buchungen pro Tag", "84": "Buchungen pro Woche", "365": "Buchungen pro Monat" };
 
 export const metadata = { title: "Statistik" };
 
 export default async function StatsPage({ searchParams }: { searchParams: Promise<{ tage?: string }> }) {
   const { org, user } = await requireMember();
   const { tage = "30" } = await searchParams;
-  const days = tage in RANGES ? Number(tage) : 30;
-  const since = new Date(nowMs() - days * 86400_000);
+  const period = (tage in PERIODS ? tage : "30") as PeriodKey;
 
-  const [bookings, negotiations, eventTypes, members] = await Promise.all([
-    db.booking.findMany({
-      where: { organizationId: org.id, createdAt: { gte: since } },
-      select: { id: true, status: true, startTime: true, eventTypeId: true, hostId: true, rescheduledFromId: true },
-    }),
-    db.negotiation.findMany({ where: { organizationId: org.id, createdAt: { gte: since } }, select: { status: true } }),
+  const [s, eventTypes, members] = await Promise.all([
+    loadStats(org.id, period, user.timeZone),
     db.eventType.findMany({ where: { organizationId: org.id }, select: { id: true, title: true } }),
     db.user.findMany({ where: { memberships: { some: { organizationId: org.id } } }, select: { id: true, name: true, email: true } }),
   ]);
-  const etNames = new Map(eventTypes.map((e) => [e.id, e.title]));
-  const s = computeStats(bookings, negotiations, user.timeZone);
-  const etName = (id: string) => etNames.get(id) ?? "Gelöschter Meeting-Typ";
-  const hostName = (id: string) => {
-    const m = members.find((u) => u.id === id);
-    return m?.name ?? m?.email ?? "Ehemaliges Mitglied";
-  };
+  const titles = new Map(eventTypes.map((e) => [e.id, e.title]));
+  const names = new Map(members.map((m) => [m.id, m.name ?? m.email]));
+  const change = s.bookedBefore ? (s.booked - s.bookedBefore) / s.bookedBefore : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">Statistik</h1>
-        <div className="flex gap-2 text-sm">
-          {Object.entries(RANGES).map(([k, label]) => (
-            <Link
-              key={k}
-              href={`/dashboard/statistik?tage=${k}`}
-              className={`rounded-lg px-3 py-1.5 ${String(days) === k ? "bg-ink text-surface" : "border border-line-strong bg-surface"}`}
+        <nav aria-label="Zeitraum" className="flex gap-2 text-sm">
+          {Object.entries(PERIODS).map(([key, label]) => (
+            <WarmLink
+              key={key}
+              href={`/dashboard/statistik?tage=${key}`}
+              aria-current={period === key ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 ${period === key ? "bg-ink text-surface" : "border border-line-strong bg-surface hover:border-muted"}`}
             >
               {label}
-            </Link>
+            </WarmLink>
           ))}
-        </div>
+        </nav>
       </div>
-      <p className="text-sm text-muted">Buchungen, die in diesem Zeitraum eingegangen sind.</p>
+      <p className="text-sm text-muted">Gezählt werden Buchungen, die in diesem Zeitraum eingegangen sind.</p>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile label="Gebucht" value={s.booked} />
-        <Tile label="Abgesagt" value={s.cancelled} hint={`${pct(s.cancelRate)} der Buchungen`} />
-        <Tile label="Verschoben" value={s.rescheduled} />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-4">
         <Tile
-          label="KI-Verhandlungen"
-          value={s.negotiations.total}
-          hint={s.negotiations.total ? `${pct(s.negotiations.successRate)} gebucht · ${s.negotiations.waiting} warten` : undefined}
+          label="Gebucht"
+          value={s.booked}
+          hint={change === null ? undefined : `${change >= 0 ? "+" : "−"}${pct(Math.abs(change))} ${BEFORE[period]}`}
+          good={!!change && change > 0}
         />
+        <Tile label="Abgesagt" value={s.cancelled} hint={s.booked ? `${pct(s.cancelRate)} der Buchungen` : undefined} />
+        <Tile label="Verschoben" value={s.rescheduled} />
+        {(negotiationAvailable() || s.negotiations.total > 0) && (
+          <Tile
+            label="Gespräche mit dem Assistenten"
+            value={s.negotiations.total}
+            hint={s.negotiations.total ? `${pct(s.negotiations.booked / s.negotiations.total)} gebucht, ${s.negotiations.waiting} warten auf Freigabe` : undefined}
+          />
+        )}
       </div>
+
+      <ChartCard title={SECTION[period]} empty={!s.booked}>
+        <Columns sections={s.timeline} unit={["Buchung", "Buchungen"]} labelEvery={{ "30": 7, "84": 3, "365": 1 }[period]} />
+      </ChartCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Bars title="Nach Meeting-Typ" rows={s.byEventType.map(([id, v]) => ({ label: etName(id), value: v }))} />
-        <Bars title="Nach Gastgeber" rows={s.byHost.map(([id, v]) => ({ label: hostName(id), value: v }))} />
-        <Bars title="Nach Wochentag" rows={s.byWeekday} />
-        <Bars title="Nach Uhrzeit" rows={s.byHour} />
+        <ChartCard title="Nach Meeting-Typ" empty={!s.byEventType.length}>
+          <BarList rows={s.byEventType.map(([id, value]) => ({ key: id, label: titles.get(id) ?? "Gelöschter Meeting-Typ", value }))} />
+        </ChartCard>
+        <ChartCard title="Nach Gastgeber" empty={!s.byHost.length}>
+          <BarList rows={s.byHost.map(([id, value]) => ({ key: id, label: names.get(id) ?? "Ehemaliges Mitglied", value }))} />
+        </ChartCard>
+        <ChartCard title="Beliebte Zeiten" empty={!s.busyTimes.hours.length} className="lg:col-span-2">
+          <HeatTable {...s.busyTimes} />
+        </ChartCard>
       </div>
     </div>
   );
 }
 
-function Tile({ label, value, hint }: { label: string; value: number; hint?: string }) {
+function Tile({ label, value, hint, good }: { label: string; value: number; hint?: string; good?: boolean }) {
   return (
-    <div className="card">
+    <div className="card max-sm:p-4">
       <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums">{value.toLocaleString("de-DE")}</p>
-      {hint && <p className="text-xs text-muted">{hint}</p>}
+      <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{value.toLocaleString("de-DE")}</p>
+      {hint && <p className={`mt-1 text-xs ${good ? "font-medium text-good" : "text-muted"}`}>{hint}</p>}
     </div>
-  );
-}
-
-function Bars({ title, rows }: { title: string; rows: { label: string; value: number }[]; }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <section className="card space-y-3">
-      <h2 className="font-semibold">{title}</h2>
-      {rows.every((r) => r.value === 0) ? (
-        <p className="text-sm text-muted">Noch keine Daten.</p>
-      ) : (
-        <ul className="space-y-2">
-          {rows.map((r) => (
-            <li key={r.label} className="grid grid-cols-[8rem_1fr_3rem] items-center gap-3 text-sm">
-              <span className="truncate text-soft">{r.label}</span>
-              <span className="h-2.5 rounded-full bg-raised">
-                <span className="block h-full rounded-full bg-accent" style={{ width: `${(r.value / max) * 100}%` }} />
-              </span>
-              <span className="text-right tabular-nums">{r.value.toLocaleString("de-DE")}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

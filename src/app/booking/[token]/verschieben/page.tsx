@@ -18,7 +18,7 @@ export default async function ReschedulePage({ params }: { params: Promise<{ tok
   const tz = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
   return (
     <BrandedPage org={et.organization}>
-      <EventBookingView et={et} reschedule={{ token, currentLabel: formatDateTime(booking.startTime, tz), moved: movedBooking(booking) }} />
+      <EventBookingView et={et} reschedule={{ token, currentLabel: formatDateTime(booking.startTime, tz), moved: movedBooking(booking), timeZone: tz }} />
     </BrandedPage>
   );
 }

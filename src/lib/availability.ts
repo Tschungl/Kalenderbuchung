@@ -4,8 +4,8 @@
  * Reine Funktionen ohne Datenbank- oder Google-Zugriff, damit sie gut testbar sind
  * und später auch vom KI-Verhandlungs-Agenten genutzt werden können.
  */
-import { fromZonedTime } from "date-fns-tz";
-import { dateFormat } from "@/lib/format";
+import { addDays } from "@/lib/calendarGrid";
+import { dayInZone, instantInZone } from "@/lib/zone";
 
 export type Interval = { start: Date; end: Date };
 /** Belegte Zeit. Eigene Buchungen bringen die Pufferzeiten ihres Meeting-Typs mit. */
@@ -60,51 +60,33 @@ export const MAX_BUFFER_MIN = 240;
 /** Was jetzt noch läuft oder erst kommt, hat frühestens hier begonnen. Mit dieser Grenze muss die Datenbank keine alten Termine durchsehen. */
 export const earliestStart = (now: Date) => new Date(now.getTime() - MAX_DURATION_MIN * MIN);
 
-function addDaysToDateString(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 function isoWeekday(date: string): "1" | "2" | "3" | "4" | "5" | "6" | "7" {
   const day = new Date(`${date}T12:00:00Z`).getUTCDay(); // 0 = Sonntag
   return String(day === 0 ? 7 : day) as "1";
 }
 
-function dateInZone(instant: Date, timeZone: string): string {
-  // en-CA liefert YYYY-MM-DD
-  return dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(instant);
-}
-
-/** Arbeitszeiten eines Gastgebers als absolute Intervalle im gewünschten Zeitraum. */
-export function workingIntervals(
-  host: Pick<HostAvailabilityInput, "timeZone" | "weekly" | "overrides">,
-  rangeStart: Date,
-  rangeEnd: Date,
-): Interval[] {
-  const result: Interval[] = [];
-  const overrides = new Map((host.overrides ?? []).map((o) => [o.date, o.intervals]));
-  let date = addDaysToDateString(dateInZone(rangeStart, host.timeZone), -1);
-  const lastDate = addDaysToDateString(dateInZone(rangeEnd, host.timeZone), 1);
-
-  while (date <= lastDate) {
-    const ranges = overrides.get(date) ?? host.weekly[isoWeekday(date)] ?? [];
-    for (const r of ranges) {
-      const start = fromZonedTime(`${date}T${r.start}:00`, host.timeZone);
-      // Später als 23:59 lässt sich nicht eingeben, gemeint ist das Ende des Tages
-      const end = r.end === "23:59" ? fromZonedTime(`${addDaysToDateString(date, 1)}T00:00:00`, host.timeZone) : fromZonedTime(`${date}T${r.end}:00`, host.timeZone);
-      if (end > start && end > rangeStart && start < rangeEnd) {
-        result.push({ start, end });
-      }
-    }
-    date = addDaysToDateString(date, 1);
-  }
-  return result.sort((a, b) => a.start.getTime() - b.start.getTime());
-}
-
 type Span = [start: number, end: number];
 
 const toSpan = (i: Interval): Span => [i.start.getTime(), i.end.getTime()];
+
+/** Arbeitszeiten eines Gastgebers im gewünschten Zeitraum, aufsteigend, in ms seit 1970. */
+export function workingSpans(host: Pick<HostAvailabilityInput, "timeZone" | "weekly" | "overrides">, from: number, to: number): Span[] {
+  const result: Span[] = [];
+  const overrides = new Map((host.overrides ?? []).map((o) => [o.date, o.intervals]));
+  let date = addDays(dayInZone(from, host.timeZone), -1);
+  const lastDate = addDays(dayInZone(to, host.timeZone), 1);
+
+  while (date <= lastDate) {
+    for (const r of overrides.get(date) ?? host.weekly[isoWeekday(date)] ?? []) {
+      const start = instantInZone(date, r.start, host.timeZone);
+      // Später als 23:59 lässt sich nicht eingeben, gemeint ist das Ende des Tages
+      const end = r.end === "23:59" ? instantInZone(addDays(date, 1), "00:00", host.timeZone) : instantInZone(date, r.end, host.timeZone);
+      if (end > start && end > from && start < to) result.push([start, end]);
+    }
+    date = addDays(date, 1);
+  }
+  return result.sort((a, b) => a[0] - b[0]);
+}
 
 /** Sortiert und verschmilzt Zeiträume, die sich überlappen oder berühren, damit ein Durchlauf genügt. */
 function mergeSpans(spans: Span[]): Span[] {
@@ -182,8 +164,8 @@ function candidateStarts(windows: Span[], earliest: number, latestEnd: number, s
   return [...starts].sort((a, b) => a - b);
 }
 
-/** Berechnet buchbare Slots für einen Meeting-Typ. */
-export function computeSlots(q: SlotQuery): Slot[] {
+/** Buchbare Startzeiten (ms seit 1970) mit den Gastgebern, die dann frei sind. */
+export function computeStarts(q: SlotQuery): { start: number; hostIds: string[] }[] {
   const now = q.now ?? new Date();
   const stepMs = Math.max(5, q.stepMin ?? 15) * MIN;
   const durationMs = q.durationMin * MIN;
@@ -193,14 +175,14 @@ export function computeSlots(q: SlotQuery): Slot[] {
   if (latest <= earliest || q.hosts.length === 0) return [];
 
   const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => {
-    const windows = workingIntervals(h, new Date(earliest), new Date(latest)).map(toSpan);
+    const windows = workingSpans(h, earliest, latest);
     return { id: h.id, required: q.mode === "COLLECTIVE" && h.required !== false, windows, isFree: freeChecker(windows, h.busy, q) };
   });
   // Müssen alle dabei sein, beginnt das Raster mit der gemeinsamen Arbeitszeit, sonst hat jeder sein eigenes
   const required = hosts.filter((h) => h.required).map((h) => h.windows);
   const windows = required.length ? required.reduce(intersectSpans) : hosts.flatMap((h) => h.windows);
 
-  const slots: Slot[] = [];
+  const starts: { start: number; hostIds: string[] }[] = [];
   for (const t of candidateStarts(windows, earliest, latest, stepMs, durationMs)) {
     const hostIds: string[] = [];
     let blocked = false;
@@ -211,10 +193,14 @@ export function computeSlots(q: SlotQuery): Slot[] {
         break;
       }
     }
-    if (!blocked && hostIds.length > 0) slots.push({ start: new Date(t), end: new Date(t + durationMs), hostIds });
+    if (!blocked && hostIds.length > 0) starts.push({ start: t, hostIds });
   }
-  return slots;
+  return starts;
 }
+
+/** Wie computeStarts, mit Beginn und Ende als Datum. */
+export const computeSlots = (q: SlotQuery): Slot[] =>
+  computeStarts(q).map(({ start, hostIds }) => ({ start: new Date(start), end: new Date(start + q.durationMin * MIN), hostIds }));
 
 export type RoundRobinHost = {
   id: string;

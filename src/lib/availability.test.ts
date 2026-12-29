@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collides, computeSlots, rankRoundRobin, workingIntervals, type RoundRobinHost, type WeeklyHours } from "./availability";
+import { collides, computeSlots, rankRoundRobin, workingSpans, type RoundRobinHost, type WeeklyHours } from "./availability";
 
 const weekly: WeeklyHours = { "1": [{ start: "09:00", end: "12:00" }] }; // nur Montag 9-12
 // Montag, 7. Dezember 2026 (Winterzeit, Berlin = UTC+1)
@@ -7,21 +7,15 @@ const monday = new Date("2026-12-07T00:00:00Z");
 const nextDay = new Date("2026-12-08T00:00:00Z");
 const now = new Date("2026-12-01T00:00:00Z");
 
-describe("workingIntervals", () => {
+describe("workingSpans", () => {
   it("rechnet Wochenzeiten in die Zeitzone um", () => {
-    const iv = workingIntervals({ timeZone: "Europe/Berlin", weekly }, monday, nextDay);
-    expect(iv).toHaveLength(1);
-    expect(iv[0].start.toISOString()).toBe("2026-12-07T08:00:00.000Z");
-    expect(iv[0].end.toISOString()).toBe("2026-12-07T11:00:00.000Z");
+    const spans = workingSpans({ timeZone: "Europe/Berlin", weekly }, monday.getTime(), nextDay.getTime());
+    expect(spans).toEqual([[Date.parse("2026-12-07T08:00:00Z"), Date.parse("2026-12-07T11:00:00Z")]]);
   });
 
   it("berücksichtigt Ausnahmen (z.B. Urlaub)", () => {
-    const iv = workingIntervals(
-      { timeZone: "Europe/Berlin", weekly, overrides: [{ date: "2026-12-07", intervals: [] }] },
-      monday,
-      nextDay,
-    );
-    expect(iv).toHaveLength(0);
+    const vacation = { timeZone: "Europe/Berlin", weekly, overrides: [{ date: "2026-12-07", intervals: [] }] };
+    expect(workingSpans(vacation, monday.getTime(), nextDay.getTime())).toEqual([]);
   });
 });
 

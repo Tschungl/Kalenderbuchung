@@ -3,6 +3,7 @@ import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRo
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
 import { db } from "@/lib/db";
@@ -77,7 +78,7 @@ export default async function OverviewPage() {
       <section>
         <div className="mb-3 flex items-baseline justify-between">
           <h2 className="section-title">Deine nächsten Termine</h2>
-          <Link href="/dashboard/bookings" className="link text-sm">Alle Buchungen</Link>
+          <WarmLink href="/dashboard/bookings" className="link text-sm">Alle Buchungen</WarmLink>
         </div>
         <div className="card p-0">
           {groupBookingsByDay(next, user.timeZone).map((g) => (
@@ -113,7 +114,7 @@ export default async function OverviewPage() {
               </span>
               <div className="min-w-48 flex-1">
                 <p className="font-semibold">
-                  {manager ? <Link href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</Link> : et.title}
+                  {manager ? <WarmLink href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</WarmLink> : et.title}
                   {!et.active && <span className="badge ml-2 bg-raised text-soft">ausgeblendet</span>}
                 </p>
                 <p className="text-sm text-muted">
@@ -127,7 +128,7 @@ export default async function OverviewPage() {
                 )}
                 {manager && (
                   <>
-                    <Link href={`/dashboard/event-types/${et.id}`} className="btn-secondary btn-sm">Bearbeiten</Link>
+                    <WarmLink href={`/dashboard/event-types/${et.id}`} className="btn-secondary btn-sm">Bearbeiten</WarmLink>
                     <ActionForm action={toggleEventType.bind(null, et.id)} hideMessage>
                       <SubmitButton className="btn-secondary btn-sm">{et.active ? "Ausblenden" : "Einblenden"}</SubmitButton>
                     </ActionForm>

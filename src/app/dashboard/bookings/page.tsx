@@ -1,8 +1,8 @@
-import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
 import { CancelBooking } from "@/components/dashboard/CancelBooking";
 import { Icon } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { earliestStart } from "@/lib/availability";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
@@ -63,8 +63,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       <h1 className="page-title">Buchungen</h1>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
-          <Link href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</Link>
-          <Link href={link({ zeit: "vergangen" })} aria-current={past ? "page" : undefined} className={tab(past)}>Vergangen</Link>
+          <WarmLink href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</WarmLink>
+          <WarmLink href={link({ zeit: "vergangen" })} aria-current={past ? "page" : undefined} className={tab(past)}>Vergangen</WarmLink>
         </div>
         <form className="flex flex-1 flex-wrap gap-2 sm:justify-end" action="/dashboard/bookings">
           <input type="hidden" name="zeit" value={zeit} />
@@ -113,7 +113,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       )}
       {found.length > limit && limit < MAX && (
         <div className="text-center">
-          <Link href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</Link>
+          <WarmLink href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</WarmLink>
         </div>
       )}
     </div>

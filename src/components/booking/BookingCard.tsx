@@ -1,19 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, Suspense, useRef, useState } from "react";
 import { OrgMark } from "@/components/BrandedPage";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { addMonths, dayInZone, endOfMonth, formatDay, formatTime, groupByDay, monthOf } from "@/lib/calendarGrid";
+import { formatDay } from "@/lib/calendarGrid";
 import { t, type Anrede } from "@/lib/salutation";
 import type { StartTimes } from "@/lib/slots";
+import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingForm, type BookingResult } from "./BookingForm";
 import { Confirmation } from "./Confirmation";
-import { MonthCalendar } from "./MonthCalendar";
 import { RescheduleConfirm } from "./RescheduleConfirm";
-import { TimeList } from "./TimeList";
-import { TimeZoneSelect } from "./TimeZoneSelect";
-import { useStartTimes } from "./useStartTimes";
+import { PickerSkeleton, TimePicker, type RenderedWith } from "./TimePicker";
 
 // Der Chat wird erst geladen, wenn ihn jemand öffnet
 const NegotiationChat = dynamic(() => import("@/components/NegotiationChat").then((m) => m.NegotiationChat), {
@@ -34,6 +32,7 @@ export type BookingCardProps = {
   };
   /** Freie Zeiten, die der Server schon beim Rendern abfragt */
   initial: Promise<StartTimes | null>;
+  rendered: RenderedWith;
   confirmationText?: string | null;
   embed?: boolean;
   negotiationEnabled?: boolean;
@@ -45,45 +44,16 @@ export type BookingCardProps = {
   reschedule?: { token: string; currentLabel: string };
 };
 
-const DAY_MS = 86_400_000;
+type Picked = { start: number; timeZone: string };
 
-// Zeitzone und heutiges Datum kennt nur der Browser, bis dahin steht ein Platzhalter
-type Browser = { timeZone: string; now: number };
-let browserCache: Browser | null = null;
-const readBrowser = () => (browserCache ??= { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: Date.now() });
-const noSubscription = () => () => {};
-
-export function BookingCard({ org, event, initial, confirmationText, embed, negotiationEnabled, intake, anrede, reschedule }: BookingCardProps) {
+export function BookingCard({ org, event, initial, rendered, confirmationText, embed, negotiationEnabled, intake, anrede, reschedule }: BookingCardProps) {
   const tx = t(anrede);
-  const browser = useSyncExternalStore(noSubscription, readBrowser, () => null);
-  const [chosenZone, setChosenZone] = useState<string | null>(null);
-  const [month, setMonth] = useState<string | null>(null);
-  const [day, setDay] = useState<string | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [negotiating, setNegotiating] = useState(false);
   const [done, setDone] = useState<BookingResult | null>(null);
-  const timesRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
-
-  const timeZone = chosenZone ?? browser?.timeZone ?? "Europe/Berlin";
-  const today = browser ? dayInZone(browser.now, timeZone) : null;
-  const lastBookable = browser ? browser.now + event.maxDaysAhead * DAY_MS : 0;
-  const thisMonth = today && monthOf(today);
-  const lastMonth = browser && monthOf(dayInZone(lastBookable, timeZone));
-
-  const viewed = month ?? thisMonth;
-  // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
-  const neededUntil = viewed ? Math.min(endOfMonth(addMonths(viewed, 1)), lastBookable) : 0;
-  const { starts, coveredTo, error, reload } = useStartTimes({ org: org.slug, event: event.slug, initial, neededUntil, move: reschedule?.token });
-
-  const byDay = useMemo(() => groupByDay(starts, timeZone), [starts, timeZone]);
-  const firstFree = byDay.keys().next().value ?? null;
-  // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
-  const shownMonth = month ?? (firstFree ? monthOf(firstFree) : thisMonth);
-  const monthLoaded = !!shownMonth && coveredTo >= Math.min(endOfMonth(shownMonth), lastBookable);
-  const firstInMonth = shownMonth ? [...byDay.keys()].find((d) => monthOf(d) === shownMonth) ?? null : null;
-  const shownDay = day && byDay.has(day) && monthOf(day) === shownMonth ? day : firstInMonth;
-  const nextFree = shownMonth ? [...byDay.keys()].find((d) => monthOf(d) > shownMonth) ?? null : null;
+  const step = done ? "done" : negotiating ? "chat" : picked ? "form" : "time";
 
   function goToStep(update: () => void) {
     update();
@@ -95,13 +65,6 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
     });
   }
 
-  function pickDay(d: string) {
-    setDay(d);
-    if (window.matchMedia("(max-width: 639px)").matches) {
-      requestAnimationFrame(() => timesRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
-    }
-  }
-
   function finish(result: BookingResult) {
     goToStep(() => setDone(result));
     // Einbettende Seite informieren (z.B. für Tracking oder Weiterleitung)
@@ -111,117 +74,36 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
   }
 
   function chooseOtherTime(taken: boolean) {
-    goToStep(() => setSelected(null));
-    if (taken) reload();
+    goToStep(() => setPicked(null));
+    if (taken) setReloads((n) => n + 1);
   }
 
-  const stubTime = done?.start ?? selected;
-  const body = () => {
+  const later = () => {
     if (done) return <Confirmation result={done} text={confirmationText} rescheduled={!!reschedule} embed={embed} anrede={anrede} />;
     if (negotiating) {
       return <NegotiationChat mode="new" org={org.slug} event={event.slug} anrede={anrede} onBack={() => goToStep(() => setNegotiating(false))} />;
     }
-    if (selected && reschedule) {
-      return <RescheduleConfirm token={reschedule.token} start={selected} onBack={chooseOtherTime} onDone={finish} />;
-    }
-    if (selected && intake) {
+    if (!picked) return null;
+    const { start, timeZone } = picked;
+    if (reschedule) return <RescheduleConfirm token={reschedule.token} start={start} onBack={chooseOtherTime} onDone={finish} />;
+    if (intake) {
       return (
         <NegotiationChat
-          key={selected}
           mode="intake"
           org={org.slug}
           event={event.slug}
-          start={new Date(selected).toISOString()}
-          startLabel={`${formatDay(dayInZone(selected, timeZone))}, ${formatTime(selected, timeZone)} Uhr`}
+          start={new Date(start).toISOString()}
+          startLabel={`${formatDay(dayInZone(start, timeZone))}, ${formatTime(start, timeZone)} Uhr`}
           intro={intake.intro}
           anrede={anrede}
           onBack={() => chooseOtherTime(false)}
         />
       );
     }
-    if (selected) {
-      return (
-        <BookingForm org={org.slug} event={event.slug} start={selected} timeZone={timeZone} maxGuests={event.maxGuests} onBack={chooseOtherTime} onDone={finish} />
-      );
-    }
-    return (
-      <>
-        <h2 className="text-xl font-bold">{reschedule ? "Neue Zeit auswählen" : "Zeit auswählen"}</h2>
-        <div className="mt-5 grid gap-8 sm:grid-cols-[minmax(0,1fr)_11rem]">
-          <div>
-            <MonthCalendar
-              month={shownMonth}
-              today={today}
-              freeDays={byDay}
-              selectedDay={shownDay}
-              loading={!browser || (!monthLoaded && !error)}
-              canGoBack={!!shownMonth && !!thisMonth && shownMonth > thisMonth}
-              canGoForward={!!shownMonth && !!lastMonth && shownMonth < lastMonth}
-              onMonth={(delta) => {
-                if (shownMonth) setMonth(addMonths(shownMonth, delta));
-                setDay(null);
-              }}
-              onDay={pickDay}
-            />
-            <TimeZoneSelect
-              label={tx.yourTimeZone}
-              value={browser && timeZone}
-              onChange={setChosenZone}
-            />
-          </div>
-          <div ref={timesRef} className="scroll-mb-6">
-            {error ? (
-              <div className="space-y-3 text-sm">
-                <p className="text-bad" role="alert">{error}</p>
-                <button type="button" className="btn-secondary" onClick={reload}>Erneut versuchen</button>
-              </div>
-            ) : shownDay ? (
-              <TimeList
-                day={shownDay}
-                times={byDay.get(shownDay)!}
-                timeZone={timeZone}
-                onPick={(start) => goToStep(() => setSelected(start))}
-              />
-            ) : monthLoaded ? (
-              <div className="space-y-3 text-sm text-soft">
-                <p>In diesem Monat ist nichts mehr frei.</p>
-                {nextFree && (
-                  <button
-                    type="button"
-                    className="btn-secondary h-auto whitespace-normal"
-                    onClick={() => {
-                      setMonth(monthOf(nextFree));
-                      setDay(nextFree);
-                    }}
-                  >
-                    Nächster freier Tag: {formatDay(nextFree)}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2" aria-label="Freie Zeiten werden geladen">
-                <div className="skeleton mb-4 h-5 w-32" />
-                {Array.from({ length: 6 }, (_, i) => (
-                  <div key={i} className="skeleton h-11" />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        {negotiationEnabled && !reschedule && (
-          <p className="mt-8 border-t border-line pt-5 text-sm text-soft">
-            Keine passende Zeit dabei?{" "}
-            <button type="button" className="link" onClick={() => goToStep(() => setNegotiating(true))}>
-              {tx.tellUsWhen}
-            </button>
-          </p>
-        )}
-      </>
-    );
+    return <BookingForm org={org.slug} event={event.slug} start={start} timeZone={timeZone} maxGuests={event.maxGuests} onBack={chooseOtherTime} onDone={finish} />;
   };
 
   const mark = <OrgMark name={org.name} logoUrl={org.logoUrl} inverted />;
-  const step = done ? "done" : negotiating ? "chat" : selected ? "form" : "time";
   return (
     <div className="booking-card">
       <aside className="booking-stub flex flex-col gap-5 p-6 sm:p-8 min-[900px]:gap-8">
@@ -246,18 +128,43 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
             )}
           </p>
         )}
-        {stubTime && (
+        {picked && (
           <div className="step-in mt-auto border-t border-dashed border-current pt-5" aria-live="polite">
-            <p className="text-sm font-medium">{formatDay(dayInZone(stubTime, timeZone))}</p>
+            <p className="text-sm font-medium">{formatDay(dayInZone(picked.start, picked.timeZone))}</p>
             <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">
-              {formatTime(stubTime, timeZone)}
-              <span className="section-title"> bis {formatTime(stubTime + event.durationMin * 60_000, timeZone)}</span>
+              {formatTime(picked.start, picked.timeZone)}
+              <span className="section-title"> bis {formatTime(picked.start + event.durationMin * 60_000, picked.timeZone)}</span>
             </p>
           </div>
         )}
       </aside>
       <section ref={mainRef} tabIndex={-1} className="min-w-0 p-5 outline-none sm:p-8 min-[900px]:pl-10">
-        <div key={step} className={step === "time" ? "" : "step-in"}>{body()}</div>
+        {/* Bleibt im Hintergrund erhalten, damit beim Zurückgehen Monat, Tag und Zeiten noch da sind */}
+        <Activity mode={step === "time" ? "visible" : "hidden"}>
+          <h2 className="text-xl font-bold">{reschedule ? "Neue Zeit auswählen" : "Zeit auswählen"}</h2>
+          <Suspense fallback={<PickerSkeleton />}>
+            <TimePicker
+              org={org.slug}
+              event={event.slug}
+              maxDaysAhead={event.maxDaysAhead}
+              initial={initial}
+              rendered={rendered}
+              move={reschedule?.token}
+              reloadSignal={reloads}
+              zoneLabel={tx.yourTimeZone}
+              onPick={(start, timeZone) => goToStep(() => setPicked({ start, timeZone }))}
+            />
+          </Suspense>
+          {negotiationEnabled && !reschedule && (
+            <p className="mt-8 border-t border-line pt-5 text-sm text-soft">
+              Keine passende Zeit dabei?{" "}
+              <button type="button" className="link" onClick={() => goToStep(() => setNegotiating(true))}>
+                {tx.tellUsWhen}
+              </button>
+            </p>
+          )}
+        </Activity>
+        {step !== "time" && <div key={step} className="step-in">{later()}</div>}
       </section>
     </div>
   );

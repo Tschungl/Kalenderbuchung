@@ -1,9 +1,9 @@
 "use client";
 
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { WarmLink } from "@/components/ui/WarmLink";
 
 const ITEMS: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Übersicht", icon: "home" },
@@ -18,19 +18,14 @@ const ITEMS: { href: string; label: string; icon: IconName }[] = [
 
 export function NavLinks() {
   const pathname = usePathname();
-  /** Seite schon beim Zeigen auf den Link laden, dann ist sie beim Klick meist da */
-  const [warm, setWarm] = useState<string | null>(null);
   return (
     <ul className="flex gap-1 lg:flex-col">
       {ITEMS.map(({ href, label, icon }) => {
         const active = href === "/dashboard" ? pathname === href || pathname.startsWith("/dashboard/event-types") : pathname.startsWith(href);
         return (
           <li key={href}>
-            <Link
+            <WarmLink
               href={href}
-              prefetch={warm === href}
-              onPointerEnter={() => setWarm(href)}
-              onFocus={() => setWarm(href)}
               aria-current={active ? "page" : undefined}
               className={`flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                 active ? "bg-accent text-on-accent" : "text-soft hover:bg-accent-wash hover:text-ink"
@@ -38,7 +33,7 @@ export function NavLinks() {
             >
               <Icon name={icon} className="hidden h-5 w-5 lg:block" />
               <Label text={label} />
-            </Link>
+            </WarmLink>
           </li>
         );
       })}

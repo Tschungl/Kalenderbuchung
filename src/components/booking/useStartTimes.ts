@@ -5,11 +5,11 @@ import type { StartTimes } from "@/lib/slots";
 
 const DAY_MS = 86_400_000;
 const CHUNK_DAYS = 42;
-/** Nach dieser Zeit im Hintergrund-Tab werden die Zeiten beim Zurückkehren neu geladen */
+/** So lange gelten geladene Zeiten; wer danach zurückkehrt (anderer Tab, langes Ausfüllen), bekommt neue */
 const RELOAD_AFTER_MS = 5 * 60_000;
 
-type State = { starts: number[]; coveredTo: number; error: string | null };
-const EMPTY: State = { starts: [], coveredTo: 0, error: null };
+/** loadedAt = Stand der Zeiten, danach richten sich auch „heute“ und der letzte buchbare Tag */
+type State = { starts: number[]; coveredTo: number; loadedAt: number; error: string | null };
 
 /**
  * Lädt freie Startzeiten blockweise (6 Wochen). Der erste Block kommt schon mit der Seite,
@@ -18,39 +18,34 @@ const EMPTY: State = { starts: [], coveredTo: 0, error: null };
 export function useStartTimes({
   org,
   event,
-  initial,
+  first,
+  now,
   neededUntil,
   move,
+  reloadSignal,
 }: {
   org: string;
   event: string;
-  initial: Promise<StartTimes | null>;
-  neededUntil: number;
+  /** Erster Block vom Server. null = der Server konnte ihn nicht laden */
+  first: StartTimes | null;
+  /** Zeitpunkt, zu dem der Server die Seite gerendert hat */
+  now: number;
+  neededUntil: (loadedAt: number) => number;
   /** Verwaltungs-Link des Termins, der verschoben wird */
   move?: string;
+  /** Jede Änderung lädt alles neu (z.B. wenn die gewählte Zeit gerade vergeben wurde) */
+  reloadSignal: number;
 }) {
-  const [state, setState] = useState<State>(EMPTY);
-  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<State>({
+    starts: first?.starts ?? [],
+    coveredTo: first ? Date.parse(first.to) : 0,
+    loadedAt: now,
+    error: null,
+  });
   const loading = useRef(false);
-  const loadedAt = useRef(0);
+  const handledSignal = useRef(reloadSignal);
   /** Nach einem Neuladen dürfen ältere Antworten nichts mehr überschreiben */
   const generation = useRef(0);
-
-  useEffect(() => {
-    let active = true;
-    // Vom Server gestreamte Promises kennen nur ein einfaches then(), deshalb umwandeln
-    Promise.resolve(initial)
-      .catch(() => null)
-      .then((first) => {
-        if (!active) return;
-        loadedAt.current = Date.now();
-        if (first) setState({ starts: first.starts, coveredTo: Date.parse(first.to), error: null });
-        setReady(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [initial]);
 
   const loadMore = useCallback(
     async (coveredTo: number) => {
@@ -65,41 +60,48 @@ export function useStartTimes({
         to: new Date(from + CHUNK_DAYS * DAY_MS).toISOString(),
         ...(move ? { move } : {}),
       });
-      let next: ((s: State) => State) | null = null;
+      let next: (s: State) => State;
       try {
         const res = await fetch(`/api/slots?${query}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         const chunk = data as StartTimes;
-        next = (s) => ({ starts: [...new Set([...s.starts, ...chunk.starts])], coveredTo: Date.parse(chunk.to), error: null });
+        next = (s) => ({ ...s, starts: [...new Set([...s.starts, ...chunk.starts])], coveredTo: Date.parse(chunk.to), error: null });
       } catch {
         next = (s) => ({ ...s, error: "Die freien Zeiten konnten nicht geladen werden." });
       }
       loading.current = false;
-      if (current === generation.current) {
-        if (!coveredTo) loadedAt.current = Date.now();
-        setState(next);
-      } else setState((s) => ({ ...s }));
+      // Eine veraltete Antwort ändert nichts, stößt aber das Laden der neuen an
+      setState((s) => (current === generation.current ? next(s) : { ...s }));
     },
     [org, event, move],
   );
 
+  const needed = neededUntil(state.loadedAt);
   useEffect(() => {
-    if (ready && !state.error && state.coveredTo < neededUntil) void loadMore(state.coveredTo);
-  }, [ready, state, neededUntil, loadMore]);
+    if (!state.error && state.coveredTo < needed) void loadMore(state.coveredTo);
+  }, [state, needed, loadMore]);
 
   const reload = useCallback(() => {
     generation.current++;
-    setState(EMPTY);
+    setState({ starts: [], coveredTo: 0, loadedAt: Date.now(), error: null });
   }, []);
 
   useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && loadedAt.current && Date.now() - loadedAt.current > RELOAD_AFTER_MS) reload();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [reload]);
+    if (handledSignal.current === reloadSignal) return;
+    handledSignal.current = reloadSignal;
+    reload();
+  }, [reloadSignal, reload]);
 
-  return { starts: state.starts, coveredTo: state.coveredTo, error: state.error, reload };
+  // Läuft auch, wenn jemand vom Formular zu den Zeiten zurückkehrt: dazwischen ist die Auswahl ausgeblendet (Activity)
+  useEffect(() => {
+    const reloadIfOld = () => {
+      if (document.visibilityState === "visible" && Date.now() - state.loadedAt > RELOAD_AFTER_MS) reload();
+    };
+    reloadIfOld();
+    document.addEventListener("visibilitychange", reloadIfOld);
+    return () => document.removeEventListener("visibilitychange", reloadIfOld);
+  }, [state.loadedAt, reload]);
+
+  return { ...state, reload };
 }

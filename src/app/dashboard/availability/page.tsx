@@ -1,11 +1,11 @@
 import { ScheduleEditor } from "@/components/dashboard/ScheduleEditor";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
-import { dayInZone } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
 import { groupOverrides } from "@/lib/schedule";
 import { requireMember } from "@/lib/session";
+import { dayInZone } from "@/lib/zone";
 import { saveNotifications, saveSchedule } from "../actions";
 
 export const metadata = { title: "Verfügbarkeit" };

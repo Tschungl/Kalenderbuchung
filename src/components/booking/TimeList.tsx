@@ -1,4 +1,5 @@
-import { formatDay, formatTime, hourInZone } from "@/lib/calendarGrid";
+import { formatDay } from "@/lib/calendarGrid";
+import { formatTime, hourInZone } from "@/lib/zone";
 
 const PARTS = [
   { label: "Vormittag", from: 0, to: 12 },

@@ -1,5 +1,6 @@
 import { Icon } from "@/components/ui/Icon";
-import { dayInZone, formatDay, formatTime } from "@/lib/calendarGrid";
+import { formatDay } from "@/lib/calendarGrid";
+import { dayInZone, formatTime } from "@/lib/zone";
 
 type RowBooking = {
   id: string;
