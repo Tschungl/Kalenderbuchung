@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { OrgMark } from "@/components/BrandedPage";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { addMonths, dayInZone, endOfMonth, formatDay, formatTime, groupByDay, monthOf } from "@/lib/calendarGrid";
@@ -47,10 +47,16 @@ export type BookingCardProps = {
 
 const DAY_MS = 86_400_000;
 
+// Zeitzone und heutiges Datum kennt nur der Browser, bis dahin steht ein Platzhalter
+type Browser = { timeZone: string; now: number };
+let browserCache: Browser | null = null;
+const readBrowser = () => (browserCache ??= { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: Date.now() });
+const noSubscription = () => () => {};
+
 export function BookingCard({ org, event, initial, confirmationText, embed, negotiationEnabled, intake, anrede, reschedule }: BookingCardProps) {
   const tx = t(anrede);
-  // Zeitzone und heutiges Datum kennt nur der Browser, bis dahin steht ein Platzhalter
-  const [client, setClient] = useState<{ timeZone: string; now: number } | null>(null);
+  const browser = useSyncExternalStore(noSubscription, readBrowser, () => null);
+  const [chosenZone, setChosenZone] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -59,13 +65,11 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
   const timesRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setClient({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: Date.now() }), []);
-
-  const timeZone = client?.timeZone ?? "Europe/Berlin";
-  const today = client ? dayInZone(client.now, timeZone) : null;
-  const lastBookable = client ? client.now + event.maxDaysAhead * DAY_MS : 0;
+  const timeZone = chosenZone ?? browser?.timeZone ?? "Europe/Berlin";
+  const today = browser ? dayInZone(browser.now, timeZone) : null;
+  const lastBookable = browser ? browser.now + event.maxDaysAhead * DAY_MS : 0;
   const thisMonth = today && monthOf(today);
-  const lastMonth = client && monthOf(dayInZone(lastBookable, timeZone));
+  const lastMonth = browser && monthOf(dayInZone(lastBookable, timeZone));
 
   const viewed = month ?? thisMonth;
   // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
@@ -150,7 +154,7 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
               today={today}
               freeDays={byDay}
               selectedDay={shownDay}
-              loading={!client || (!monthLoaded && !error)}
+              loading={!browser || (!monthLoaded && !error)}
               canGoBack={!!shownMonth && !!thisMonth && shownMonth > thisMonth}
               canGoForward={!!shownMonth && !!lastMonth && shownMonth < lastMonth}
               onMonth={(delta) => {
@@ -161,8 +165,8 @@ export function BookingCard({ org, event, initial, confirmationText, embed, nego
             />
             <TimeZoneSelect
               label={tx.yourTimeZone}
-              value={client?.timeZone ?? null}
-              onChange={(tz) => client && setClient({ ...client, timeZone: tz })}
+              value={browser && timeZone}
+              onChange={setChosenZone}
             />
           </div>
           <div ref={timesRef} className="scroll-mb-6">

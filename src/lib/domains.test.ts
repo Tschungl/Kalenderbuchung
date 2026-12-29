@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { checkDomainTxt, normalizeDomain } from "./domains";
-import { middleware } from "@/middleware";
+import { proxy } from "@/proxy";
 
 describe("Eigene Domains", () => {
   it("normalisiert und prüft Domains", () => {
@@ -24,7 +24,7 @@ describe("Eigene Domains", () => {
 describe("Middleware für eigene Domains", () => {
   process.env.APP_URL = "https://app.example.com";
   const run = (host: string, path: string) =>
-    middleware(new NextRequest(`https://${host}${path}`, { headers: { host } }));
+    proxy(new NextRequest(`https://${host}${path}`, { headers: { host } }));
 
   it("lässt die App-Domain unverändert", () => {
     const res = run("app.example.com", "/beispiel");

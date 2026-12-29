@@ -38,7 +38,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 ```bash
 cp .env.example .env          # mindestens AUTH_SECRET und Google-Zugang eintragen
 docker compose up -d db       # nur die Datenbank
-npm install --legacy-peer-deps
+npm install
 npx prisma migrate dev
 npm run dev                   # http://localhost:3000
 npm test                      # Tests (mit DATABASE_URL auch die Datenbank-Tests)
@@ -165,7 +165,7 @@ Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `
 | `src/lib/negotiation/` | KI-Verhandlung: Regeln, Agent, Freigaben |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
 | `src/lib/reminders.ts` | Erinnerungsmails (Takt startet in `src/instrumentation.ts`) |
-| `src/lib/domains.ts`, `src/middleware.ts` | Eigene Domains |
+| `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
 | `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |

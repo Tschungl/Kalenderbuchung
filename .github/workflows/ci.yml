@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci
       - run: npx prisma migrate deploy
       - name: Typen prüfen
         run: npx tsc --noEmit

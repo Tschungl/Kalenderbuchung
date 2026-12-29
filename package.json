@@ -12,7 +12,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.10.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@auth/prisma-adapter": "^2.11.3",
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource-variable/nunito": "^5.3.1",
@@ -21,26 +21,33 @@
     "@prisma/client": "^6.19.3",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
-    "next": "15.5.29",
-    "next-auth": "^5.0.0-beta.29",
-    "nodemailer": "^6.10.1",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
+    "next": "16.5.3",
+    "next-auth": "5.0.0-beta.32",
+    "nodemailer": "^11.4.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.5.29",
+    "eslint-config-next": "16.5.3",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vite": "^8.3.8",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    },
+    "@auth/core": {
+      "nodemailer": "$nodemailer"
+    }
   }
 }
