@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/appUrl";
 import { readableOn, textOn } from "@/lib/branding";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
@@ -55,8 +56,10 @@ function html({ subject, title, greeting, paragraphs, facts = [], action, links 
   const linkColor = readableOn(brand.brandColor, "#ffffff");
   const p = (text: string, style = "") =>
     `<p style="margin:0 0 14px;font:400 16px/1.55 ${FONT};color:${INK};${style}">${escapeHtml(text).replace(/\n/g, "<br>")}</p>`;
-  const mark = brand.logoUrl
-    ? `<img src="${safeHref(brand.logoUrl)}" width="32" height="32" alt="" style="border-radius:16px;vertical-align:middle;margin-right:10px;background:#ffffff">`
+  // Hochgeladene Logos liegen auf dem eigenen Server, in Mails braucht es dafür die volle Adresse
+  const logo = brand.logoUrl?.startsWith("/") ? appUrl() + brand.logoUrl : brand.logoUrl;
+  const mark = logo
+    ? `<img src="${safeHref(logo)}" width="32" height="32" alt="" style="border-radius:16px;vertical-align:middle;margin-right:10px;background:#ffffff">`
     : "";
   const factRows = facts
     .map(({ label, value, href }) => {

@@ -4,42 +4,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { requireManager } from "@/lib/session";
-import { z } from "zod";
-import { BUTTON_STYLES, FONT_STYLES, PAGE_THEMES } from "@/lib/branding";
+import { webLinkSchema } from "@/lib/validation";
 import { appHost, checkDomainTxt, normalizeDomain } from "@/lib/domains";
-
-const BrandingSchema = z.object({
-  brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  logoUrl: z.union([z.literal(""), z.string().url().max(500).refine((u) => /^https?:\/\//.test(u))]).optional(),
-  welcomeTitle: z.string().trim().max(120).optional(),
-  welcomeText: z.string().trim().max(2000).optional(),
-  confirmationText: z.string().trim().max(1000).optional(),
-  fontStyle: z.enum(Object.keys(FONT_STYLES) as [keyof typeof FONT_STYLES]),
-  buttonStyle: z.enum(Object.keys(BUTTON_STYLES) as [keyof typeof BUTTON_STYLES]),
-  pageTheme: z.enum(Object.keys(PAGE_THEMES) as [keyof typeof PAGE_THEMES]),
-  salutation: z.enum(["SIE", "DU"]),
-});
-
-export const updateBranding = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
-  const data = BrandingSchema.parse(Object.fromEntries(formData));
-  await db.organization.update({
-    where: { id: org.id },
-    data: {
-      brandColor: data.brandColor,
-      logoUrl: data.logoUrl || null,
-      welcomeTitle: data.welcomeTitle || null,
-      welcomeText: data.welcomeText || null,
-      confirmationText: data.confirmationText || null,
-      fontStyle: data.fontStyle,
-      buttonStyle: data.buttonStyle,
-      pageTheme: data.pageTheme,
-      salutation: data.salutation,
-    },
-  });
-  revalidatePath("/dashboard", "layout");
-  revalidatePath(`/${org.slug}`, "layout");
-});
 
 export const setCustomDomain = formAction(async (formData: FormData) => {
   const { org } = await requireManager();
@@ -71,5 +37,31 @@ export const verifyCustomDomain = formAction(async (_formData: FormData) => {
 export const removeCustomDomain = formAction(async (_formData: FormData) => {
   const { org } = await requireManager();
   await db.organization.update({ where: { id: org.id }, data: { customDomain: null, domainVerifiedAt: null } });
+  revalidatePath("/dashboard/settings");
+});
+
+export const saveReminders = formAction(async (formData: FormData) => {
+  const { org } = await requireManager();
+  const offsets = formData
+    .getAll("reminder")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0 && n <= 7 * 1440);
+  await db.organization.update({
+    where: { id: org.id },
+    data: { reminderOffsetsMin: [...new Set(offsets)].sort((a, b) => b - a) },
+  });
+  revalidatePath("/dashboard/settings");
+});
+
+export const saveLegalLinks = formAction(async (formData: FormData) => {
+  const { org } = await requireManager();
+  const [imprintUrl, privacyUrl] = ["imprintUrl", "privacyUrl"].map((name) => {
+    const value = String(formData.get(name) ?? "").trim();
+    if (!value) return null;
+    const link = webLinkSchema.safeParse(value);
+    if (!link.success) throw new UserError("Bitte vollständige Links angeben, z.B. https://www.firma.de/impressum");
+    return link.data;
+  });
+  await db.organization.update({ where: { id: org.id }, data: { imprintUrl, privacyUrl } });
   revalidatePath("/dashboard/settings");
 });

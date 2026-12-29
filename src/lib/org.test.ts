@@ -5,7 +5,8 @@ const hasDb = !!process.env.DATABASE_URL;
 
 describe.skipIf(!hasDb)("Einladungen und Onboarding", async () => {
   const { db } = await import("./db");
-  const { acceptInvitation, bootstrapNewUser, slugify } = await import("./org");
+  const { acceptInvitation, bootstrapNewUser } = await import("./org");
+  const { slugify } = await import("./slug");
   const suffix = Date.now().toString(36);
   const createdUsers: string[] = [];
   const createdOrgs: string[] = [];

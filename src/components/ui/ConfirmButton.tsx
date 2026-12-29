@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ActionState } from "@/lib/formAction";
 import { ActionForm, SubmitButton } from "./ActionForm";
+import { Icon, type IconName } from "./Icon";
 
 /** Button mit Rückfrage für Schritte, die sich nicht zurücknehmen lassen. */
 export function ConfirmButton({
@@ -12,6 +13,7 @@ export function ConfirmButton({
   text,
   confirmLabel,
   className = "btn-secondary",
+  icon,
   children,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
@@ -20,6 +22,7 @@ export function ConfirmButton({
   text: string;
   confirmLabel: string;
   className?: string;
+  icon?: IconName;
   /** Weitere Eingaben im Dialog */
   children?: React.ReactNode;
 }) {
@@ -33,12 +36,17 @@ export function ConfirmButton({
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}>
+        {icon && <Icon name={icon} className="h-4.5 w-4.5" />}
         {label}
       </button>
       {open && (
         <dialog
           ref={dialog}
-          onClose={() => setOpen(false)}
+          onClose={(e) => {
+            // Aus einem Menü heraus geöffnet: das Menü gleich mit schließen
+            e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+            setOpen(false);
+          }}
           aria-labelledby={titleId}
           className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-surface p-6 text-left text-ink shadow-2xl backdrop:bg-ink/40"
           onClick={(e) => {

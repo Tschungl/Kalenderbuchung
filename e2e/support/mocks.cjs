@@ -1,0 +1,204 @@
+/**
+ * Simuliert Google, Microsoft und einen Mailserver im Serverprozess. So laufen die Browser-Tests
+ * ohne echte Konten. Wird mit `node --require` vor der App geladen, siehe playwright.config.ts.
+ *
+ * Der HTTP-Dienst auf MOCK_PORT nimmt die Kalender-Aufrufe der App an und zeigt den Tests,
+ * was passiert ist:
+ *   /_test/mails?an=<Adresse>       verschickte Mails als Text
+ *   /_test/termine?zugang=<Token>   Termine im Kalender dieser Person
+ */
+const crypto = require("node:crypto");
+const http = require("node:http");
+const https = require("node:https");
+const net = require("node:net");
+
+const HTTP_PORT = Number(process.env.MOCK_PORT);
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const json = (body, status = 200) =>
+  new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+// ---------- Kalender ----------
+
+/** Angelegte Termine je Zugang */
+const calendars = new Map();
+const calendarOf = (token) => calendars.get(token) ?? calendars.set(token, new Map()).get(token);
+
+/** Fest belegt: täglich 11 bis 12 Uhr UTC */
+function busyBlocks(from, to) {
+  const blocks = [];
+  for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) blocks.push([day + 11 * HOUR, day + 12 * HOUR]);
+  return blocks.filter(([start, end]) => end > from && start < to);
+}
+
+let eventCount = 0;
+
+async function calendarApi({ url, method, token, body }) {
+  const { pathname, searchParams } = new URL(url);
+  const mine = calendarOf(token);
+  const own = (from, to) => [...mine.values()].filter((e) => Date.parse(e.end.dateTime) > from && Date.parse(e.start.dateTime) < to);
+  const iso = (ms) => new Date(ms).toISOString();
+
+  if (pathname.endsWith("/freeBusy")) {
+    const [from, to] = [Date.parse(body.timeMin), Date.parse(body.timeMax)];
+    const busy = [...busyBlocks(from, to), ...own(from, to).map((e) => [Date.parse(e.start.dateTime), Date.parse(e.end.dateTime)])];
+    const entry = { busy: busy.sort((a, b) => a[0] - b[0]).map(([start, end]) => ({ start: iso(start), end: iso(end) })) };
+    return json({ calendars: Object.fromEntries((body.items ?? [{ id: "primary" }]).map(({ id }) => [id, entry])) });
+  }
+  if (/\/events$/.test(pathname) && method === "GET") {
+    const [from, to] = [Date.parse(searchParams.get("timeMin")), Date.parse(searchParams.get("timeMax"))];
+    const fixed = busyBlocks(from, to).map(([start, end], i) => ({ id: `fest${i}`, iCalUID: `fest${i}`, start: { dateTime: iso(start) }, end: { dateTime: iso(end) } }));
+    return json({ items: [...fixed, ...own(from, to)] });
+  }
+  if (/\/events$/.test(pathname) && method === "POST") {
+    const id = `termin${++eventCount}`;
+    const event = { ...body, id, iCalUID: `${id}@google.com` };
+    mine.set(id, event);
+    return json({ ...event, hangoutLink: body.conferenceData ? "https://meet.google.com/abc-defg-hij" : undefined });
+  }
+  if (method === "DELETE") {
+    mine.delete(pathname.split("/").pop());
+    return json({}, 204);
+  }
+  return json({ error: { message: `Nicht simuliert: ${method} ${pathname}` } }, 501);
+}
+
+// ---------- Anmeldung ----------
+// Der Anmelde-Code enthält die Person als base64url-JSON: { sub, email, name }
+
+const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const TENANT = "11111111-2222-3333-4444-555555555555";
+
+function signedToken(payload) {
+  const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const text = `${part({ alg: "RS256", kid: "test", typ: "JWT" })}.${part(payload)}`;
+  return `${text}.${crypto.sign("RSA-SHA256", Buffer.from(text), privateKey).toString("base64url")}`;
+}
+
+const discovery = (issuer, authorize, token, keys) => ({
+  issuer,
+  authorization_endpoint: authorize,
+  token_endpoint: token,
+  userinfo_endpoint: "https://openidconnect.googleapis.com/v1/userinfo", // muss angegeben sein, wird aber nicht benutzt
+  jwks_uri: keys,
+  id_token_signing_alg_values_supported: ["RS256"],
+  code_challenge_methods_supported: ["S256"],
+});
+
+async function login(url, readBody) {
+  const microsoft = url.includes("microsoftonline.com");
+  if (url.includes("openid-configuration")) {
+    const base = "https://login.microsoftonline.com/common";
+    // Erst für alle Firmen, danach fragt die Bibliothek noch einmal für die Firma der Person
+    const issuer = `https://login.microsoftonline.com/${url.includes(TENANT) ? TENANT : "{tenantid}"}/v2.0`;
+    return json(
+      microsoft
+        ? discovery(issuer, `${base}/oauth2/v2.0/authorize`, `${base}/oauth2/v2.0/token`, `${base}/discovery/v2.0/keys`)
+        : discovery("https://accounts.google.com", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "https://www.googleapis.com/oauth2/v3/certs"),
+    );
+  }
+  if (/\/certs$|\/keys$/.test(url)) return json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test", alg: "RS256", use: "sig" }] });
+  if (url.includes("/photos/")) return new Response(null, { status: 404 });
+  if (/\/token$/.test(url)) {
+    const body = new URLSearchParams(await readBody());
+    if (body.get("grant_type") !== "authorization_code") return json({ access_token: body.get("refresh_token"), expires_in: 3599 });
+    const person = JSON.parse(Buffer.from(body.get("code"), "base64url").toString());
+    const now = Math.floor(Date.now() / 1000);
+    return json({
+      access_token: `kalender-${person.sub}`,
+      refresh_token: `kalender-${person.sub}`,
+      expires_in: 3599,
+      token_type: "Bearer",
+      scope: microsoft ? "openid profile email Calendars.ReadWrite" : "openid email profile https://www.googleapis.com/auth/calendar.events",
+      id_token: signedToken({
+        iss: microsoft ? `https://login.microsoftonline.com/${TENANT}/v2.0` : "https://accounts.google.com",
+        tid: microsoft ? TENANT : undefined,
+        aud: microsoft ? process.env.AUTH_MICROSOFT_ENTRA_ID_ID : process.env.AUTH_GOOGLE_ID,
+        sub: person.sub,
+        email: person.email,
+        email_verified: microsoft ? undefined : true,
+        name: person.name,
+        iat: now,
+        exp: now + 3600,
+      }),
+    });
+  }
+  return null;
+}
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = typeof input === "string" ? input : (input.url ?? String(input));
+  if (!/^https:\/\/([\w.-]+\.)?(google\.com|googleapis\.com|microsoftonline\.com|graph\.microsoft\.com)\//.test(url)) return realFetch(input, init);
+  return (await login(url, () => new Response(init?.body ?? input.body).text())) ?? json({ error: `Nicht simuliert: ${url}` }, 501);
+};
+
+// Die Kalender-Bibliothek von Google benutzt https statt fetch
+const realRequest = https.request;
+https.request = function (first, second, third) {
+  const options = typeof first === "string" || first instanceof URL ? { ...second, hostname: new URL(first).hostname, path: new URL(first).pathname + new URL(first).search } : first;
+  if (!/googleapis\.com$/.test(options.hostname ?? options.host ?? "")) return realRequest.apply(https, arguments);
+  const local = { method: options.method, headers: options.headers, path: options.path, host: "127.0.0.1", port: HTTP_PORT };
+  return http.request(local, typeof second === "function" ? second : third);
+};
+
+// ---------- Mails ----------
+
+const mails = [];
+/** Macht aus dem übertragenen Text wieder lesbaren (Umlaute, umbrochene Zeilen) */
+const readable = (raw) =>
+  Buffer.from(raw.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString();
+
+net
+  .createServer((socket) => {
+    let buffer = "";
+    let to = [];
+    let inMessage = false;
+    socket.on("error", () => {});
+    socket.write("220 test\r\n");
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("latin1");
+      for (;;) {
+        const end = buffer.indexOf(inMessage ? "\r\n.\r\n" : "\r\n");
+        if (end < 0) return;
+        const text = buffer.slice(0, end);
+        buffer = buffer.slice(end + (inMessage ? 5 : 2));
+        if (inMessage) {
+          mails.push({ to, text: readable(text) });
+          [to, inMessage] = [[], false];
+        } else if (/^RCPT TO:/i.test(text)) {
+          to.push(text.match(/<(.+)>/)[1].toLowerCase());
+        } else if (/^DATA/i.test(text)) {
+          inMessage = true;
+          socket.write("354 los\r\n");
+          continue;
+        }
+        socket.write(/^QUIT/i.test(text) ? "221 ende\r\n" : "250 ok\r\n");
+      }
+    });
+  })
+  .listen(Number(process.env.SMTP_PORT), "127.0.0.1");
+
+// ---------- Dienst für Kalender-Aufrufe und Tests ----------
+
+http
+  .createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { pathname, searchParams } = new URL(req.url, "http://127.0.0.1");
+    let answer;
+    if (pathname === "/_test/mails") answer = json(mails.filter((m) => m.to.includes(searchParams.get("an")?.toLowerCase())).map((m) => m.text));
+    else if (pathname === "/_test/termine") answer = json([...calendarOf(searchParams.get("zugang")).values()]);
+    else {
+      const text = Buffer.concat(chunks).toString();
+      answer = await calendarApi({
+        url: `https://www.googleapis.com${req.url}`,
+        method: req.method,
+        token: String(req.headers.authorization ?? "").replace("Bearer ", ""),
+        body: text ? JSON.parse(text) : null,
+      });
+    }
+    res.writeHead(answer.status, { "content-type": "application/json" });
+    res.end(await answer.text());
+  })
+  .listen(HTTP_PORT, "127.0.0.1");

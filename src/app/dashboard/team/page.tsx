@@ -1,13 +1,16 @@
+import { RoleSelect } from "@/components/dashboard/RoleSelect";
 import { Avatar } from "@/components/ui/Avatar";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { Menu } from "@/components/ui/Menu";
+import { Select } from "@/components/ui/Select";
 import { appUrl } from "@/lib/appUrl";
+import { PROVIDER_LABEL, connectedCalendar } from "@/lib/calendar";
 import { db } from "@/lib/db";
+import { ROLE_LABEL } from "@/lib/roles";
 import { canManage, requireMember } from "@/lib/session";
-import { changeRole, inviteMember, removeMember, revokeInvitation } from "./actions";
-
-const ROLE_LABEL = { OWNER: "Inhaber", ADMIN: "Admin", MEMBER: "Mitglied" } as const;
+import { inviteMember, removeMember, revokeInvitation } from "./actions";
 
 export const metadata = { title: "Team" };
 
@@ -40,103 +43,98 @@ export default async function TeamPage() {
       <h1 className="page-title">Team</h1>
 
       {manager && (
-        <ActionForm action={inviteMember} resetOnSuccess className="card flex flex-wrap items-end gap-3">
-          <div className="min-w-64 flex-1">
-            <label className="label" htmlFor="email">Mitglied einladen</label>
-            <input className="input" id="email" name="email" type="email" placeholder="name@firma.de" required />
+        <ActionForm action={inviteMember} resetOnSuccess className="card space-y-3">
+          <h2 className="section-title">Jemanden einladen</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-56 flex-1">
+              <label className="label" htmlFor="email">E-Mail</label>
+              <input className="input" id="email" name="email" type="email" autoComplete="off" placeholder="name@firma.de" required />
+            </div>
+            <div>
+              <label className="label" htmlFor="role">Rolle</label>
+              <Select className="w-36" id="role" name="role" defaultValue="MEMBER">
+                <option value="MEMBER">{ROLE_LABEL.MEMBER}</option>
+                <option value="ADMIN">{ROLE_LABEL.ADMIN}</option>
+                {me.role === "OWNER" && <option value="OWNER">{ROLE_LABEL.OWNER}</option>}
+              </Select>
+            </div>
+            <SubmitButton busy="Wird verschickt…">Einladung senden</SubmitButton>
           </div>
-          <div>
-            <label className="label" htmlFor="role">Rolle</label>
-            <select className="input" id="role" name="role" defaultValue="MEMBER">
-              <option value="MEMBER">Mitglied</option>
-              <option value="ADMIN">Admin</option>
-              {me.role === "OWNER" && <option value="OWNER">Inhaber</option>}
-            </select>
-          </div>
-          <SubmitButton busy="Wird verschickt…">Einladung senden</SubmitButton>
+          <p className="hint">
+            Mitglieder nehmen Termine an und pflegen ihre Verfügbarkeit. Admins verwalten zusätzlich Meeting-Typen, Team und Einstellungen.
+          </p>
         </ActionForm>
       )}
 
-      <div className="card divide-y divide-line p-0">
+      <ul className="card divide-y divide-line p-0">
         {members.map((m) => {
-          const cal = m.user.accounts.find(
-            (a) => !!a.refresh_token && (a.provider === "google" ? !!a.scope?.includes("calendar") : !!a.scope?.toLowerCase().includes("calendars")),
-          );
-          const calendarOk = !!cal;
+          const name = m.user.name ?? m.user.email ?? "Ohne Namen";
+          const calendar = connectedCalendar(m.user.accounts);
           const self = m.id === me.id;
           // Inhaber dürfen nur von Inhabern geändert werden
           const editable = manager && (m.role !== "OWNER" || me.role === "OWNER");
+          const events = m.user.hostOf.length;
           return (
-            <div key={m.id} className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-              <Avatar name={m.user.name ?? m.user.email ?? "?"} className="h-10 w-10 text-sm" />
-              <div className="min-w-56 flex-1">
-                <p className="font-semibold">{m.user.name ?? m.user.email}</p>
-                <p className="text-sm text-muted">
-                  {m.user.email} · {m.user.hostOf.length} Meeting-Typen ·{" "}
-                  {calendarOk ? (
-                    <span className="text-good">{cal.provider === "google" ? "Google Kalender" : "Outlook"} verbunden</span>
+            <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+              <Avatar name={name} className="h-10 w-10 text-sm" />
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="font-semibold [overflow-wrap:anywhere]">{name}{self && <span className="font-normal text-muted"> (du)</span>}</p>
+                <p className="text-sm text-muted [overflow-wrap:anywhere]">{m.user.email}</p>
+                <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+                  {calendar ? (
+                    <span className="badge bg-good-wash text-good">{PROVIDER_LABEL[calendar]}</span>
                   ) : (
-                    <span className="text-warn">Kalender nicht verbunden (neu anmelden)</span>
+                    <span className="badge bg-warn-wash text-warn">Kalender nicht verbunden</span>
                   )}
+                  {events === 1 ? "1 Meeting-Typ" : `${events} Meeting-Typen`}
                 </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {editable ? (
-                  <ActionForm action={changeRole.bind(null, m.id)} className="flex flex-wrap items-center gap-2">
-                    <select className="input w-auto" aria-label={`Rolle von ${m.user.name ?? m.user.email}`} name="role" defaultValue={m.role}>
-                      <option value="MEMBER">Mitglied</option>
-                      <option value="ADMIN">Admin</option>
-                      {me.role === "OWNER" && <option value="OWNER">Inhaber</option>}
-                    </select>
-                    <SubmitButton className="btn-secondary">Rolle ändern</SubmitButton>
-                  </ActionForm>
-                ) : (
-                  <span className="text-sm text-muted">{ROLE_LABEL[m.role]}</span>
+                {!calendar && self && (
+                  <p className="mt-1.5 text-xs text-muted">Melde dich ab und wieder an und erlaube dabei den Zugriff auf deinen Kalender.</p>
                 )}
-                {self ? (
-                  <ConfirmButton
-                    action={removeMember.bind(null, m.id)}
-                    label="Team verlassen"
-                    className="btn-secondary text-bad"
-                    title={`${org.name} verlassen?`}
-                    text="Du verlierst den Zugang und wirst aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
-                    confirmLabel="Team verlassen"
-                  />
+              </div>
+              <div className="flex items-center gap-1">
+                {editable ? (
+                  <RoleSelect membershipId={m.id} name={name} role={m.role} mayGrantOwner={me.role === "OWNER"} />
                 ) : (
-                  editable && (
+                  <span className="px-2 text-sm text-muted">{ROLE_LABEL[m.role]}</span>
+                )}
+                {(self || editable) && (
+                  <Menu label={`Weitere Aktionen für ${name}`}>
                     <ConfirmButton
                       action={removeMember.bind(null, m.id)}
-                      label="Entfernen"
-                      className="btn-secondary text-bad"
-                      title={`${m.user.name ?? m.user.email} entfernen?`}
-                      text="Die Person verliert den Zugang und wird aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen."
-                      confirmLabel="Mitglied entfernen"
+                      label={self ? "Team verlassen" : "Aus dem Team entfernen"}
+                      icon={self ? "exit" : "trash"}
+                      className="menu-item text-bad"
+                      title={self ? `${org.name} verlassen?` : `${name} entfernen?`}
+                      text={`${self ? "Du verlierst den Zugang und wirst" : "Die Person verliert den Zugang und wird"} aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen.`}
+                      confirmLabel={self ? "Team verlassen" : "Entfernen"}
                     />
-                  )
+                  </Menu>
                 )}
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
       {invitations.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="font-semibold">Offene Einladungen</h2>
-          <div className="card divide-y divide-line p-0">
+        <section className="space-y-3">
+          <h2 className="section-title">Offene Einladungen</h2>
+          <ul className="card divide-y divide-line p-0">
             {invitations.map((inv) => (
-              <div key={inv.id} className="flex flex-wrap items-center gap-2 px-6 py-3 text-sm">
-                <span className="min-w-56 flex-1">
-                  {inv.email} · {ROLE_LABEL[inv.role]} · gültig bis {inv.expiresAt.toLocaleDateString("de-DE")}
-                </span>
+              <li key={inv.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 text-sm">
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className="font-medium [overflow-wrap:anywhere]">{inv.email}</p>
+                  <p className="text-muted">{ROLE_LABEL[inv.role]}, gültig bis {inv.expiresAt.toLocaleDateString("de-DE")}</p>
+                </div>
                 <CopyButton value={`${appUrl()}/invite/${inv.token}`} label="Link kopieren" />
                 <ActionForm action={revokeInvitation.bind(null, inv.id)}>
                   <SubmitButton className="btn-secondary btn-sm">Zurückziehen</SubmitButton>
                 </ActionForm>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
     </div>
   );

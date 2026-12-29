@@ -1,12 +1,16 @@
+import { LegalLinks } from "@/components/LegalLinks";
 import { brandingStyle, type Branding } from "@/lib/branding";
 
-/** Rahmen für alle öffentlichen Buchungsseiten: Farben, Schrift, Hintergrund. */
-export function BrandedPage({ org, children, compact }: { org: Branding & { name: string }; children: React.ReactNode; compact?: boolean }) {
+type Org = Branding & { name: string; imprintUrl: string | null; privacyUrl: string | null };
+
+/** Rahmen für alle öffentlichen Buchungsseiten: Farben, Schrift, Hintergrund, Pflichtangaben. `compact`: eingebettet in eine fremde Webseite. */
+export function BrandedPage({ org, children, compact }: { org: Org; children: React.ReactNode; compact?: boolean }) {
   const { className, style } = brandingStyle(org);
   return (
-    <main className={`branded ${className}`} style={compact ? { ...style, minHeight: 0 } : style}>
-      <div className={compact ? "px-3 py-3" : "mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-12"}>{children}</div>
-    </main>
+    <div className={`branded flex flex-col ${className}`} style={compact ? { ...style, minHeight: 0 } : style}>
+      <main className={compact ? "px-3 py-3" : "mx-auto w-full max-w-5xl grow px-3 py-4 sm:px-6 sm:py-12"}>{children}</main>
+      {!compact && <LegalLinks {...org} className="px-6 pb-8" />}
+    </div>
   );
 }
 

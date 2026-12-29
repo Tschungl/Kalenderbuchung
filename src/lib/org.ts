@@ -1,22 +1,9 @@
 import { db } from "@/lib/db";
 import { DEFAULT_WEEKLY } from "@/lib/availability";
+import { slugify } from "@/lib/slug";
 
 /** Pfade, die nicht als Organisations-Slug vergeben werden dürfen. */
 const RESERVED = new Set(["api", "dashboard", "booking", "login", "invite", "onboarding", "verhandlung", "_next", "favicon.ico", "admin", "embed", "embed.js", "site", "robots.txt"]);
-
-export function slugify(input: string): string {
-  return (
-    input
-      .toLowerCase()
-      .replace(/ä/g, "ae")
-      .replace(/ö/g, "oe")
-      .replace(/ü/g, "ue")
-      .replace(/ß/g, "ss")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "team"
-  );
-}
 
 export async function uniqueOrgSlug(base: string): Promise<string> {
   const root = slugify(base);

@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { cancelBooking } from "@/lib/booking";
 import { retryJob } from "@/lib/jobs";
-import { slugify } from "@/lib/org";
+import { slugify } from "@/lib/slug";
 import { canManage, requireManager, requireMember } from "@/lib/session";
 import { MAX_BUFFER_MIN, MAX_DURATION_MIN, type DateOverride, type WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
@@ -28,7 +28,7 @@ const EventTypeForm = z.object({
   slotStepMin: int(5, 120),
   mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
   locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
-  locationValue: z.string().max(500).optional(),
+  locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
   maxGuests: int(0, 20),
   active: z.coerce.boolean().default(false),
 });
@@ -36,19 +36,17 @@ const EventTypeForm = z.object({
 function parseEventTypeForm(formData: FormData) {
   const raw = Object.fromEntries(formData);
   const data = EventTypeForm.parse({ ...raw, active: raw.active === "on" });
-  if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue?.trim() ?? "")) {
+  if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue ?? "")) {
     throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
   }
-  const hostIds = formData.getAll("hostIds").map(String);
-  const hostSettings = Object.fromEntries(
-    hostIds.map((id) => [
-      id,
-      {
-        required: formData.get(`optional_${id}`) !== "on",
-        weight: Math.min(10, Math.max(1, Number(formData.get(`weight_${id}`)) || 1)),
-      },
-    ]),
-  );
+  const picked = formData.getAll("hostIds").map(String);
+  const hosts = (data.mode === "SINGLE" ? picked.slice(0, 1) : picked).map((userId) => ({
+    userId,
+    required: formData.get(`optional_${userId}`) !== "on",
+    weight: Math.min(10, Math.max(1, Math.round(Number(formData.get(`weight_${userId}`))) || 1)),
+  }));
+  if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.");
+  if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
   const negotiation = NegotiationRulesSchema.parse({
     enabled: formData.get("neg_enabled") === "on",
     extendedStart: formData.get("neg_extendedStart") || undefined,
@@ -59,12 +57,10 @@ function parseEventTypeForm(formData: FormData) {
     maxTurns: Number(formData.get("neg_maxTurns") ?? 12),
     instructions: String(formData.get("neg_instructions") ?? "").slice(0, 2000),
   });
-  let questions: unknown = [];
-  try {
-    questions = JSON.parse(String(formData.get("intake_questions") ?? "[]"));
-  } catch {
-    questions = [];
+  if (negotiation.enabled && negotiation.extendedStart >= negotiation.extendedEnd) {
+    throw new UserError("Beim Aushandeln muss das späteste Ende nach dem frühesten Beginn liegen.");
   }
+  const questions = parseJson(formData.get("intake_questions"));
   const intake = IntakeConfigSchema.parse({
     enabled: formData.get("intake_enabled") === "on",
     intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
@@ -74,54 +70,80 @@ function parseEventTypeForm(formData: FormData) {
       .map((r) => r.data)
       .slice(0, 10),
   });
-  return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hostIds, hostSettings };
+  if (intake.enabled && !intake.questions.length) throw new UserError("Trage beim Assistenten mindestens eine Frage ein oder schalte die Fragen aus.");
+  return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hosts };
 }
 
-async function validHostIds(orgId: string, hostIds: string[], fallback: string) {
-  const members = await db.membership.findMany({ where: { organizationId: orgId, userId: { in: hostIds } } });
-  const ids = members.map((m) => m.userId);
-  return ids.length > 0 ? ids : [fallback];
+/** Lehnt Personen ab, die nicht (mehr) zur Organisation gehören */
+async function checkHosts(orgId: string, hosts: { userId: string }[]) {
+  const ids = hosts.map((h) => h.userId);
+  const found = await db.membership.count({ where: { organizationId: orgId, userId: { in: ids } } });
+  if (found !== new Set(ids).size) throw new UserError("Eine der gewählten Personen ist nicht mehr im Team. Lade die Seite bitte neu.");
+}
+
+async function checkSlug(orgId: string, slug: string, ownId?: string) {
+  const taken = await db.eventType.findFirst({ where: { organizationId: orgId, slug, id: ownId ? { not: ownId } : undefined }, select: { id: true } });
+  if (taken) throw new UserError(`Die Adresse „${slug}“ gehört schon zu einem anderen Meeting-Typ.`);
 }
 
 export const createEventType = formAction(async (formData: FormData) => {
-  const { org, user } = await requireManager();
-  const { data, hostIds, hostSettings } = parseEventTypeForm(formData);
-  const hosts = await validHostIds(org.id, hostIds, user.id);
-  if (await db.eventType.findFirst({ where: { organizationId: org.id, slug: data.slug } })) {
-    throw new UserError(`Das URL-Kürzel "${data.slug}" ist schon vergeben.`);
-  }
-  await db.eventType.create({
-    data: {
-      ...data,
-      organizationId: org.id,
-      hosts: { create: hosts.map((userId) => ({ userId, ...(hostSettings[userId] ?? {}) })) },
-    },
-  });
+  const { org } = await requireManager();
+  const { data, hosts } = parseEventTypeForm(formData);
+  await checkHosts(org.id, hosts);
+  await checkSlug(org.id, data.slug);
+  await db.eventType.create({ data: { ...data, organizationId: org.id, hosts: { create: hosts } } });
   revalidatePath("/dashboard");
   redirect("/dashboard");
 });
 
 export const updateEventType = formAction(async (id: string, formData: FormData) => {
-  const { org, user } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null } });
+  const { org } = await requireManager();
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { id: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
-  const { data, hostIds, hostSettings } = parseEventTypeForm(formData);
-  const hosts = await validHostIds(org.id, hostIds, user.id);
-  const taken = await db.eventType.findFirst({ where: { organizationId: org.id, slug: data.slug, id: { not: id } }, select: { id: true } });
-  if (taken) throw new UserError(`Das URL-Kürzel "${data.slug}" ist schon vergeben.`);
+  const { data, hosts } = parseEventTypeForm(formData);
+  await checkHosts(org.id, hosts);
+  await checkSlug(org.id, data.slug, id);
   await db.$transaction([
     db.eventType.update({ where: { id }, data }),
-    db.eventTypeHost.deleteMany({ where: { eventTypeId: id, userId: { notIn: hosts } } }),
-    ...hosts.map((userId) =>
+    db.eventTypeHost.deleteMany({ where: { eventTypeId: id, userId: { notIn: hosts.map((h) => h.userId) } } }),
+    ...hosts.map((host) =>
       db.eventTypeHost.upsert({
-        where: { eventTypeId_userId: { eventTypeId: id, userId } },
-        create: { eventTypeId: id, userId, ...(hostSettings[userId] ?? {}) },
-        update: { ...(hostSettings[userId] ?? {}) },
+        where: { eventTypeId_userId: { eventTypeId: id, userId: host.userId } },
+        create: { eventTypeId: id, ...host },
+        update: host,
       }),
     ),
   ]);
+  revalidatePath("/dashboard", "layout");
+  return "Gespeichert";
+});
+
+/** Legt eine ausgeblendete Kopie an und öffnet sie zum Bearbeiten */
+export const duplicateEventType = formAction(async (id: string, _formData: FormData) => {
+  const { org } = await requireManager();
+  const original = await db.eventType.findFirst({
+    where: { id, organizationId: org.id, archivedAt: null },
+    omit: { id: true, createdAt: true, archivedAt: true },
+    include: { hosts: { select: { userId: true, required: true, weight: true } } },
+  });
+  if (!original) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
+  const slugs = new Set((await db.eventType.findMany({ where: { organizationId: org.id }, select: { slug: true } })).map((e) => e.slug));
+  const base = `${original.slug.slice(0, 32)}-kopie`;
+  let slug = base;
+  for (let n = 2; slugs.has(slug); n++) slug = `${base}-${n}`;
+  const copy = await db.eventType.create({
+    data: {
+      ...original,
+      title: `${original.title.slice(0, 110)} (Kopie)`,
+      slug,
+      active: false,
+      negotiation: original.negotiation ?? undefined,
+      intake: original.intake ?? undefined,
+      hosts: { create: original.hosts },
+    },
+  });
   revalidatePath("/dashboard");
-  redirect("/dashboard");
+  redirect(`/dashboard/event-types/${copy.id}`);
 });
 
 /** Löscht einen Meeting-Typ. Gibt es schon Buchungen, wird er nur unsichtbar, damit Übersicht und Statistik vollständig bleiben. */

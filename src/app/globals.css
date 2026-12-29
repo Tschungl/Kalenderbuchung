@@ -13,6 +13,8 @@
   --color-muted: #5f6e67;
   --color-line: #dce3df;
   --color-line-strong: #b9c5bf;
+  /* Rahmen von Eingabefeldern: mindestens 3:1 zum Hintergrund */
+  --color-field: #84948c;
   --color-accent: #17604b;
   --color-on-accent: #ffffff;
   --color-accent-text: #17604b;
@@ -23,10 +25,55 @@
   --color-warn: #8a5a00;
   --color-warn-wash: #fcf1d6;
   --color-bad: #b3261e;
+  --color-on-bad: #ffffff;
   --color-bad-wash: #fbe9e7;
   --font-sans: var(--font-hanken), "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --radius-control: 0.625rem;
   --radius-panel: 1rem;
+}
+
+/* Dunkle Fassung der Grundfarben: für Buchungsseiten mit dunklem Hintergrund und für die App, wenn das Gerät dunkel eingestellt ist */
+@utility dark-colors {
+  --color-surface: #171f1c;
+  --color-raised: #1f2926;
+  --color-ink: #ecf2ef;
+  --color-soft: #c0ccc7;
+  --color-muted: #98a8a1;
+  --color-line: #2a3632;
+  --color-line-strong: #475750;
+  --color-field: #5d6f67;
+  --color-good: #7bd6a0;
+  --color-good-wash: #17352a;
+  --color-warn: #f1c768;
+  --color-warn-wash: #3a2f14;
+  --color-bad: #ff9d94;
+  --color-on-bad: #2b0d0a;
+  --color-bad-wash: #3d1f1c;
+  color-scheme: dark;
+}
+@utility light-colors {
+  --color-surface: #ffffff;
+  --color-raised: #f7f9f8;
+  --color-ink: #15211c;
+  --color-soft: #46554e;
+  --color-muted: #5f6e67;
+  --color-line: #dce3df;
+  --color-line-strong: #b9c5bf;
+  --color-field: #84948c;
+  color-scheme: light;
+}
+/* „app“ steht an Dashboard, Anmeldung und Startseite. Buchungsseiten behalten die Farben, die die Organisation gewählt hat. */
+@media (prefers-color-scheme: dark) {
+  html:has(.app) {
+    @apply dark-colors;
+    --color-ground: #0f1513;
+    --color-accent: #26785e;
+    --color-accent-text: #7ccfb1;
+    --color-accent-wash: #1b342b;
+  }
+  .app .branded:not(.brand-dark) {
+    @apply light-colors;
+  }
 }
 
 @layer base {
@@ -105,7 +152,7 @@
   }
   .btn-danger {
     background-color: var(--color-bad);
-    color: #fff;
+    color: var(--color-on-bad);
   }
   .btn-sm {
     min-height: 2rem;
@@ -139,7 +186,7 @@
   .input {
     width: 100%;
     min-height: 2.5rem;
-    border: 1px solid var(--color-line-strong);
+    border: 1px solid var(--color-field);
     border-radius: min(var(--radius-control), 0.75rem);
     background-color: var(--color-surface);
     color: var(--color-ink);
@@ -163,6 +210,15 @@
     outline-offset: -1px;
     border-color: transparent;
   }
+  /* Pfeil kommt als Symbol aus <Select>, der vom Betriebssystem passt nicht zum Rest */
+  .select {
+    appearance: none;
+    padding-right: 2.25rem;
+    text-overflow: ellipsis;
+  }
+  .input:user-invalid {
+    border-color: var(--color-bad);
+  }
   .label {
     display: block;
     margin-bottom: 0.375rem;
@@ -175,6 +231,69 @@
     border-radius: var(--radius-panel);
     background-color: var(--color-surface);
     padding: 1.5rem;
+  }
+  .hint {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--color-muted);
+  }
+  /* Ein- und Ausschalter: <input type="checkbox" role="switch" class="switch"> */
+  .switch {
+    appearance: none;
+    position: relative;
+    width: 2.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background-color: var(--color-field);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: 0.1875rem auto auto 0.1875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 999px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgb(10 30 22 / 0.3);
+    transition: transform 0.15s;
+  }
+  .switch:checked {
+    background-color: var(--color-accent);
+  }
+  .switch:checked::before {
+    transform: translateX(1rem);
+  }
+  /* Auswahlkarte: Label mit Radio-Knopf oder Kästchen darin */
+  .choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 1px solid var(--color-field);
+    border-radius: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition:
+      border-color 0.12s,
+      background-color 0.12s;
+  }
+  .choice:hover {
+    border-color: var(--color-muted);
+  }
+  .choice:has(:checked) {
+    border-color: var(--color-accent-text);
+    background-color: var(--color-accent-wash);
+    box-shadow: inset 0 0 0 1px var(--color-accent-text);
+  }
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+  .choice :focus-visible {
+    outline: none;
   }
   .page-title {
     font-size: 1.75rem;
@@ -198,6 +317,79 @@
   }
 }
 
+/* Menüs und Blätter liegen als Popover über der Seite. Der Browser schließt sie bei Escape und beim Klick daneben. */
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 12rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.875rem;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 12px 32px -8px rgb(10 30 22 / 0.28);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.5rem;
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.menu-item:hover {
+  background-color: var(--color-accent-wash);
+}
+/* Rückfragen aus einem Menü heraus: Das Menü bleibt offen, sonst verschwände auch der Dialog darin */
+.menu:has(dialog[open]) {
+  visibility: hidden;
+}
+.menu dialog {
+  visibility: visible;
+}
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 85dvh;
+  margin: 0;
+  padding: 1rem 1rem 1.5rem;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 -12px 40px -8px rgb(10 30 22 / 0.3);
+}
+.sheet::backdrop {
+  background-color: rgb(10 30 22 / 0.35);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .menu:popover-open {
+    animation: menu-in 0.12s ease-out;
+  }
+  .sheet:popover-open {
+    animation: sheet-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 /* ---------- Gestaltete Buchungsseiten: Farben der Organisation überschreiben die Grundfarben ---------- */
 .branded {
   --color-accent: var(--brand);
@@ -210,20 +402,7 @@
   color: var(--color-ink);
 }
 .brand-dark {
-  --color-surface: #18211f;
-  --color-raised: #202b28;
-  --color-ink: #edf3f0;
-  --color-soft: #c3cfca;
-  --color-muted: #9aaaa3;
-  --color-line: #2d3a36;
-  --color-line-strong: #4a5a54;
-  --color-good: #7bd6a0;
-  --color-good-wash: #17352a;
-  --color-warn: #f1c768;
-  --color-warn-wash: #3a2f14;
-  --color-bad: #ff9d94;
-  --color-bad-wash: #3d1f1c;
-  color-scheme: dark;
+  @apply dark-colors;
 }
 
 /* Buchungskarte: links der Terminzettel in Markenfarbe, rechts der Kalender */
@@ -304,6 +483,15 @@
   height: 0.3125rem;
   border-radius: 999px;
   background-color: currentColor;
+}
+@media (min-width: 640px) {
+  .time-list {
+    max-height: 27rem;
+    overflow-y: auto;
+    padding: 0 0.25rem 2.5rem 0;
+    /* Weicher Rand unten: zeigt, dass es weitergeht. Der Abstand darunter hält die letzte Zeit frei davon. */
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent);
+  }
 }
 .slot-btn {
   width: 100%;

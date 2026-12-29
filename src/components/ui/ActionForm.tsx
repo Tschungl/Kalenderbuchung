@@ -57,14 +57,14 @@ export function ActionForm({
   );
 }
 
-export function FormMessage() {
+export function FormMessage({ className = "basis-full" }: { className?: string }) {
   const { state, pending } = useContext(FormContext);
   if (!state || pending) return null;
   return (
     <p
       key={state.at}
       role={state.ok ? "status" : "alert"}
-      className={`step-in flex basis-full items-start gap-1.5 text-sm font-medium ${state.ok ? "text-good" : "text-bad"}`}
+      className={`step-in flex items-start gap-1.5 text-sm font-medium ${className} ${state.ok ? "text-good" : "text-bad"}`}
     >
       {state.ok && <Icon name="check" className="h-5 w-5" />}
       {state.message}

@@ -4,19 +4,14 @@ import { canManage, requireMember } from "@/lib/session";
 import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABEL } from "@/lib/integrations/webhooks";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Section } from "@/components/ui/Section";
 import { ApiKeyForm } from "./ApiKeyForm";
-import { CopyField } from "./CopyField";
+import { EmbedCode } from "./EmbedCode";
 import { PROVIDER_LABEL, providerFor } from "@/lib/calendar";
 import { readableSecret } from "@/lib/security/crypto";
 import { zoomEnabled } from "@/lib/zoom";
-import { createWebhook, deleteApiKey, disconnectZoomAction, deleteWebhook, saveReminders, testWebhook, toggleWebhook } from "./actions";
+import { createWebhook, deleteApiKey, disconnectZoomAction, deleteWebhook, testWebhook, toggleWebhook } from "./actions";
 
-const REMINDER_CHOICES = [10080, 2880, 1440, 240, 120, 60, 30, 15];
-function offsetLabel(min: number) {
-  if (min % 1440 === 0) return min === 1440 ? "1 Tag" : `${min / 1440} Tage`;
-  if (min % 60 === 0) return min === 60 ? "1 Stunde" : `${min / 60} Stunden`;
-  return `${min} Minuten`;
-}
 const dt = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
 
 export const metadata = { title: "Integrationen" };
@@ -41,26 +36,15 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     manager ? db.apiKey.findMany({ where: { organizationId: org.id }, orderBy: { createdAt: "asc" } }) : [],
   ]);
   const base = appUrl();
-  const firstEvent = eventTypes[0]?.slug ?? "meeting-typ";
-  const scriptSnippet = `<div data-kalender="${org.slug}/${firstEvent}"></div>\n<script src="${base}/embed.js" async></script>`;
-  const iframeSnippet = `<iframe src="${base}/embed/${org.slug}/${firstEvent}" style="width:100%;min-height:700px;border:0" loading="lazy"></iframe>`;
-  const buttonSnippet = `<a href="${base}/${org.slug}/${firstEvent}" data-kalender-popup>Termin buchen</a>\n<script src="${base}/embed.js" async></script>`;
 
   return (
     <div className="space-y-8">
       <h1 className="page-title">Integrationen</h1>
 
-      <section className="card space-y-4">
-        <div>
-          <h2 className="section-title">Videokonferenz</h2>
-          <p className="text-sm text-soft">
-            Pro Meeting-Typ wählst du unter „Ort“ Google Meet, Microsoft Teams oder Zoom. Der Link wird bei jeder Buchung
-            automatisch erzeugt, wenn dein Konto verbunden ist.
-          </p>
-        </div>
+      <Section title="Videokonferenz" text="Den Dienst wählst du pro Meeting-Typ unter „Ort“. Der Link entsteht bei jeder Buchung von selbst, wenn dein Konto verbunden ist.">
         {zoomStatus === "verbunden" && <p className="text-sm text-good">Zoom ist jetzt verbunden.</p>}
         {zoomStatus === "fehler" && <p className="text-sm text-bad">Zoom konnte nicht verbunden werden. Bitte erneut versuchen.</p>}
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-3 xl:grid-cols-3">
           <div className="rounded-lg border border-line p-4">
             <p className="font-medium">Google Meet</p>
             <p className="mt-1 text-sm text-soft">
@@ -98,63 +82,17 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           </div>
         </div>
         <p className="text-xs text-muted">Dein Kalender: {PROVIDER_LABEL[calendarProvider]}</p>
-      </section>
+      </Section>
 
-      <section className="card space-y-4">
-        <div>
-          <h2 className="section-title">Auf der eigenen Webseite einbinden</h2>
-          <p className="text-sm text-soft">
-            Einfach den Code in die Webseite kopieren. Die Höhe passt sich automatisch an. Den Meeting-Typ im Code bei Bedarf
-            austauschen{eventTypes.length > 1 ? `: ${eventTypes.map((e) => e.slug).join(", ")}` : ""}.
-          </p>
-        </div>
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div>
-            <p className="label">Eingebettet (empfohlen)</p>
-            <CopyField value={scriptSnippet} />
-          </div>
-          <div>
-            <p className="label">Als Button mit Popup</p>
-            <CopyField value={buttonSnippet} />
-          </div>
-          <div>
-            <p className="label">Reiner iframe</p>
-            <CopyField value={iframeSnippet} rows={4} />
-          </div>
-        </div>
-      </section>
-
-      <section className="card space-y-4">
-        <div>
-          <h2 className="section-title">Erinnerungen</h2>
-          <p className="text-sm text-soft">E-Mail an Kunden, Gäste und Gastgeber vor dem Termin.</p>
-        </div>
-        <ActionForm action={saveReminders} className="space-y-3">
-          <fieldset disabled={!manager} className="flex flex-wrap gap-4">
-            {REMINDER_CHOICES.map((m) => (
-              <label key={m} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="reminder" value={m} defaultChecked={org.reminderOffsetsMin.includes(m)} />
-                {offsetLabel(m)} vorher
-              </label>
-            ))}
-          </fieldset>
-          {manager && <SubmitButton className="btn-secondary">Speichern</SubmitButton>}
-        </ActionForm>
-      </section>
+      <Section title="Eigene Webseite" text="Den Code in die Webseite kopieren, fertig. Die Höhe passt sich von selbst an.">
+        <EmbedCode base={base} orgSlug={org.slug} events={eventTypes.map(({ slug, title }) => ({ slug, title }))} />
+      </Section>
 
       {!manager ? (
         <p className="text-sm text-muted">Webhooks und API-Schlüssel können nur Inhaber und Admins verwalten.</p>
       ) : (
         <>
-          <section className="card space-y-4">
-            <div>
-              <h2 className="section-title">Webhooks</h2>
-              <p className="text-sm text-soft">
-                Bei jedem Ereignis schicken wir ein signiertes JSON per POST an deine Adresse, z.B. für CRM, Zapier oder n8n.
-                Prüfen: HMAC-SHA256 über <code>{"<t>.<body>"}</code> mit dem Geheimnis, verglichen mit <code>v1</code> im
-                Header <code>X-Kalender-Signature</code>.
-              </p>
-            </div>
+          <Section title="Webhooks" text="Meldet jede Buchung sofort an andere Programme, z.B. an ein CRM, Zapier oder n8n.">
             {webhooks.map((h) => (
               <div key={h.id} className="rounded-lg border border-line p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,16 +147,16 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
               </div>
               <SubmitButton className="btn-secondary">Hinzufügen</SubmitButton>
             </ActionForm>
-          </section>
+            <p className="hint">
+              Jede Nachricht ist signiert: HMAC-SHA256 über <code>{"<t>.<body>"}</code> mit dem Geheimnis des Webhooks, zu vergleichen mit{" "}
+              <code>v1</code> in der Kopfzeile <code>X-Kalender-Signature</code>.
+            </p>
+          </Section>
 
-          <section className="card space-y-4">
-            <div>
-              <h2 className="section-title">API-Schlüssel</h2>
-              <p className="text-sm text-soft">
-                Für die REST-API unter <code>{base}/api/v1</code>: Meeting-Typen, freie Zeiten, Buchungen lesen, anlegen und
-                absagen. Aufruf mit <code>Authorization: Bearer kb_…</code>.
-              </p>
-            </div>
+          <Section title="API-Schlüssel" text="Damit lesen und buchen eigene Programme Termine über die REST-API.">
+            <p className="text-sm text-soft">
+              Adresse: <code className="[overflow-wrap:anywhere]">{base}/api/v1</code>, Anmeldung mit der Kopfzeile <code>Authorization: Bearer kb_…</code>
+            </p>
             {apiKeys.length > 0 && (
               <ul className="divide-y divide-line text-sm">
                 {apiKeys.map((k) => (
@@ -243,7 +181,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
               </ul>
             )}
             <ApiKeyForm />
-          </section>
+          </Section>
         </>
       )}
     </div>

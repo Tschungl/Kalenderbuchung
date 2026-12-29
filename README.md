@@ -28,7 +28,9 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Vorabfragen:** Pro Meeting-Typ legt der Gastgeber Fragen fest (Pflicht oder optional, z.B. „Wer aus der IT nimmt teil?“). Dann läuft jede Buchung über den Chat. Der Assistent klärt die Fragen, lädt genannte Personen mit ein und bucht erst, wenn alle Pflichtfragen beantwortet sind (prüft der Server). Die Antworten stehen im Kalender-Event, in der Buchungsübersicht und im Webhook.
 
 **Gestaltung und Ausbau**
-- Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo, Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
+- Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo (Datei auswählen genügt), Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
+- Impressum und Datenschutz am Ende jeder Buchungsseite verlinkt
+- Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts
 - Anrede der Kunden pro Organisation: Sie (Standard) oder Du, gilt für Buchungsseite, KI-Chat und Mails
 - Eigene Domain pro Organisation (z.B. `termine.firma.de`) mit automatischem HTTPS
 - Einbettung auf Firmenwebseiten (Skript, Popup-Button oder iframe)
@@ -43,6 +45,13 @@ npm install
 npx prisma migrate dev
 npm run dev                   # http://localhost:3000
 npm test                      # Tests (mit DATABASE_URL auch die Datenbank-Tests)
+```
+
+Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft und der Mailserver sind dabei simuliert, die Datenbank ist echt:
+
+```bash
+npx playwright install chromium   # einmalig
+npm run build && npm run test:e2e
 ```
 
 Zum Ausprobieren ohne Google-Zugang: `DEMO_CALENDAR=1` setzen. Dann gibt es simulierte belegte Zeiten, und Buchungen bekommen einen Beispiel-Videolink. Nicht im echten Betrieb verwenden.
@@ -60,6 +69,7 @@ cp .env.example .env
 #   AUTH_SECRET und ENCRYPTION_KEY: je ein eigener Wert aus  openssl rand -base64 32
 #   POSTGRES_PASSWORD: eigenes Passwort, vor dem ersten Start
 #   APP_BIND=127.0.0.1
+#   IMPRINT_URL und PRIVACY_URL: Impressum und Datenschutz des Betreibers für Startseite und Anmeldung
 #   Google- (und optional Microsoft-)Zugangsdaten, SMTP, ANTHROPIC_API_KEY
 docker compose --profile proxy up -d --build
 ```
@@ -113,7 +123,7 @@ Danach verbindet jeder Gastgeber sein Zoom-Konto unter Dashboard → Integration
 
 ## Eigene Domains
 
-Im Dashboard unter „Gestaltung“ trägt eine Organisation ihre Domain ein (z.B. `termine.firma.de`) und legt beim Domain-Anbieter zwei Einträge an:
+Im Dashboard unter „Einstellungen“ trägt eine Organisation ihre Domain ein (z.B. `termine.firma.de`) und legt beim Domain-Anbieter zwei Einträge an:
 
 | Typ | Name | Wert |
 | --- | --- | --- |
@@ -192,7 +202,9 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
 | `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |
-| `src/components/ui` | Wiederverwendete Bausteine (Icons, Formulare, Rückfrage-Dialog) |
+| `src/components/ui` | Wiederverwendete Bausteine (Icons, Formulare, Menüs, Rückfrage-Dialog) |
+| `src/app/globals.css` | Farben, Schrift und Grundformen für hell, dunkel und Buchungsseiten in Kundenfarben |
+| `e2e` | Browser-Tests, in `e2e/support` die simulierten Dienste |
 | `src/app/[org]`, `src/app/site`, `src/app/embed` | Öffentliche Buchungsseiten (normal, eigene Domain, eingebettet) |
 | `src/app/api` | Interne API, `api/v1` (öffentliche API) |
 | `public/embed.js` | Einbettungsskript |
@@ -200,7 +212,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 
 ## Qualität
 
-GitHub Actions prüft bei jedem Push und Pull Request: Typen, Lint, alle Tests gegen eine echte PostgreSQL, Next.js-Build und Docker-Image.
+GitHub Actions prüft bei jedem Push und Pull Request: Typen, Lint, alle Tests gegen eine echte PostgreSQL, Next.js-Build, die Browser-Tests und das Docker-Image.
 
 ## Mögliche Erweiterungen
 

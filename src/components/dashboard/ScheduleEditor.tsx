@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Icon } from "@/components/ui/Icon";
+import { SaveBar } from "@/components/ui/SaveBar";
+import { Select } from "@/components/ui/Select";
+import { useZoneOptions } from "@/components/ui/ZoneOptions";
 import type { TimeRange, WeeklyHours } from "@/lib/availability";
 import type { ActionState } from "@/lib/formAction";
 import type { Exception } from "@/lib/schedule";
@@ -24,27 +27,27 @@ function nextRange(ranges: TimeRange[]): TimeRange {
 
 export function ScheduleEditor({
   action,
-  timeZone,
-  timeZones,
+  timeZone: savedZone,
   weekly: savedWeekly,
   exceptions: savedExceptions,
   today,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   timeZone: string;
-  timeZones: string[];
   weekly: WeeklyHours;
   exceptions: Exception[];
   today: string;
 }) {
   const [weekly, setWeekly] = useState(savedWeekly);
   const [exceptions, setExceptions] = useState(savedExceptions);
+  const [timeZone, setTimeZone] = useState(savedZone);
+  const zones = useZoneOptions(timeZone);
   const setDay = (day: keyof WeeklyHours, ranges: TimeRange[]) => setWeekly((w) => ({ ...w, [day]: ranges }));
   const updateException = (i: number, change: Partial<Exception>) =>
     setExceptions((all) => all.map((e, j) => (j === i ? { ...e, ...change } : e)));
 
   return (
-    <ActionForm action={action} className="space-y-6">
+    <ActionForm action={action} hideMessage className="space-y-6">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
       <input type="hidden" name="exceptions" value={JSON.stringify(exceptions)} />
 
@@ -53,9 +56,9 @@ export function ScheduleEditor({
           <h2 className="section-title">Wochenzeiten</h2>
           <label className="flex items-center gap-2 text-sm text-soft">
             Zeitzone
-            <select className="input w-auto" name="timeZone" defaultValue={timeZone}>
-              {timeZones.map((z) => <option key={z}>{z}</option>)}
-            </select>
+            <Select className="w-48" name="timeZone" value={timeZone} onPointerDown={zones.open} onFocus={zones.open} onChange={(e) => setTimeZone(e.target.value)}>
+              {zones.options}
+            </Select>
           </label>
         </div>
         <div className="divide-y divide-line">
@@ -107,15 +110,15 @@ export function ScheduleEditor({
               bis
               <input type="date" aria-label="Letzter Tag" className="input w-auto" min={e.from} required value={e.to} onChange={(ev) => updateException(i, { to: ev.target.value })} />
             </div>
-            <select
-              className="input w-auto"
+            <Select
+              className="w-44"
               aria-label="Art der Ausnahme"
               value={e.intervals.length ? "zeiten" : "frei"}
               onChange={(ev) => updateException(i, { intervals: ev.target.value === "zeiten" ? [DEFAULT_RANGE] : [] })}
             >
               <option value="frei">Nicht verfügbar</option>
               <option value="zeiten">Andere Zeiten</option>
-            </select>
+            </Select>
             {e.intervals.length > 0 && <Ranges label="Ausnahme" ranges={e.intervals} onChange={(intervals) => updateException(i, { intervals })} />}
             <button type="button" className="btn-icon ml-auto" aria-label="Ausnahme entfernen" onClick={() => setExceptions((all) => all.filter((_, j) => j !== i))}>
               <Icon name="close" className="h-4 w-4" />
@@ -128,7 +131,9 @@ export function ScheduleEditor({
         </button>
       </section>
 
-      <SubmitButton busy="Wird gespeichert…">Verfügbarkeit speichern</SubmitButton>
+      <SaveBar>
+        <SubmitButton busy="Wird gespeichert…">Verfügbarkeit speichern</SubmitButton>
+      </SaveBar>
     </ActionForm>
   );
 }

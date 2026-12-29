@@ -14,7 +14,7 @@ export type Branding = {
   salutation: string;
 };
 
-const FONTS: Record<string, string> = {
+export const FONT_FAMILY: Record<string, string> = {
   sans: "var(--font-sans)",
   serif: '"Source Serif 4 Variable", Georgia, Cambria, serif',
   rounded: '"Nunito Variable", ui-rounded, system-ui, sans-serif',
@@ -84,7 +84,7 @@ export function brandingStyle(b: Pick<Branding, "brandColor" | "fontStyle" | "bu
       "--brand-wash": wash,
       "--brand-radius": RADIUS[b.buttonStyle] ?? RADIUS.rounded,
       "--page": dark ? "#0e1513" : b.pageTheme === "tinted" ? tint(b.brandColor, 0.12) : "#f2f5f3",
-      fontFamily: FONTS[b.fontStyle] ?? FONTS.sans,
+      fontFamily: FONT_FAMILY[b.fontStyle] ?? FONT_FAMILY.sans,
       minHeight: "100vh",
     } as React.CSSProperties,
   };

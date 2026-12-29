@@ -97,7 +97,7 @@ export function TimePicker({
             }}
             onDay={pickDay}
           />
-          <TimeZoneSelect label={zoneLabel} value={timeZone} onChange={setChosenZone} />
+          <TimeZoneSelect label={zoneLabel} value={timeZone} now={loadedAt} onChange={setChosenZone} />
         </>
       }
       times={

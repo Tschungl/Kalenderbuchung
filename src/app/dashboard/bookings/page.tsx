@@ -1,11 +1,9 @@
 import type { Prisma } from "@prisma/client";
+import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
-import { CancelBooking } from "@/components/dashboard/CancelBooking";
-import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { earliestStart } from "@/lib/availability";
 import { db } from "@/lib/db";
-import { formatDateTime } from "@/lib/mail";
 import { canManage, requireMember } from "@/lib/session";
 
 export const metadata = { title: "Buchungen" };
@@ -66,21 +64,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           <WarmLink href={link({ zeit: "kommend" })} aria-current={!past ? "page" : undefined} className={tab(!past)}>Kommend</WarmLink>
           <WarmLink href={link({ zeit: "vergangen" })} aria-current={past ? "page" : undefined} className={tab(past)}>Vergangen</WarmLink>
         </div>
-        <form className="flex flex-1 flex-wrap gap-2 sm:justify-end" action="/dashboard/bookings">
-          <input type="hidden" name="zeit" value={zeit} />
-          {hosts.length > 1 && (
-            <select name="host" defaultValue={host} aria-label="Gastgeber" className="input w-auto">
-              <option value="">Alle Gastgeber</option>
-              {hosts.map((h) => (
-                <option key={h.id} value={h.id}>{h.name ?? h.email}</option>
-              ))}
-            </select>
-          )}
-          <input type="search" name="suche" defaultValue={query} placeholder="Name oder E-Mail" aria-label="Kunden suchen" className="input w-48 flex-1 sm:flex-none" />
-          <button className="btn-secondary" aria-label="Filtern und suchen">
-            <Icon name="search" className="h-4 w-4" />
-          </button>
-        </form>
+        <BookingFilter past={past} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
       </div>
 
       {groupBookingsByDay(bookings, user.timeZone).map((g) => (
@@ -92,15 +76,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                 key={b.id}
                 booking={b}
                 timeZone={user.timeZone}
-                showHost
-                action={
-                  b.startTime > now && (manager || b.hostId === user.id || b.coHostIds.includes(user.id)) ? (
-                    <CancelBooking
-                      id={b.id}
-                      label={`${b.eventType.title} mit ${b.attendees.find((a) => !a.isGuest)?.name ?? "dem Kunden"} am ${formatDateTime(b.startTime, user.timeZone)}`}
-                    />
-                  ) : undefined
-                }
+                details
+                editable={manager || b.hostId === user.id || b.coHostIds.includes(user.id)}
               />
             ))}
           </div>

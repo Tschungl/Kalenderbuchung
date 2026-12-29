@@ -14,7 +14,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const used = !!invitation.acceptedAt;
 
   return (
-    <main className="mx-auto max-w-md px-6 py-24">
+    <main className="app mx-auto max-w-md px-6 py-24">
       <div className="card space-y-4">
         <h1 className="text-2xl font-semibold">Einladung zu {invitation.organization.name}</h1>
         {expired || used ? (
