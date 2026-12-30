@@ -13,6 +13,9 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 // Die Warteschlange gilt für die ganze Datenbank, die sich gleichzeitig laufende Tests teilen
 const jobs = vi.hoisted(() => ({ runDueJobs: vi.fn(async () => 2) }));
 vi.mock("@/lib/jobs", async (orig) => ({ ...(await orig<typeof import("@/lib/jobs")>()), ...jobs }));
+// Genauso der Kalenderabgleich: Er sähe sonst auch die Termine der anderen Tests durch
+const calendars = vi.hoisted(() => ({ askAboutDeclined: vi.fn(async () => 0), askAboutGone: vi.fn(async () => 0), syncCalendars: vi.fn(async () => 0) }));
+vi.mock("@/lib/calendarSync", async (orig) => ({ ...(await orig<typeof import("@/lib/calendarSync")>()), ...calendars }));
 
 describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
   const { db } = await import("@/lib/db");
@@ -166,6 +169,7 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     expect((await call()).status).toBe(401);
     expect((await call("falsch")).status).toBe(401);
     expect(await (await call("richtig-richtig-richtig")).json()).toMatchObject({ retried: 2 });
+    expect(calendars.syncCalendars).toHaveBeenCalledOnce();
     vi.stubEnv("CRON_SECRET", "");
     expect((await call("")).status).toBe(401);
     vi.unstubAllEnvs();
