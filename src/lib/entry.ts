@@ -1,5 +1,6 @@
 import type { Language, SchedulingMode } from "@prisma/client";
 import { auth } from "@/auth";
+import { at, noteBooking } from "@/lib/activity";
 import { answersFrom } from "@/lib/answersFrom";
 import { MAX_PERIOD_DAYS, withDuration } from "@/lib/bookable";
 import { createBooking, rescheduleBooking } from "@/lib/booking";
@@ -199,7 +200,11 @@ export async function enterBooking(form: FormData, who: { organizationId: string
       { approved: true, enteredBy: by, onlyHosts: et.sessionsOf, answers, maxGuests: participants.length, seriesId },
     );
   const [first] = starts;
-  return explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(starts, by, enter) : { booking: await enter(first), missing: [] }));
+  const entered = await explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(starts, by, enter) : { booking: await enter(first), missing: [] }));
+  const { booking, missing } = entered;
+  const count = starts.length - missing.length;
+  await noteBooking(booking, by, `hat ${count > 1 ? `eine Serie mit ${count} Terminen ab dem` : booking.groupId ? "einen Teilnehmer für den" : "einen Termin am"} ${at(booking.startTime)} eingetragen`);
+  return entered;
 }
 
 /** Mit fester Sprache am Meeting-Typ oder in der Organisation gibt es nichts zu wählen. */

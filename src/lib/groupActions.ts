@@ -1,3 +1,4 @@
+import { at, noteBooking } from "@/lib/activity";
 import { collides } from "@/lib/availability";
 import { bookingsSharing, cleanupJobs, closeMoveRequests, enterInCalendar, giveBackTurn, hostsOf, mailJobsForAll, movedJobs, seatsJob, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
@@ -24,7 +25,7 @@ export async function cancelGroup(booking: BookingDetails, { by, reason }: { by:
     const bookings = await bookingsSharing(booking, tx);
     const [first] = bookings;
     // Jemand anderes war schneller
-    if (!first) return [];
+    if (!first) return null;
     await tx.booking.updateMany({ where: { id: { in: bookings.map((b) => b.id) } }, data: change });
     await giveBackTurn(tx, first);
     for (const b of bookings) await closeMoveRequests(tx, b, "HOST");
@@ -35,8 +36,10 @@ export async function cancelGroup(booking: BookingDetails, { by, reason }: { by:
       ...(await webhookJobs(tx, booking.organizationId, cancelled.map((b) => ({ event: "booking.cancelled", data: bookingPayload(b) })))),
     ]);
   });
+  if (!jobIds) return;
   for (const { id } of hosts) forgetBusy(id);
   await runSoon(jobIds);
+  await noteBooking(booking, by, `hat den Termin am ${at(booking.startTime)} für alle abgesagt`);
 }
 
 /** Der Meeting-Typ mit genau den Gastgebern, die diesen Termin halten. Dazukommen lässt sich beim Verschieben nirgends, deshalb ohne Plätze. */
@@ -128,4 +131,5 @@ export async function moveGroup(booking: BookingDetails, start: Date, by: Actor)
   }
   hostIds.forEach(forgetBusy);
   await runSoon(jobIds);
+  await noteBooking(booking, by, `hat den Termin vom ${at(startTime)} auf den ${at(start)} verschoben`);
 }

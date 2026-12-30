@@ -1,4 +1,5 @@
 import type { Booking, Prisma } from "@prisma/client";
+import { IN_CALENDAR, at, note } from "@/lib/activity";
 import { appUrl } from "@/lib/appUrl";
 import { bookingsSharing, cleanupJobs, complete, movedJobs, type BookingDetails } from "@/lib/bookingEffects";
 import { forgetBusy } from "@/lib/busyCache";
@@ -169,11 +170,13 @@ async function adopt(old: Entry, startTime: Date, endTime: Date, now: Date) {
     // Eine andere Dauer oder ein Eintrag im Nachhinein geht nur den Kalender des Gastgebers etwas an
     const moved = startTime.getTime() !== old.startTime.getTime();
     const jobs = moved ? await movedJobs(tx, bookings, old.startTime, { inCalendar: true, now, tell: startTime > now }) : [];
-    return { bookings, jobIds: await enqueue(tx, bookings[0].organizationId, jobs) };
+    return { first: bookings[0], moved, jobIds: await enqueue(tx, bookings[0].organizationId, jobs) };
   });
   if (!done) return false;
-  for (const id of [done.bookings[0].hostId, ...done.bookings[0].coHostIds]) forgetBusy(id);
-  await runSoon(done.jobIds);
+  const { first, moved, jobIds } = done;
+  for (const id of [first.hostId, ...first.coHostIds]) forgetBusy(id);
+  await runSoon(jobIds);
+  if (moved) await note(first.organizationId, IN_CALENDAR, { area: "termine", text: `wurde der Termin vom ${at(old.startTime)} auf den ${at(startTime)} verschoben`, bookingId: old.groupId ?? old.id });
   return true;
 }
 

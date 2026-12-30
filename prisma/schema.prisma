@@ -59,6 +59,7 @@ model Organization {
   webhooks     Webhook[]
   apiKeys      ApiKey[]
   logo         OrganizationLogo?
+  activity     Activity[]
 }
 
 // Hochgeladenes Logo. Eigene Tabelle, damit die Organisation überall ohne das Bild geladen wird.
@@ -455,6 +456,27 @@ model Job {
 
   @@index([failedAt, runAt])
   @@index([organizationId, failedAt])
+}
+
+// Protokoll: wer in der Organisation was geändert hat (siehe src/lib/activity.ts). Namen von Kunden stehen nie darin.
+model Activity {
+  id             Int          @id @default(autoincrement())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  at             DateTime     @default(now())
+  // Bereich, nach dem sich filtern lässt, z.B. "team"
+  area           String
+  // Wer es war. Ohne Konto, z.B. über die Schnittstelle, steht es in actor.
+  userId         String?
+  actor          String?
+  // Satz ohne den Namen davor. {0}, {1} … stehen für die Personen in people.
+  text           String
+  people         String[]
+  // Termin oder Gruppe, um die es geht
+  bookingId      String?
+
+  @@index([organizationId, id])
+  @@index([bookingId])
 }
 
 // ---------- KI-Verhandlung ----------

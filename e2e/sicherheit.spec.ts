@@ -39,7 +39,7 @@ test("Unsinnige Adressen führen auch angemeldet nie zu einem Serverfehler", asy
   const urls = ODD.flatMap((odd) => [
     `/dashboard/bookings/${odd}`, `/dashboard/bookings?zeit=woche&ab=${odd}&host=${odd}`, `/dashboard/abwesenheit?person=${odd}&von=${odd}&bis=${odd}`, `/dashboard/bookings/${odd}/uebergeben`, `/dashboard/kunden/${odd}`, `/dashboard/kunden/${odd}/auskunft`, `/dashboard/event-types/${odd}`,
     `/dashboard/bookings?host=${odd}&zeit=${odd}&suche=${odd}&anzahl=${odd}`, `/dashboard/bookings/export?host=${odd}&zeit=${odd}&suche=${odd}`,
-    `/dashboard/kunden?suche=${odd}&anzahl=${odd}`, `/dashboard/statistik?tage=${odd}`, `/dashboard/integrationen?zoom=${odd}`,
+    `/dashboard/kunden?suche=${odd}&anzahl=${odd}`, `/dashboard/statistik?tage=${odd}`, `/dashboard/integrationen?zoom=${odd}`, `/dashboard/protokoll?bereich=${odd}&wer=${odd}&anzahl=${odd}`,
   ]);
   const answers = await Promise.all(urls.map(async (url) => ({ url: url.slice(0, 100), status: (await page.request.get(url)).status() })));
   expect(answers.filter(({ status }) => status >= 500)).toEqual([]);

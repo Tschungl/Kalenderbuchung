@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { at, noteBooking } from "@/lib/activity";
 import { UserError, formAction } from "@/lib/formAction";
 import { confirmRequest, declineRequest, findRequest } from "@/lib/requests";
 import { editorOf } from "@/lib/session";
@@ -20,6 +21,7 @@ async function shownRequest(token: string, formData: FormData) {
 export const acceptRequest = formAction(async (token: string, formData: FormData) => {
   const { request, by } = await shownRequest(token, formData);
   await confirmRequest(request, by);
+  await noteBooking(request, by, `hat die Anfrage für den ${at(request.startTime)} bestätigt`);
   revalidatePath("/", "layout");
   return "Termin bestätigt";
 });
@@ -27,6 +29,7 @@ export const acceptRequest = formAction(async (token: string, formData: FormData
 export const refuseRequest = formAction(async (token: string, formData: FormData) => {
   const { request, by } = await shownRequest(token, formData);
   await declineRequest(request, { closedBy: "HOST", by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
+  await noteBooking(request, by, `hat die Anfrage für den ${at(request.startTime)} abgelehnt`);
   revalidatePath("/", "layout");
   return "Anfrage abgelehnt";
 });

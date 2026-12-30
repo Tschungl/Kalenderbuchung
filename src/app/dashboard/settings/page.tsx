@@ -1,6 +1,7 @@
 import { DomainSettings } from "@/components/DomainSettings";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Icon } from "@/components/ui/Icon";
 import { Section } from "@/components/ui/Section";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
@@ -120,6 +121,15 @@ export default async function SettingsPage() {
       </Section>
 
       <DomainSettings customDomain={org.customDomain} domainToken={org.domainToken} domainVerifiedAt={org.domainVerifiedAt} manager={manager} />
+
+      {manager && (
+        <Section id="protokoll" title="Protokoll" text="Wer im Team was geändert hat. Hilft, wenn plötzlich etwas anders ist.">
+          <WarmLink href="/dashboard/protokoll" className="btn-secondary">
+            <Icon name="clock" className="h-4 w-4" />
+            Protokoll ansehen
+          </WarmLink>
+        </Section>
+      )}
 
       {maySignUp(user) && (
         <Section title="Weitere Organisation" text="Für eine zweite Firma mit eigener Buchungsseite, eigenem Team und eigener Gestaltung.">

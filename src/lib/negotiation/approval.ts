@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
+import { at, noteBooking } from "@/lib/activity";
 import { appUrl } from "@/lib/appUrl";
 import { createBooking } from "@/lib/booking";
+import type { Actor } from "@/lib/bookingMails";
 import { db } from "@/lib/db";
 import { intakeActive, parseIntake, storedAnswers, type IntakeAnswer, type Participant } from "@/lib/intake";
 import { enqueueAndRun } from "@/lib/jobs";
@@ -27,8 +29,8 @@ async function addSystemNote(negotiationId: string, transcript: unknown, text: s
 /** Ergebnis einer Freigabe. Die Seite zeigt dazu einen festen Text, nie Text aus der Adresszeile. */
 export type ApprovalResult = "gebucht" | "abgelehnt" | "belegt" | "erledigt";
 
-/** Gastgeber gibt eine Ausnahmezeit frei oder lehnt sie ab. */
-export async function decideApproval(approvalToken: string, approve: boolean): Promise<ApprovalResult> {
+/** Gastgeber gibt eine Ausnahmezeit frei oder lehnt sie ab. `by` fehlt, wenn niemand angemeldet ist. */
+export async function decideApproval(approvalToken: string, approve: boolean, by?: Actor): Promise<ApprovalResult> {
   const neg = await db.negotiation.findUnique({ where: { approvalToken } });
   if (!neg || neg.status !== "AWAITING_APPROVAL" || !neg.pendingStart) {
     return "erledigt";
@@ -78,6 +80,7 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
         data: { status: "BOOKED", bookingId: booking.id },
       });
       await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(when));
+      await noteBooking(booking, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} freigegeben`);
       return "gebucht";
     } catch (err) {
       if (!(err instanceof CustomerError)) {
@@ -106,5 +109,6 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
     et.organization,
   );
   await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, replyTo: et.hosts[0]?.user.email ?? undefined, ...mail } }]);
+  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} abgelehnt`);
   return approve ? "belegt" : "abgelehnt";
 }

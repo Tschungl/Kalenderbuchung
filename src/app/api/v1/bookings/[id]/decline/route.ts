@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { at, noteBooking } from "@/lib/activity";
 import { noSuchBooking, withApiKey } from "@/lib/integrations/api";
 import { DeclineBody } from "@/lib/integrations/apiShapes";
 import { bookingPayload } from "@/lib/integrations/webhooks";
@@ -13,5 +14,7 @@ export const POST = withApiKey<Ctx>(async (req, org, { params }) => {
   if (!parsed.success) return NextResponse.json({ error: "Der Grund ist zu lang (höchstens 500 Zeichen)." }, { status: 400 });
   const request = await findRequest({ id: (await params).id, organizationId: org.id });
   if (!request) return noSuchBooking();
-  return NextResponse.json({ data: bookingPayload(await declineRequest(request, { closedBy: "HOST", reason: parsed.data.reason })) });
+  const declined = await declineRequest(request, { closedBy: "HOST", reason: parsed.data.reason });
+  await noteBooking(request, {}, `hat die Anfrage für den ${at(request.startTime)} abgelehnt`);
+  return NextResponse.json({ data: bookingPayload(declined) });
 });

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { Option } from "@/lib/absencePlan";
+import { at, noteBooking } from "@/lib/activity";
 import { fitsSchedule, mergeSpans, type Interval } from "@/lib/availability";
 import { bookingsSharing, cleanupJobs, enterInCalendar, giveBackTurn, mailJobsForAll, reassignedEvent, seatsJob, takeTurn, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
@@ -192,5 +193,6 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   }
   for (const host of [hostId, person.id]) forgetBusy(host);
   await runSoon(jobIds);
+  await noteBooking(booking, by, `hat den Termin am ${at(startTime)} von {0} an {1} übergeben`, [hostId, person.id]);
   return taken;
 }

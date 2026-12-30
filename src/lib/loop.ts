@@ -1,3 +1,4 @@
+import { KEPT_DAYS } from "@/lib/activity";
 import { checkCalendars, reportBrokenCalendars } from "@/lib/calendarCheck";
 import { askAboutGone, syncCalendars } from "@/lib/calendarSync";
 import { eraseExpired } from "@/lib/customerData";
@@ -35,6 +36,7 @@ export async function cleanUp(now = new Date()) {
   await db.webhookDelivery.deleteMany({ where: { createdAt: { lt: monthAgo } } });
   await db.job.deleteMany({ where: { failedAt: { lt: monthAgo } } });
   await db.invitation.deleteMany({ where: { acceptedAt: null, expiresAt: { lt: monthAgo } } });
+  await db.activity.deleteMany({ where: { at: { lt: new Date(now.getTime() - KEPT_DAYS * DAY) } } });
   const erased = await eraseExpired(now);
   if (erased.bookings || erased.negotiations) console.info(`[aufräumen] Kundendaten aus ${erased.bookings} Terminen und ${erased.negotiations} Gesprächen gelöscht`);
 }

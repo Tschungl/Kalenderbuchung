@@ -1,3 +1,4 @@
+import { note } from "@/lib/activity";
 import { knownAs } from "@/lib/addresses";
 import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
@@ -77,7 +78,7 @@ export async function acceptPendingInvitations(userId: string, email: string) {
 
 /** Jede Einladung gilt genau einmal, auch wenn zwei Personen den Link gleichzeitig benutzen. */
 export async function acceptInvitation(invitationId: string, userId: string) {
-  return db.$transaction(async (tx) => {
+  const membership = await db.$transaction(async (tx) => {
     const { count } = await tx.invitation.updateMany({
       where: { id: invitationId, acceptedAt: null, expiresAt: { gt: new Date() } },
       data: { acceptedAt: new Date() },
@@ -90,6 +91,8 @@ export async function acceptInvitation(invitationId: string, userId: string) {
       update: {},
     });
   });
+  if (membership) await note(membership.organizationId, { id: userId }, { area: "team", text: "ist dem Team beigetreten" });
+  return membership;
 }
 
 export const CURRENT_ORG_COOKIE = "current_org";

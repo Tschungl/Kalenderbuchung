@@ -100,6 +100,19 @@ export const formatDay = (day: string, locale: Locale = "de-DE") => {
   return locale === "de-DE" ? text : text.replaceAll(",", "");
 };
 
+/** Einträge einer Liste nach Tagen, mit Überschriften wie „Heute, Montag, 4. Januar“ */
+export function daysOf<T>(items: T[], timeOf: (item: T) => Date, timeZone: string) {
+  const today = dayInZone(Date.now(), timeZone);
+  const near: Record<string, string> = { [addDays(today, -1)]: "Gestern, ", [today]: "Heute, ", [addDays(today, 1)]: "Morgen, " };
+  const days: { day: string; label: string; items: T[] }[] = [];
+  for (const item of items) {
+    const day = dayInZone(timeOf(item).getTime(), timeZone);
+    if (days.at(-1)?.day !== day) days.push({ day, label: `${near[day] ?? ""}${formatDay(day)}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}`, items: [] });
+    days.at(-1)!.items.push(item);
+  }
+  return days;
+}
+
 /** „12.–24. Januar“, über den Jahreswechsel mit Jahreszahlen */
 export const formatPeriod = (from: string, until: string) =>
   dateFormat("de-DE", { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(utcNoon(from), utcNoon(until));

@@ -4,7 +4,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
 import { bookingPath, statusLabel } from "@/lib/bookingStatus";
-import { formatDay } from "@/lib/calendarGrid";
+import { daysOf } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { groupPath } from "@/lib/group";
 import { hasOneHost } from "@/lib/handover";
@@ -13,7 +13,7 @@ import { formatDateTime } from "@/lib/mail";
 import { phoneLink } from "@/lib/phone";
 import { seatsText } from "@/lib/seats";
 import { LANGUAGES } from "@/lib/texts/voice";
-import { dayInZone, formatTime } from "@/lib/zone";
+import { formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
 import { GoneEntry } from "./GoneEntry";
 
@@ -29,26 +29,6 @@ type RowBooking = Pick<
   enteredBy: { name: string | null; email: string | null } | null;
   attendees: { id: string; name: string; email: string | null; phone: string | null; isGuest: boolean }[];
 };
-
-const DAY_MS = 86_400_000;
-
-export function groupBookingsByDay<T extends { startTime: Date }>(bookings: T[], timeZone: string) {
-  const today = dayInZone(Date.now(), timeZone);
-  const tomorrow = dayInZone(Date.now() + DAY_MS, timeZone);
-  const groups: { day: string; label: string; bookings: T[] }[] = [];
-  for (const b of bookings) {
-    const day = dayInZone(b.startTime.getTime(), timeZone);
-    let group = groups[groups.length - 1];
-    if (group?.day !== day) {
-      const prefix = day === today ? "Heute, " : day === tomorrow ? "Morgen, " : "";
-      const year = day.slice(0, 4) !== today.slice(0, 4) ? ` ${day.slice(0, 4)}` : "";
-      group = { day, label: prefix + formatDay(day) + year, bookings: [] };
-      groups.push(group);
-    }
-    group.bookings.push(b);
-  }
-  return groups;
-}
 
 const SOON_MS = 60 * 60_000;
 
@@ -284,11 +264,11 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
 
 /** Termine nach Tagen, mit allen Angaben. `onlyHost`: Ändern lassen sich nur die eigenen dieser Person, sonst alle. */
 export function BookingDays({ bookings, timeZone, onlyHost, ...options }: { bookings: RowBooking[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer" | "loneHost">) {
-  return groupBookingsByDay(bookings, timeZone).map((g) => (
-    <section key={g.day}>
-      <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>
+  return daysOf(bookings, (b) => b.startTime, timeZone).map(({ day, label, items }) => (
+    <section key={day}>
+      <h2 className="mb-2 text-sm font-semibold text-soft">{label}</h2>
       <div className="card divide-y divide-line p-0">
-        {g.bookings.map((b) => (
+        {items.map((b) => (
           <BookingRow key={b.id} booking={b} timeZone={timeZone} details {...options} editable={!onlyHost || b.hostId === onlyHost || b.coHostIds.includes(onlyHost)} />
         ))}
       </div>

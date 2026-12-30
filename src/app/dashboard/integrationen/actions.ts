@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { alertOwners } from "@/lib/accessAlert";
+import { note } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { requireManager, requireMember } from "@/lib/session";
@@ -12,29 +14,40 @@ import { isPublicUrl } from "@/lib/security/outbound";
 import { take } from "@/lib/security/rateLimit";
 
 const PATH = "/dashboard/integrationen";
+const PAGE = { label: "Integrationen ansehen", path: PATH };
+
+/** Nur der Name des Servers: In der übrigen Adresse steckt bei manchen Diensten ein geheimer Schlüssel. */
+const serverOf = (url: string) => new URL(url).host;
 
 export const createWebhook = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const url = z.string().trim().url().max(500).parse(formData.get("url"));
   if (!isPublicUrl(url)) throw new UserError("Bitte eine öffentliche https-Adresse angeben.");
   const events = formData.getAll("events").map(String).filter((e) => (WEBHOOK_EVENTS as readonly string[]).includes(e));
   if (events.length === 0) throw new UserError("Mindestens ein Ereignis auswählen.");
   if ((await db.webhook.count({ where: { organizationId: org.id } })) >= 10) throw new UserError("Maximal 10 Webhooks.");
   await db.webhook.create({ data: { organizationId: org.id, url, events, secret: newWebhookSecret() } });
+  await note(org.id, user, { area: "integrationen", text: `hat einen Webhook an ${serverOf(url)} angelegt` });
+  await alertOwners(org, user, { title: "Neuer Webhook", text: `einen Webhook an ${serverOf(url)} angelegt. Er schickt Angaben zu Buchungen dorthin, auch Namen und Adressen der Kunden.`, page: PAGE, undo: "lösche den Webhook" });
   revalidatePath(PATH);
   return "Webhook angelegt";
 });
 
 export const toggleWebhook = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const hook = await db.webhook.findFirst({ where: { id, organizationId: org.id } });
-  if (hook) await db.webhook.update({ where: { id }, data: { active: !hook.active } });
+  if (hook) {
+    await db.webhook.update({ where: { id }, data: { active: !hook.active } });
+    await note(org.id, user, { area: "integrationen", text: `hat den Webhook an ${serverOf(hook.url)} ${hook.active ? "pausiert" : "wieder eingeschaltet"}` });
+  }
   revalidatePath(PATH);
 });
 
 export const deleteWebhook = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
-  await db.webhook.deleteMany({ where: { id, organizationId: org.id } });
+  const { org, user } = await requireManager();
+  const hook = await db.webhook.findFirst({ where: { id, organizationId: org.id }, select: { url: true } });
+  const { count } = await db.webhook.deleteMany({ where: { id, organizationId: org.id } });
+  if (hook && count) await note(org.id, user, { area: "integrationen", text: `hat den Webhook an ${serverOf(hook.url)} gelöscht` });
   revalidatePath(PATH);
 });
 
@@ -58,13 +71,17 @@ export async function createApiKey(_prev: NewKeyState, formData: FormData): Prom
   if (!name.success) return { error: "Bitte einen Namen angeben." };
   const { key, prefix, hash } = generateApiKey();
   await db.apiKey.create({ data: { organizationId: org.id, name: name.data, prefix, hash, createdById: user.id } });
+  await note(org.id, user, { area: "integrationen", text: `hat den API-Schlüssel „${name.data}“ angelegt` });
+  await alertOwners(org, user, { title: "Neuer API-Schlüssel", text: `den API-Schlüssel „${name.data}“ angelegt. Damit kann ein anderes Programm alle Buchungen und Kunden lesen, Termine buchen und absagen.`, page: PAGE, undo: "widerrufe den Schlüssel" });
   revalidatePath(PATH);
   return { key };
 }
 
 export const deleteApiKey = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
-  await db.apiKey.deleteMany({ where: { id, organizationId: org.id } });
+  const { org, user } = await requireManager();
+  const key = await db.apiKey.findFirst({ where: { id, organizationId: org.id }, select: { name: true } });
+  const { count } = await db.apiKey.deleteMany({ where: { id, organizationId: org.id } });
+  if (key && count) await note(org.id, user, { area: "integrationen", text: `hat den API-Schlüssel „${key.name}“ widerrufen` });
   revalidatePath(PATH);
 });
 

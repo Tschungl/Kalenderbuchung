@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { alertAboutRole } from "@/lib/accessAlert";
+import { note } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { appUrl } from "@/lib/appUrl";
@@ -11,6 +13,7 @@ import { sendMail } from "@/lib/mail";
 import { forTeam, renderMail } from "@/lib/mailLayout";
 import { lockMembers, ownerCount } from "@/lib/members";
 import { currentOrgCookie, uniqueOrgSlug } from "@/lib/org";
+import { ROLE_LABEL } from "@/lib/roles";
 import { take } from "@/lib/security/rateLimit";
 import { canManage, requireManager, requireMember } from "@/lib/session";
 import { maySignUp } from "@/lib/signup";
@@ -43,6 +46,8 @@ export const inviteMember = formAction(async (formData: FormData) => {
       expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 3600_000),
     },
   });
+  await note(org.id, user, { area: "team", text: `hat ${email} als ${ROLE_LABEL[role]} eingeladen` });
+  await alertAboutRole(org, user, { role, text: `${email} als ${ROLE_LABEL[role]} eingeladen`, undo: "zieh die Einladung zurück" });
   revalidatePath("/dashboard/team");
   const mail = renderMail(
     {
@@ -67,18 +72,21 @@ export const inviteMember = formAction(async (formData: FormData) => {
 });
 
 export const revokeInvitation = formAction(async (invitationId: string, _formData: FormData) => {
-  const { org } = await requireManager();
-  await db.invitation.deleteMany({ where: { id: invitationId, organizationId: org.id, acceptedAt: null } });
+  const { org, user } = await requireManager();
+  const open = { id: invitationId, organizationId: org.id, acceptedAt: null };
+  const invitation = await db.invitation.findFirst({ where: open, select: { email: true } });
+  const { count } = await db.invitation.deleteMany({ where: open });
+  if (count) await note(org.id, user, { area: "team", text: `hat die Einladung an ${invitation?.email} zurückgezogen` });
   revalidatePath("/dashboard/team");
   return "Einladung zurückgezogen";
 });
 
 export const changeRole = formAction(async (membershipId: string, formData: FormData) => {
-  const { org, membership: me } = await requireManager();
+  const { org, user, membership: me } = await requireManager();
   const role = RoleSchema.parse(formData.get("role"));
-  await db.$transaction(async (tx) => {
+  const target = await db.$transaction(async (tx) => {
     await lockMembers(tx, org.id);
-    const target = await tx.membership.findFirst({ where: { id: membershipId, organizationId: org.id } });
+    const target = await tx.membership.findFirst({ where: { id: membershipId, organizationId: org.id }, include: { user: { select: { name: true, email: true } } } });
     if (!target) throw new UserError("Diese Person ist nicht mehr im Team.");
     if ((target.role === "OWNER" || role === "OWNER") && me.role !== "OWNER") {
       throw new UserError("Nur Inhaber können Inhaber-Rollen ändern.");
@@ -87,7 +95,12 @@ export const changeRole = formAction(async (membershipId: string, formData: Form
       throw new UserError("Die Organisation braucht mindestens einen Inhaber.");
     }
     await tx.membership.update({ where: { id: target.id }, data: { role } });
+    return target;
   });
+  if (target.role !== role) {
+    await note(org.id, user, { area: "team", text: `hat die Rolle von {0} geändert: ${ROLE_LABEL[role]} statt ${ROLE_LABEL[target.role]}`, people: [target.userId] });
+    await alertAboutRole(org, user, { role, text: `${target.user.name ?? target.user.email} zum ${ROLE_LABEL[role]} gemacht`, undo: "ändere die Rolle zurück" });
+  }
   revalidatePath("/dashboard/team");
   return "Rolle geändert";
 });
@@ -108,8 +121,10 @@ export const removeMember = formAction(async (membershipId: string, _formData: F
     await tx.eventTypeHost.deleteMany({ where: { userId: found.userId, eventType: { organizationId: org.id } } });
     return tx.membership.delete({ where: { id: found.id } });
   });
+  const own = target.userId === me.userId;
+  await note(org.id, { id: me.userId }, { area: "team", text: own ? "hat das Team verlassen" : "hat {0} aus dem Team entfernt", people: own ? [] : [target.userId] });
   revalidatePath("/dashboard/team");
-  if (target.userId === me.userId) redirect("/dashboard");
+  if (own) redirect("/dashboard");
   return "Mitglied entfernt";
 });
 
@@ -129,7 +144,7 @@ const OrgSettings = z.object({
 });
 
 export const updateOrganization = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const data = OrgSettings.parse(Object.fromEntries(formData));
   let slug = slugify(data.slug);
   if (slug !== org.slug) slug = await uniqueOrgSlug(slug, org.id);
@@ -137,6 +152,8 @@ export const updateOrganization = formAction(async (formData: FormData) => {
     where: { id: org.id },
     data: { name: data.name, ...renamed(org, slug) },
   });
+  if (data.name !== org.name) await note(org.id, user, { area: "einstellungen", text: `hat die Organisation umbenannt: „${data.name}“ statt „${org.name}“` });
+  if (slug !== org.slug) await note(org.id, user, { area: "einstellungen", text: `hat die Adresse der Buchungsseite geändert: /${slug} statt /${org.slug}` });
   revalidatePath("/dashboard", "layout");
 });
 

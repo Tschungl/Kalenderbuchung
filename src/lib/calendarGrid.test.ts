@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { addDays, addMonths, firstDayToLoad, formatPeriod, formatView, groupByDay, isDay, isoWeekday, monthAfter, monthGrid, monthOf, monthView } from "./calendarGrid";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { addDays, addMonths, daysOf, firstDayToLoad, formatPeriod, formatView, groupByDay, isDay, isoWeekday, monthAfter, monthGrid, monthOf, monthView } from "./calendarGrid";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("Monatskalender", () => {
   it("beginnt die Woche am Montag und füllt ganze Wochen", () => {
@@ -62,6 +66,23 @@ describe("Monatskalender", () => {
   it("kennt nur Tage, die es gibt", () => {
     expect(["2028-02-29", "2027-12-31"].every(isDay)).toBe(true);
     expect(["2027-02-29", "2027-13-01", "2027-1-1", "27-01-01", "", " 2027-01-01", null, 20270101, ["2027-01-01"]].some(isDay)).toBe(false);
+  });
+
+  it("überschreibt die Tage einer Liste, die nahen mit Gestern, Heute und Morgen", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-30T23:30:00Z"), toFake: ["Date"] });
+    const times = ["2027-12-31T10:00:00Z", "2027-01-04T10:00:00Z", "2027-01-01T10:00:00Z", "2026-12-31T10:00:00Z", "2026-12-30T23:10:00Z", "2026-12-30T10:00:00Z", "2026-12-24T10:00:00Z"];
+    const list = (timeZone: string) => daysOf(times, (iso) => new Date(iso), timeZone).map(({ label, items }) => `${label}: ${items.length}`);
+    // In Berlin ist schon der 31.
+    expect(list("Europe/Berlin")).toEqual([
+      "Freitag, 31. Dezember 2027: 1",
+      "Montag, 4. Januar 2027: 1",
+      "Morgen, Freitag, 1. Januar 2027: 1",
+      "Heute, Donnerstag, 31. Dezember: 2",
+      "Gestern, Mittwoch, 30. Dezember: 1",
+      "Donnerstag, 24. Dezember: 1",
+    ]);
+    expect(list("UTC").slice(3, 5)).toEqual(["Morgen, Donnerstag, 31. Dezember: 1", "Heute, Mittwoch, 30. Dezember: 2"]);
+    expect(daysOf([], () => new Date(), "UTC")).toEqual([]);
   });
 
   it("schreibt Zeiträume kurz", () => {

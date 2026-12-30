@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { LOOK_FIELDS, changes, note } from "@/lib/activity";
 import { BUTTON_STYLES, FONT_STYLES, PAGE_THEMES } from "@/lib/branding";
 import { db } from "@/lib/db";
 import { formAction } from "@/lib/formAction";
@@ -23,25 +24,21 @@ const BrandingSchema = z.object({
 });
 
 export const updateBranding = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
-  const data = BrandingSchema.parse(Object.fromEntries(formData));
-  const image = data.logo && data.logo !== "entfernen" ? decodeLogo(data.logo) : null;
-  await db.organization.update({
-    where: { id: org.id },
-    data: {
-      brandColor: data.brandColor,
-      logoUrl: image ? await saveLogo(org.id, image) : data.logo ? null : undefined,
-      welcomeTitle: data.welcomeTitle || null,
-      welcomeText: data.welcomeText || null,
-      confirmationText: data.confirmationText || null,
-      fontStyle: data.fontStyle,
-      buttonStyle: data.buttonStyle,
-      pageTheme: data.pageTheme,
-      language: data.language === "BROWSER" ? null : data.language,
-      salutation: data.salutation,
-    },
-  });
-  if (data.logo === "entfernen") await db.organizationLogo.deleteMany({ where: { organizationId: org.id } });
+  const { org, user } = await requireManager();
+  const { logo, language, ...data } = BrandingSchema.parse(Object.fromEntries(formData));
+  const image = logo && logo !== "entfernen" ? decodeLogo(logo) : null;
+  const look = {
+    ...data,
+    logoUrl: image ? await saveLogo(org.id, image) : logo ? null : undefined,
+    welcomeTitle: data.welcomeTitle || null,
+    welcomeText: data.welcomeText || null,
+    confirmationText: data.confirmationText || null,
+    language: language === "BROWSER" ? null : language,
+  };
+  await db.organization.update({ where: { id: org.id }, data: look });
+  const changed = changes(LOOK_FIELDS, org, look);
+  if (changed) await note(org.id, user, { area: "einstellungen", text: `hat die Gestaltung geändert: ${changed}` });
+  if (logo === "entfernen") await db.organizationLogo.deleteMany({ where: { organizationId: org.id } });
   revalidatePath("/dashboard", "layout");
   revalidatePath(`/${org.slug}`, "layout");
 });

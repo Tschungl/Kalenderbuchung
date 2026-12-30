@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import type { Language, Prisma } from "@prisma/client";
+import { at, noteBooking } from "@/lib/activity";
 import { collides, isFull, rankRoundRobin } from "@/lib/availability";
 import {
   BOOKING_DETAILS,
@@ -326,7 +327,11 @@ export async function cancelBooking(manageToken: string, { by, reason, inSeries 
   if (!booking) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   if (isOver(booking)) return booking;
   const closedBy = by ? ("HOST" as const) : ("CUSTOMER" as const);
-  if (booking.status === "PENDING") return declineRequest(booking, { closedBy, by, reason });
+  if (booking.status === "PENDING") {
+    const declined = await declineRequest(booking, { closedBy, by, reason });
+    if (by) await noteBooking(booking, by, `hat die Anfrage für den ${at(booking.startTime)} abgelehnt`);
+    return declined;
+  }
   if (booking.startTime <= new Date()) throw new CustomerError((tx) => tx.bookingStarted);
   if (!by) checkDeadline(booking);
   const cancelReason = reason?.trim() || null;
@@ -338,7 +343,7 @@ export async function cancelBooking(manageToken: string, { by, reason, inSeries 
     if (booking.groupId) await lock(tx, booking.eventTypeId);
     // Nur eine Absage zählt, auch wenn Kunde und Gastgeber gleichzeitig absagen
     const [current] = await tx.booking.updateManyAndReturn({ where: { id: booking.id, status: "CONFIRMED" }, data: change });
-    if (!current) return [];
+    if (!current) return null;
     await leaveTurn(tx, booking);
     await closeMoveRequests(tx, booking, closedBy);
     return enqueue(tx, booking.organizationId, [
@@ -348,8 +353,10 @@ export async function cancelBooking(manageToken: string, { by, reason, inSeries 
       ...(await webhookJobs(tx, booking.organizationId, [{ event: "booking.cancelled", data: bookingPayload(cancelled) }])),
     ]);
   });
+  if (!jobIds) return cancelled;
   for (const { id } of hosts) forgetBusy(id);
   await runSoon(jobIds);
+  if (by) await noteBooking(booking, by, booking.groupId ? `hat einen Teilnehmer vom Termin am ${at(booking.startTime)} abgemeldet` : `hat den Termin am ${at(booking.startTime)} abgesagt`);
   return cancelled;
 }
 
@@ -390,7 +397,7 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
   if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
   if (!main) throw new CustomerError((tx) => tx.bookingNotFound, 404);
-  return book(
+  const moved = await book(
     anyTime ? atAnyTime(et) : et,
     {
       start: newStart,
@@ -405,4 +412,7 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
     },
     { ...wishAfterMove(et, old, host), replaces: old, approved: byTeam, movedBy: by, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );
+  // Was Kunden selbst verschieben, steht nicht im Protokoll. Über die REST-API gibt es niemanden zu nennen.
+  if (byTeam) await noteBooking(moved, by ?? {}, `hat ${old.groupId ? "einen Teilnehmer" : "den Termin"} vom ${at(old.startTime)} auf den ${at(newStart)} ${old.groupId ? "umgebucht" : "verschoben"}`);
+  return moved;
 }
