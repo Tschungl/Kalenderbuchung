@@ -63,7 +63,8 @@ test("Termin eintragen: Was im Feld steht, gilt", async ({ page, world }) => {
   await page.getByLabel("Name", { exact: true }).fill("Karla Kunde");
   const email = page.getByLabel("E-Mail (optional)");
   await email.fill(`karla-${world.org.slug}@firma.con`);
-  await page.getByRole("button", { name: "Termin eintragen" }).click();
+  // Die Frage öffnet sich unter dem Mauszeiger. Der zweite Klick zählt nicht als Antwort.
+  await page.getByRole("button", { name: "Termin eintragen" }).dblclick();
   await expect(page.getByRole("group", { name: "Meintest du diese E-Mail-Adresse?" })).toBeVisible();
   // Während die Frage da steht, sagt der Kunde am Telefon die richtige Adresse
   await email.fill(`karla-${world.org.slug}@example.com`);
