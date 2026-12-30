@@ -5,8 +5,8 @@ import type { Lang } from "@/lib/texts/voice";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
 export type Mail = { subject: string; text: string; html: string };
-/** `replyTo`: Dort kommt an, was jemand auf die Mail antwortet. Ohne Angabe ist es der Absender der App. */
-export type AddressedMail = Mail & { to: string; replyTo?: string };
+/** `replyTo`: Dort kommt an, was jemand auf die Mail antwortet. Ohne Angabe ist es der Absender der App. `calendarFile` hängt als Datei an. */
+export type AddressedMail = Mail & { to: string; replyTo?: string; calendarFile?: string };
 
 export type MailBrand = { name: string; brandColor: string; logoUrl: string | null };
 
@@ -29,6 +29,8 @@ export type MailContent = {
   action?: MailLink;
   /** Weitere Links unter dem Button */
   links?: MailLink[];
+  /** Zum Eintragen in den eigenen Kalender. Die reine Textfassung verweist auf die Datei im Anhang, die Links wären dort zu lang. */
+  calendar?: { title: string; links: MailLink[]; note: string };
   /** Kleiner Hinweis am Ende */
   note?: string;
 };
@@ -49,7 +51,7 @@ export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): 
   return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content), html: html(content, brand) };
 }
 
-function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, links = [], note }: MailContent) {
+function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, links = [], calendar, note }: MailContent) {
   return [
     greeting,
     "",
@@ -58,11 +60,12 @@ function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, l
     ...(hints ? ["", hints] : []),
     ...(action || links.length ? [""] : []),
     ...[action, ...links].filter((l) => l !== undefined).map((l) => `${l.label}: ${l.href}`),
+    ...(calendar ? ["", calendar.note] : []),
     ...(note ? ["", note] : []),
   ].join("\n");
 }
 
-function html({ lang = "de", subject, title, greeting, paragraphs, ownText, facts = [], hints, action, links = [], note }: MailContent, brand: MailBrand) {
+function html({ lang = "de", subject, title, greeting, paragraphs, ownText, facts = [], hints, action, links = [], calendar, note }: MailContent, brand: MailBrand) {
   const onBrand = textOn(brand.brandColor);
   const linkColor = readableOn(brand.brandColor, "#ffffff");
   const lines = (text: string) => escapeHtml(text).replace(/\n/g, "<br>");
@@ -70,6 +73,7 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, fact
     splitLinks(text).map((part, i) => (i % 2 ? `<a href="${safeHref(part)}" style="color:${linkColor}">${escapeHtml(part)}</a>` : lines(part))).join("");
   const p = (text: string, style = "", links = false) =>
     `<p style="margin:0 0 14px;font:400 16px/1.55 ${FONT};color:${INK};${style}">${links ? withLinks(text) : lines(text)}</p>`;
+  const textLink = ({ label, href }: MailLink) => `<a href="${safeHref(href)}" style="color:${linkColor}">${escapeHtml(label)}</a>`;
   // Hochgeladene Logos liegen auf dem eigenen Server, in Mails braucht es dafür die volle Adresse
   const logo = brand.logoUrl?.startsWith("/") ? appUrl() + brand.logoUrl : brand.logoUrl;
   const mark = logo
@@ -106,7 +110,11 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, fact
       ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td bgcolor="${brand.brandColor}" style="background:${brand.brandColor};border-radius:10px;padding:12px 22px">` +
         `<a href="${safeHref(action.href)}" style="font:600 16px/1.3 ${FONT};color:${onBrand};text-decoration:none">${escapeHtml(action.label)}</a></td></tr></table>`
       : "",
-    ...links.map((l) => `<p style="margin:0 0 10px;font:600 15px/1.5 ${FONT}"><a href="${safeHref(l.href)}" style="color:${linkColor}">${escapeHtml(l.label)}</a></p>`),
+    ...links.map((l) => `<p style="margin:0 0 10px;font:600 15px/1.5 ${FONT}">${textLink(l)}</p>`),
+    calendar
+      ? `<p style="margin:0 0 16px;font:400 15px/1.7 ${FONT};color:${INK}"><b>${escapeHtml(calendar.title)}</b><br>${calendar.links.map(textLink).join(" &nbsp; ")}` +
+        `<br><span style="font-size:14px;color:${SOFT}">${escapeHtml(calendar.note)}</span></p>`
+      : "",
     note ? p(note, `margin:0;font-size:14px;color:${SOFT}`) : "",
     `</td></tr></table></td></tr></table></body></html>`,
   ].join("");

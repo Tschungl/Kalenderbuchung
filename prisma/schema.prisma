@@ -252,6 +252,10 @@ model EventType {
   locationType    LocationType    @default(GOOGLE_MEET)
   locationValue   String?
   maxGuests       Int             @default(0)
+  // Plätze pro Termin. 1 = der Kunde hat ihn für sich, sonst ist es ein Gruppentermin (siehe src/lib/group.ts)
+  seats           Int             @default(1)
+  // Kunden sehen, wie viele Plätze noch frei sind
+  showSeats       Boolean         @default(true)
   active          Boolean         @default(true)
   // Steht auf der Übersicht. Sonst nur über den direkten Link zu finden.
   listed          Boolean         @default(true)
@@ -364,6 +368,10 @@ model Booking {
   followUpSentAt DateTime?
   // Der Kunde ist nicht erschienen
   noShowAt       DateTime?
+  // Dieselbe Kennung bei allen Buchungen eines Gruppentermins, auch bei abgesagten. Leer = Termin für einen Kunden
+  groupId        String?
+  // Bis dahin entsteht oder ändert sich gerade der gemeinsame Kalendereintrag. Wer dazukommt, wartet so lange
+  calendarBusyUntil DateTime?
   attendees      Attendee[]
   // Kundendaten wurden gelöscht, der Termin zählt nur noch für die Statistik
   anonymizedAt   DateTime?
@@ -378,6 +386,7 @@ model Booking {
   @@index([organizationId, createdAt])
   @@index([eventTypeId, status, startTime])
   @@index([rescheduledFromId])
+  @@index([groupId])
 }
 
 // Verschickte Erinnerungen (verhindert doppelte Mails)

@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { appointments } from "@/lib/appointments";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
 import { durationRange } from "@/lib/bookable";
@@ -14,8 +15,10 @@ import { ROW_DETAILS, openRequests, visibleBookings } from "@/lib/bookingFilter"
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
 import { addDays, formatPeriod } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
+import { countAppointments } from "@/lib/group";
 import { failedJobs } from "@/lib/jobs";
 import { formatDateTime, mailEnabled } from "@/lib/mail";
+import { isGroup } from "@/lib/seats";
 import { canManage, requireMember } from "@/lib/session";
 import { dayInZone, formatTime, hourInZone, instantInZone } from "@/lib/zone";
 import { settleJob } from "./actions";
@@ -47,14 +50,9 @@ export default async function OverviewPage() {
       orderBy: { createdAt: "asc" },
     }),
     db.booking.findMany({ where: openRequests(access, now), include: ROW_DETAILS, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
-    db.booking.findMany({ where: { ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, include: ROW_DETAILS, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
-    db.booking.findMany({
-      where: { ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } },
-      include: ROW_DETAILS,
-      orderBy: { startTime: "asc" },
-      take: 4,
-    }),
-    db.booking.count({ where: { ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } } }),
+    appointments({ ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, { limit: MAX_OPEN + 1 }),
+    appointments({ ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } }, { limit: 4 }),
+    countAppointments({ ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } }),
     manager ? failedJobs(org.id) : [],
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: CONNECTION }),
   ]);
@@ -159,6 +157,7 @@ export default async function OverviewPage() {
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
                   {manager ? <WarmLink href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</WarmLink> : et.title}
                   {!et.active ? <span className="badge bg-raised text-soft">pausiert</span> : !et.listed && <span className="badge bg-raised text-soft">nur mit Link</span>}
+                  {isGroup(et) && <span className="badge bg-raised text-soft">Gruppe, {et.seats} Plätze</span>}
                   {et.requiresConfirmation && <span className="badge bg-raised text-soft">mit Bestätigung</span>}
                   {et.bookableFrom && et.bookableUntil && (
                     et.bookableUntil < today

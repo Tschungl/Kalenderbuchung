@@ -7,12 +7,13 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { Menu } from "@/components/ui/Menu";
 import { phoneLink } from "@/lib/phone";
-import { CancelButton } from "./CancelButton";
+import { CancelButton, type Scope } from "./CancelButton";
 
 type Props = {
   id: string;
   /** Beschreibt den Termin, z.B. „Beratung mit Kim am Montag, 10:00 Uhr“ */
   label: string;
+  scope?: Scope;
   email?: string | null;
   phone?: string | null;
   meetingUrl?: string | null;
@@ -28,7 +29,10 @@ type Props = {
   missed?: boolean;
 };
 
-export function BookingMenu({ id, label, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
+const MOVE = { seat: "Umbuchen", group: "Für alle verschieben" };
+const CANCEL = { seat: "Platz absagen", group: "Für alle absagen" };
+
+export function BookingMenu({ id, label, scope, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
   return (
     <Menu label={`Weitere Aktionen: ${label}`}>
       {meetingUrl && (
@@ -60,7 +64,7 @@ export function BookingMenu({ id, label, email, phone, meetingUrl, moveUrl, hand
         <>
           <Link href={moveUrl} className="menu-item">
             <Icon name="repeat" className="h-4.5 w-4.5" />
-            Verschieben
+            {scope ? MOVE[scope] : "Verschieben"}
           </Link>
           {handoverUrl && (
             <Link href={handoverUrl} className="menu-item">
@@ -68,7 +72,7 @@ export function BookingMenu({ id, label, email, phone, meetingUrl, moveUrl, hand
               Im Team übergeben
             </Link>
           )}
-          <CancelButton id={id} label={label} icon="close" className="menu-item text-bad" />
+          <CancelButton id={id} label={label} scope={scope} text={scope && CANCEL[scope]} icon="close" className="menu-item text-bad" />
         </>
       )}
       {missed !== undefined && (

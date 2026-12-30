@@ -22,6 +22,8 @@ export type TimesQuery = {
   move?: string;
   /** Das Team trägt selbst ein: ein bestimmter Gastgeber oder „alle“ */
   team?: string;
+  /** Das Team verschiebt diesen Gruppentermin für alle */
+  group?: string;
 };
 
 const readTimes = ({ starts, longer }: StartTimes): Times => new Map(starts.map((start, i) => [start, longer ? Number(longer[i]) : 0]));

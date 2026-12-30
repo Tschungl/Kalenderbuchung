@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY } from "@/lib/calendarAccounts";
 import { CalendarProblem } from "@/lib/calendarProblems";
-import type { CalendarInfo, CreatedEvent, EventTime, NewEvent } from "@/lib/google";
+import type { CalendarInfo, CreatedEvent, EventChange, EventTime, NewEvent } from "@/lib/google";
 import { isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
@@ -154,6 +154,8 @@ async function calendarView(account: Account, calendarId: string, timeMin: Date,
   return busy;
 }
 
+const graphTime = (date: Date) => ({ dateTime: date.toISOString().replace("Z", ""), timeZone: "UTC" });
+
 type GraphEvent = { id: string; iCalUId?: string; onlineMeeting?: { joinUrl?: string } | null; webLink?: string };
 
 /** Termin im Outlook-Kalender anlegen; Outlook verschickt die Einladungen. Mit Video = Teams-Link. */
@@ -164,8 +166,8 @@ export async function createMicrosoftEvent(account: Account, calendarId: string,
       body: JSON.stringify({
         subject: event.summary,
         body: { contentType: "text", content: event.description ?? "" },
-        start: { dateTime: event.start.toISOString().replace("Z", ""), timeZone: "UTC" },
-        end: { dateTime: event.end.toISOString().replace("Z", ""), timeZone: "UTC" },
+        start: graphTime(event.start),
+        end: graphTime(event.end),
         location: event.location ? { displayName: event.location } : undefined,
         attendees: event.attendees.map((a) => ({ emailAddress: { address: a.email, name: a.displayName }, type: "required" })),
         isOnlineMeeting: online,
@@ -179,6 +181,20 @@ export async function createMicrosoftEvent(account: Account, calendarId: string,
     return create(false);
   });
   return { eventId: created.id, meetUrl: created.onlineMeeting?.joinUrl ?? null, uid: created.iCalUId };
+}
+
+/** Ändert einen Eintrag. false = Er wurde im Kalender gelöscht. Der Text bleibt, denn in ihm stehen die Einwahldaten von Teams. */
+export async function updateMicrosoftEvent(account: Account, calendarId: string, eventId: string, { summary, time }: EventChange): Promise<boolean> {
+  try {
+    await graph(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ subject: summary, ...(time ? { start: graphTime(time.start), end: graphTime(time.end) } : {}) }),
+    });
+    return true;
+  } catch (err) {
+    if (statusOf(err) === 404) return false;
+    throw err;
+  }
 }
 
 type GraphTime = { start: { dateTime: string }; end: { dateTime: string }; isAllDay?: boolean; isCancelled?: boolean; lastModifiedDateTime?: string };

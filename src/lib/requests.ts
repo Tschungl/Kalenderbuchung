@@ -1,5 +1,5 @@
 import type { ClosedBy, Prisma } from "@prisma/client";
-import { BOOKING_DETAILS, closeRequest, complete, giveBackTurn, hostsOf, mailJobs, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, closeRequest, complete, hostsOf, leaveTurn, mailJobs, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { getBusyCached } from "@/lib/busyCache";
 import { db } from "@/lib/db";
@@ -7,6 +7,7 @@ import { requestDeadline, requestReminderAt } from "@/lib/deadline";
 import { cutOut } from "@/lib/ignoredEvent";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
+import { lock } from "@/lib/lock";
 import { CustomerError } from "@/lib/texts/errors";
 
 /**
@@ -30,13 +31,14 @@ export async function confirmRequest(request: BookingDetails, by?: Partial<Actor
   if (request.startTime <= new Date()) throw new CustomerError((tx) => tx.timeOver, 409);
   const replaces = (await originalOf(request)) ?? undefined;
   await db.$transaction(async (tx) => {
+    if (replaces?.groupId) await lock(tx, replaces.eventTypeId);
     // Die Zeit gehört zur Bedingung: Bestätigt wird nur, was der Gastgeber gesehen hat
     const { count } = await tx.booking.updateMany({ where: { id: request.id, status: "PENDING", startTime: request.startTime }, data: { status: "CONFIRMED" } });
     if (!count) throw changed();
     if (!replaces) return;
     const moved = await tx.booking.updateMany({ where: { id: replaces.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
     if (!moved.count) throw changed();
-    if (replaces.hostId !== request.hostId) await giveBackTurn(tx, replaces);
+    if (replaces.hostId !== request.hostId) await leaveTurn(tx, replaces);
   });
   return complete({ ...request, status: "CONFIRMED" }, {
     replaces,

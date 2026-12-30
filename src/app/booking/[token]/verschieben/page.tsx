@@ -47,7 +47,7 @@ export default async function ReschedulePage({ params }: Props) {
   const currentLabel = formatDateTime(booking.startTime, timeZone, pageTexts(voice).locale);
   return (
     <BrandedPage org={et.organization} voice={voice}>
-      <EventBookingView et={et} reschedule={{ token, currentLabel, pending, asRequest, moved: movedBooking(booking), timeZone }} />
+      <EventBookingView et={et} reschedule={{ token, currentLabel, pending, asRequest, moved: await movedBooking(booking), timeZone }} />
     </BrandedPage>
   );
 }

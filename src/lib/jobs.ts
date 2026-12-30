@@ -1,8 +1,9 @@
 import { Prisma, type BookingStatus } from "@prisma/client";
 import { runAfterResponse } from "@/lib/background";
 import { forgetBusy } from "@/lib/busyCache";
-import { cancelCalendarEvent, type EventPlace } from "@/lib/calendar";
+import { cancelCalendarEvent, placeOf, updateCalendarEvent, type EventPlace } from "@/lib/calendar";
 import { db } from "@/lib/db";
+import { groupTitle, takenIn } from "@/lib/group";
 import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/integrations/webhooks";
 import { sendMail } from "@/lib/mail";
 import type { AddressedMail } from "@/lib/mailLayout";
@@ -21,6 +22,7 @@ type Work = {
   webhook: { webhookId: string; event: WebhookEvent; createdAt: string; data: unknown };
   calendar: EventPlace;
   zoom: { userId: string; meetingId: string };
+  seats: { groupId: string };
 };
 type Kind = keyof Work;
 export type NewJob = { [K in Kind]: { kind: K; payload: Work[K]; expiresAt?: Date } }[Kind];
@@ -35,12 +37,12 @@ const RETRY_AFTER_MIN = [1, 5, 20, 60, 180, 480, 720];
 const BATCH = 100;
 
 const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> } = {
-  async mail({ to, onlyIf, ...mail }) {
+  async mail({ to, onlyIf, subject, text, html, replyTo, calendarFile }) {
     if (onlyIf) {
       const booking = await db.booking.findUnique({ where: { id: onlyIf.bookingId }, select: { status: true } });
       if (booking?.status !== onlyIf.status) return;
     }
-    await sendMail(to, mail.subject, mail.text, mail.html, mail.replyTo);
+    await sendMail(to, subject, text, html, { replyTo, calendarFile });
   },
   async webhook({ webhookId, event, createdAt, data }, jobId) {
     const hook = await db.webhook.findFirst({ where: { id: webhookId, active: true } });
@@ -54,6 +56,16 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> }
   },
   async zoom({ userId, meetingId }) {
     await deleteZoomMeeting(userId, meetingId);
+  },
+  async seats({ groupId }) {
+    for (let written: number | undefined, tries = 0; tries < 5; tries++) {
+      const booking = await db.booking.findFirst({ where: { groupId, status: "CONFIRMED", googleEventId: { not: null }, calendarGoneAt: null }, include: { eventType: true } });
+      const taken = await takenIn(db, { groupId });
+      // Kommt währenddessen jemand dazu, stünde sonst vielleicht die ältere Zahl im Kalender
+      if (!booking || !taken || taken === written) return;
+      await updateCalendarEvent(placeOf(booking)!, { summary: groupTitle(booking.eventType, taken) });
+      written = taken;
+    }
   },
 };
 
@@ -121,6 +133,7 @@ function describe(kind: Kind, payload: unknown): string {
     return `E-Mail an ${to}: ${subject}`;
   }
   if (kind === "webhook") return `Webhook „${WEBHOOK_EVENT_LABEL[(payload as Work["webhook"]).event]}“`;
+  if (kind === "seats") return "Anzahl der Teilnehmer im Kalender ändern";
   return kind === "zoom" ? "Zoom-Meeting eines abgesagten Termins löschen" : "Abgesagten Termin aus dem Kalender löschen";
 }
 

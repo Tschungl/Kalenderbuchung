@@ -3,6 +3,7 @@ import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { revokeGoogleAccess } from "@/lib/google";
+import { countAppointments } from "@/lib/group";
 import { lockMembers, ownerCount } from "@/lib/members";
 import { disconnectZoom } from "@/lib/zoom";
 
@@ -15,12 +16,12 @@ export async function deleteOrganization(id: string) {
 }
 
 const upcomingOf = (organizationId: string) => ({ organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() } });
-export const countUpcoming = (organizationId: string) => db.booking.count({ where: upcomingOf(organizationId) });
+export const countUpcoming = (organizationId: string) => countAppointments(upcomingOf(organizationId));
 
 /** Wie viele kommende Termine jede Person hat, auch solche, bei denen sie nur mit dabei ist */
 export async function upcomingByPerson(organizationId: string): Promise<Map<string, number>> {
   const people = await db.$queryRaw<{ id: string; count: number }[]>`
-    SELECT person AS id, count(*)::int AS count FROM "Booking", unnest("coHostIds" || "hostId") AS person
+    SELECT person AS id, count(DISTINCT coalesce("groupId", "id"))::int AS count FROM "Booking", unnest("coHostIds" || "hostId") AS person
     WHERE "organizationId" = ${organizationId} AND "status" IN ('PENDING', 'CONFIRMED') AND "endTime" > ${new Date()}
     GROUP BY person`;
   return new Map(people.map((p) => [p.id, p.count]));
@@ -50,7 +51,7 @@ export async function deleteAccount(userId: string) {
       if (org.role === "OWNER" && (await ownerCount(tx, org.id)) <= 1) {
         throw new UserError(`${org.name} braucht mindestens einen Inhaber. Gib die Rolle dort zuerst weiter oder lösche die Organisation.`);
       }
-      const upcoming = await tx.booking.count({ where: { ...upcomingOf(org.id), ...hostedBy(userId) } });
+      const upcoming = await countAppointments({ ...upcomingOf(org.id), ...hostedBy(userId) }, tx);
       if (upcoming) {
         throw new UserError(`Bei ${org.name} ${upcoming === 1 ? "steht noch ein Termin" : `stehen noch ${upcoming} Termine`} mit dir an. Bitte zuerst im Team übergeben, absagen oder abwarten.`);
       }

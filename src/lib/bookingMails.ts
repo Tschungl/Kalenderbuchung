@@ -1,17 +1,24 @@
 import type { ClosedBy, Language } from "@prisma/client";
 import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
+import { calendarFile, mailCalendarLinks } from "@/lib/calendarLinks";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import type { FollowUp } from "@/lib/followUp";
+import { groupUrl } from "@/lib/group";
 import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
+import { seatsText } from "@/lib/seats";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
 
 /** Alles, was in Mails zu einer Buchung vorkommt */
 export type MailBooking = {
+  id: string;
+  /** Gesetzt bei Gruppenterminen: Kunden bekommen dann keine Einladung aus dem Kalender des Gastgebers */
+  groupId: string | null;
+  calendarUid: string | null;
   manageToken: string;
   /** Link für Gastgeber, um eine Anfrage zu beantworten */
   approvalToken: string | null;
@@ -25,13 +32,21 @@ export type MailBooking = {
   intakeAnswers: unknown;
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
-  eventType: { title: string; slug: string; active: boolean; durationMin: number; language: Language | null; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
+  eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
   attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
 };
 export type MailHost = { id: string; name: string | null; email: string | null; timeZone: string; notifyBookings: boolean };
+
+/** Nur bei Gruppenterminen */
+export type GroupMail = {
+  /** So viele Plätze sind nach der Änderung belegt */
+  taken?: number;
+  /** Was die ganze Gruppe betrifft, erfahren Kunden je Buchung und Gastgeber in einer einzigen Mail. */
+  only?: "customers" | "hosts";
+};
 
 /** Wer aus dem Team etwas entschieden hat. Ohne `userId` kam die Entscheidung über einen Link oder die API. */
 export type Actor = { userId?: string; name: string };
@@ -66,29 +81,35 @@ const isRequest = (event: BookingEvent): event is RequestEvent => event.type ===
 const doneBy = (event: BookingEvent) => (("by" in event && event.by) || ("approvedBy" in event && event.approvedBy) || undefined)?.userId;
 
 /** Mails zu einem Ereignis an Kunde, mitgebuchte Gäste und Gastgeber. Antworten landen jeweils beim Gegenüber. */
-export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail[] {
+export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMail = {}): AddressedMail[] {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   if (!customer) return [];
   const mails: AddressedMail[] = [];
   const replyTo = b.hosts[0]?.email ?? undefined;
-  const write = (to: string | null, content: () => MailContent) => {
-    if (to) mails.push({ to, replyTo, ...renderMail(content(), b.organization) });
+  const write = (to: string | null, content: () => MailContent, forGuest = false) => {
+    if (!to) return;
+    const written = content();
+    mails.push({ to, replyTo, ...renderMail(written, b.organization), calendarFile: written.calendar && calendarFile(b, { forGuest }) });
   };
   if (event.type === "followUp") {
     write(customer.email, () => afterwards(b, event.message, customer));
     return mails;
   }
-  if (event.type !== "openRequest") write(customer.email, () => forCustomer(b, event, customer));
-  if (!isRequest(event)) {
-    for (const guest of b.attendees.filter((a) => a !== customer)) write(guest.email, () => forGuest(b, event, guest, customer));
+  if (group.only !== "hosts") {
+    if (event.type !== "openRequest") write(customer.email, () => forCustomer(b, event, customer));
+    if (!isRequest(event)) {
+      for (const guest of b.attendees.filter((a) => a !== customer)) write(guest.email, () => forGuest(b, event, guest, customer), true);
+    }
   }
+  if (group.only === "customers") return mails;
   for (const host of b.hosts) {
     // Erinnerungen stellt die Organisation ein, und auf eine Anfrage muss jemand antworten. Beides geht immer raus,
     // genau wie ein Termin, den einem jemand anderes in den Kalender setzt.
     const entered = event.type === "created" && !!event.by;
     const wanted = host.notifyBookings || event.type === "reminder" || event.type === "handedOver" || entered || isRequest(event);
     if (!host.email || !wanted || doneBy(event) === host.id || event.type === "restored") continue;
-    mails.push({ to: host.email, replyTo: customer.email ?? undefined, ...renderMail(forHost(b, event, host, customer), b.organization) });
+    const answersTo = group.only === "hosts" ? undefined : (customer.email ?? undefined);
+    mails.push({ to: host.email, replyTo: answersTo, ...renderMail(forHost(b, event, host, customer, group), b.organization) });
   }
   if (event.type === "handedOver" && doneBy(event) !== event.from.id) write(event.from.email, () => forPreviousHost(b, event, customer));
   return mails;
@@ -129,6 +150,10 @@ function change(b: MailBooking, timeZone: string, tx: MailTexts) {
     note: b.eventType.changeNoticeMin > 0 ? tx.changeUntil(formatDateTime(deadline, timeZone, tx.locale)) : undefined,
   };
 }
+
+/** Bei Gruppen kommt keine Einladung vom Kalender des Gastgebers. Dafür lässt sich der Termin aus der Mail eintragen. */
+const ownCalendar = (b: MailBooking, tx: MailTexts, forGuest = false): MailContent["calendar"] =>
+  b.groupId ? { title: tx.addToCalendar, links: mailCalendarLinks(b, { forGuest }), note: tx.calendarFile } : undefined;
 
 /** Nachricht nach dem Termin, so wie sie der Gastgeber geschrieben hat */
 function afterwards(b: MailBooking, { subject, text, linkLabel, linkUrl, askFirst }: FollowUp, { name }: { name: string }): MailContent {
@@ -187,13 +212,14 @@ function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openR
         facts: [...base.facts, ...place(b, tx)],
         hints,
         action: link,
+        calendar: ownCalendar(b, tx),
         note,
       };
     }
     case "restored":
       return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], facts: [...base.facts, ...place(b, tx)], hints, action: link, note };
     case "handedOver":
-      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], hints, action: link, note };
+      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], hints, action: link, calendar: event.newVideoLink ? ownCalendar(b, tx) : undefined, note };
     case "cancelled":
       return {
         ...base,
@@ -224,8 +250,8 @@ const takenOver = (b: MailBooking, { from, newVideoLink }: Extract<BookingEvent,
   title: tx.handedOver.title,
   paragraphs: [
     tx.takenOver(b.eventType.title, hostName(b), from.name ?? from.email ?? b.organization.name),
-    [newVideoLink && tx.newVideoLink, tx.newInvitation].filter(Boolean).join(" "),
-  ],
+    [newVideoLink && tx.newVideoLink, !b.groupId && tx.newInvitation].filter(Boolean).join(" "),
+  ].filter(Boolean),
 });
 
 /** Gäste bekommen keinen Link zum Absagen, sonst könnte jeder Eingeladene den Termin für alle streichen. */
@@ -250,14 +276,15 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent | { 
         subject: `${moved ? tx.moved.subject : tx.invited.subject}: ${what}`,
         title: moved ? tx.moved.title : tx.invited.title(title),
         paragraphs: [tx.guestInvited(customer.name, title, host, moved)],
+        calendar: ownCalendar(b, tx, true),
         // Im Kalender verschoben gibt es keine neue Einladung
-        note: moved && event.inCalendar ? tx.guestCannotChange(customer.name) : tx.guestCalendarNote(customer.name),
+        note: b.groupId || (moved && event.inCalendar) ? tx.guestCannotChange(customer.name) : tx.guestCalendarNote(customer.name),
       };
     }
     case "restored":
       return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], note: tx.guestCalendarNote(customer.name) };
     case "handedOver":
-      return { ...base, ...takenOver(b, event, tx, what), note: tx.guestCannotChange(customer.name) };
+      return { ...base, ...takenOver(b, event, tx, what), calendar: event.newVideoLink ? ownCalendar(b, tx, true) : undefined, note: tx.guestCannotChange(customer.name) };
     case "cancelled":
       return { ...base, subject: `${tx.cancelled.subject}: ${what}`, title: tx.cancelled.title, paragraphs: [tx.guestCancelled(title, host)] };
     case "reminder":
@@ -273,31 +300,39 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent | { 
 }
 
 /** Gastgeber lesen alles wie im Dashboard auf Deutsch und werden geduzt. */
-function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" | "followUp" }>, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
+function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" | "followUp" }>, host: MailHost, customer: MailBooking["attendees"][number], { taken, only }: GroupMail): MailContent {
   const { title } = b.eventType;
   const when = formatDateTime(b.startTime, host.timeZone);
   const guests = b.attendees.filter((a) => a !== customer);
   const over = event.type === "cancelled" || event.type === "declined";
-  const facts = [
-    ...times(b, event, host.timeZone, HOST),
-    ...reasonFact(event, HOST),
+  /** Es geht um die ganze Gruppe, nicht um einen einzelnen Kunden */
+  const everyone = only === "hosts";
+  const person = [
     customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
     ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
     ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
     ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
-    ...(over
-      ? []
-      : [...place(b, HOST), ...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))]),
   ];
-  const base = { greeting: HOST.hello(host.name ?? undefined), facts, action: { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` } };
+  const wishes = [...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))];
+  const facts = [
+    ...times(b, event, host.timeZone, HOST),
+    ...reasonFact(event, HOST),
+    ...(everyone ? [] : person),
+    ...(taken === undefined ? [] : [{ label: "Plätze", value: `${seatsText(b.eventType.seats, taken)} belegt` }]),
+    ...(over ? [] : [...place(b, HOST), ...(everyone ? [] : wishes)]),
+  ];
+  const action = b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` };
+  const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };
   const { name } = customer;
+  const what = everyone ? title : `${title} mit ${name}`;
+  const appointment = everyone ? `den Gruppentermin „${title}“` : `den Termin „${title}“ mit ${name}`;
   switch (event.type) {
     case "requested":
     case "openRequest": {
       const open = event.type === "openRequest";
       return {
         ...base,
-        subject: `${open ? "Noch offen" : "Anfrage"}: ${title} mit ${name} am ${when}`,
+        subject: `${open ? "Noch offen" : "Anfrage"}: ${what} am ${when}`,
         title: open ? "Diese Anfrage wartet noch auf dich" : event.previousStart ? "Ein Termin soll verschoben werden" : "Neue Anfrage",
         paragraphs: [event.previousStart ? `${name} möchte den Termin „${title}“ verschieben.` : `${name} möchte „${title}“ buchen.`],
         action: { label: "Bestätigen oder ablehnen", href: requestUrl(b) },
@@ -305,45 +340,55 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
       };
     }
     case "declined": {
-      const what = `die Anfrage von ${name} für „${title}“`;
+      const request = `die Anfrage von ${name} für „${title}“`;
       const [subject, text] = {
-        HOST: ["Anfrage abgelehnt", event.by?.name ? `${event.by.name} hat ${what} abgelehnt.` : `${what} wurde abgelehnt.`],
+        HOST: ["Anfrage abgelehnt", event.by?.name ? `${event.by.name} hat ${request} abgelehnt.` : `${request} wurde abgelehnt.`],
         CUSTOMER: ["Anfrage zurückgezogen", `${name} hat die Anfrage für „${title}“ zurückgezogen.`],
-        TIMEOUT: ["Anfrage verfallen", `${what} ist verfallen, weil niemand geantwortet hat. ${name} weiß Bescheid.`],
+        TIMEOUT: ["Anfrage verfallen", `${request} ist verfallen, weil niemand geantwortet hat. ${name} weiß Bescheid.`],
       }[event.closedBy];
-      return { ...base, subject: `${subject}: ${title} mit ${name} am ${when}`, title: subject, paragraphs: [text] };
+      return { ...base, subject: `${subject}: ${what} am ${when}`, title: subject, paragraphs: [text] };
     }
     case "created":
       if (event.by) {
-        const entry = `${event.by.name} hat „${title}“ mit ${name} für dich eingetragen.`;
-        return { ...base, subject: `Neuer Termin: ${title} mit ${name} am ${when}`, title: "Neuer Termin für dich", paragraphs: [`${entry} Der Termin steht schon in deinem Kalender.`] };
+        const entry = b.groupId ? `${event.by.name} hat ${name} für „${title}“ eingetragen.` : `${event.by.name} hat „${title}“ mit ${name} für dich eingetragen.`;
+        return { ...base, subject: `Neuer Termin: ${what} am ${when}`, title: "Neuer Termin für dich", paragraphs: [`${entry} Der Termin steht schon in deinem Kalender.`] };
       }
       return event.approvedBy
-        ? { ...base, subject: `Bestätigt: ${title} mit ${name} am ${when}`, title: "Die Anfrage ist bestätigt", paragraphs: [`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`] }
-        : { ...base, subject: `Neue Buchung: ${title} mit ${name} am ${when}`, title: "Neue Buchung", paragraphs: [`${name} hat „${title}“ gebucht.`] };
-    case "rescheduled":
-      return {
-        ...base,
-        subject: `Verschoben: ${title} mit ${name} auf ${when}`,
-        title: "Ein Termin wurde verschoben",
-        paragraphs: [
-          event.inCalendar
-            ? `der Termin „${title}“ mit ${name} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`
-            : event.by
-              ? `${event.by.name} hat den Termin „${title}“ mit ${name} verschoben.`
-              : `der Termin „${title}“ mit ${name} hat eine neue Zeit.`,
-        ],
-      };
+        ? { ...base, subject: `Bestätigt: ${what} am ${when}`, title: "Die Anfrage ist bestätigt", paragraphs: [`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`] }
+        : { ...base, subject: `Neue Buchung: ${what} am ${when}`, title: "Neue Buchung", paragraphs: [`${name} hat „${title}“ gebucht.`] };
+    case "rescheduled": {
+      const alone = `der Termin „${title}“ mit ${name}`;
+      const text = event.inCalendar
+        ? everyone
+          ? `der Gruppentermin „${title}“ wurde im Kalender verschoben. Die neue Zeit gilt, alle Teilnehmer wissen Bescheid.`
+          : `${alone} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`
+        : event.by
+          ? `${event.by.name} hat ${appointment} verschoben.${everyone ? " Alle Teilnehmer wissen Bescheid." : ""}`
+          : `${alone} hat eine neue Zeit.`;
+      return { ...base, subject: `Verschoben: ${what} auf ${when}`, title: "Ein Termin wurde verschoben", paragraphs: [text] };
+    }
     case "handedOver":
       return {
         ...base,
-        subject: `Übergeben: ${title} mit ${name} am ${when}`,
+        subject: `Übergeben: ${what} am ${when}`,
         title: "Du übernimmst einen Termin",
-        paragraphs: [`${event.by.name} hat dir den Termin „${title}“ mit ${name} übergeben. Er steht jetzt in deinem Kalender.`],
+        paragraphs: [`${event.by.name} hat dir ${appointment} übergeben. Er steht jetzt in deinem Kalender.`],
         facts: [...facts, ...(event.note ? [{ label: `Nachricht von ${event.by.name}`, value: event.note }] : [])],
       };
-    case "cancelled":
-      return { ...base, subject: `Abgesagt: ${title} mit ${name} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${event.by?.name ?? name} hat den Termin „${title}“ abgesagt.`] };
+    case "cancelled": {
+      const by = event.by?.name;
+      if (everyone) return { ...base, subject: `Abgesagt: ${what} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${by} hat ${appointment} abgesagt. Alle Teilnehmer wissen Bescheid.`] };
+      if (!b.groupId) return { ...base, subject: `Abgesagt: ${what} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${by ?? name} hat den Termin „${title}“ abgesagt.`] };
+      return {
+        ...base,
+        subject: `Abgesagt: ${what} am ${when}`,
+        title: "Ein Platz ist wieder frei",
+        paragraphs: [
+          by ? `${by} hat den Platz von ${name} bei „${title}“ abgesagt.` : `${name} hat den Platz bei „${title}“ abgesagt.`,
+          taken ? "Der Termin findet weiter statt." : "Damit kommt niemand mehr, und der Termin verschwindet gleich aus deinem Kalender.",
+        ],
+      };
+    }
     case "reminder":
       return {
         ...base,
@@ -351,6 +396,7 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
         title: `${title} ${HOST.offset(event.offsetMin)}`,
         paragraphs: [HOST.reminder(title, b.organization.name)],
         action: b.meetingUrl ? { label: HOST.joinVideo, href: b.meetingUrl } : base.action,
+        links: b.meetingUrl && b.groupId ? [base.action] : [],
       };
   }
 }
@@ -360,15 +406,16 @@ function forPreviousHost(b: MailBooking, { from, by }: Extract<BookingEvent, { t
   const { title } = b.eventType;
   const [host] = b.hosts;
   const takenByThemselves = by.userId === host.id;
+  const appointment = b.groupId ? `deinen Gruppentermin „${title}“` : `deinen Termin „${title}“ mit ${name}`;
   return {
-    subject: `Übergeben: ${title} mit ${name} am ${formatDateTime(b.startTime, from.timeZone)}`,
+    subject: `Übergeben: ${title}${b.groupId ? "" : ` mit ${name}`} am ${formatDateTime(b.startTime, from.timeZone)}`,
     title: "Ein Termin von dir ist übergeben",
     greeting: HOST.hello(from.name ?? undefined),
     paragraphs: [
-      takenByThemselves ? `${by.name} übernimmt deinen Termin „${title}“ mit ${name}.` : `${by.name} hat deinen Termin „${title}“ mit ${name} an ${host.name ?? host.email} übergeben.`,
+      takenByThemselves ? `${by.name} übernimmt ${appointment}.` : `${by.name} hat ${appointment} an ${host.name ?? host.email} übergeben.`,
       "Aus deinem Kalender verschwindet er gleich von selbst.",
     ],
-    facts: [{ label: HOST.facts.when, value: formatDateTime(b.startTime, from.timeZone) }, { label: "Kunde", value: name }],
+    facts: [{ label: HOST.facts.when, value: formatDateTime(b.startTime, from.timeZone) }, ...(b.groupId ? [] : [{ label: "Kunde", value: name }])],
     action: { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` },
   };
 }

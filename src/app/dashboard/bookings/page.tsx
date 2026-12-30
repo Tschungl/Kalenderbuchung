@@ -2,6 +2,7 @@ import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { appointments } from "@/lib/appointments";
 import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, visibleBookings, type View } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { formatDateTime, mailEnabled } from "@/lib/mail";
@@ -39,13 +40,11 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const manager = canManage(membership.role);
   const changed = params.eingetragen ?? params.verschoben;
 
+  const where = bookingsWhere(access, filter);
+  const direction = view === "vergangen" ? ("desc" as const) : ("asc" as const);
   const [found, hosts, requests, withRequests, done] = await Promise.all([
-    db.booking.findMany({
-      where: bookingsWhere(access, filter),
-      include: ROW_DETAILS,
-      orderBy: { startTime: view === "vergangen" ? "desc" : "asc" },
-      take: limit + 1,
-    }),
+    // Wer nach einem Kunden sucht, will dessen Buchungen sehen und keine Gruppen
+    query ? db.booking.findMany({ where, include: ROW_DETAILS, orderBy: { startTime: direction }, take: limit + 1 }) : appointments(where, { direction, limit: limit + 1 }),
     access.onlyHost
       ? []
       : db.user.findMany({

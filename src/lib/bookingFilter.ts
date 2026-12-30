@@ -30,7 +30,7 @@ export const visibleBookings = ({ organizationId, onlyHost }: Access): Prisma.Bo
 /** Was eine Zeile in einer Buchungsliste zeigt */
 export const ROW_DETAILS = {
   attendees: true,
-  eventType: { select: { title: true, mode: true } },
+  eventType: { select: { title: true, mode: true, seats: true } },
   host: { select: { name: true, email: true } },
   enteredBy: { select: { name: true, email: true } },
 } satisfies Prisma.BookingInclude;

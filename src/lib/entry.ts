@@ -3,14 +3,17 @@ import { auth } from "@/auth";
 import { answersFrom } from "@/lib/answersFrom";
 import { MAX_PERIOD_DAYS, withDuration } from "@/lib/bookable";
 import { createBooking, rescheduleBooking } from "@/lib/booking";
-import type { BookingDetails } from "@/lib/bookingEffects";
+import { findAppointment, type BookingDetails } from "@/lib/bookingEffects";
 import { visibleBookings, type Access } from "@/lib/bookingFilter";
 import type { Actor } from "@/lib/bookingMails";
 import { getBusy } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
+import { sessionsBetween } from "@/lib/group";
+import { moveGroup, movedGroup, typeForGroup } from "@/lib/groupActions";
 import { askedQuestions, collectAnswers, parseIntake, storedAnswers } from "@/lib/intake";
 import { isPhone } from "@/lib/phone";
+import { isGroup } from "@/lib/seats";
 import { canManage, mayEdit } from "@/lib/session";
 import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
@@ -27,9 +30,13 @@ const STEP = 5 * 60_000;
 
 type Team = { mode: SchedulingMode; hosts: { userId: string }[] };
 
+/** Alle, bei denen ein Termin dieser Art stattfinden kann */
+const everyone = ({ mode, hosts }: Team) => (mode === "SINGLE" ? hosts.slice(0, 1) : hosts).map((h) => h.userId);
+
 /** Für wen darf jemand eintragen? Inhaber und Admins für alle, die den Meeting-Typ anbieten, sonst nur, wer selbst dazugehört. */
-export function hostsFor({ mode, hosts }: Team, userId: string, role: string): string[] {
-  const ids = (mode === "SINGLE" ? hosts.slice(0, 1) : hosts).map((h) => h.userId);
+export function hostsFor(et: Team, userId: string, role: string): string[] {
+  const { mode } = et;
+  const ids = everyone(et);
   if (canManage(role)) return ids;
   if (!ids.includes(userId)) return [];
   return mode === "ROUND_ROBIN" ? [userId] : ids;
@@ -48,7 +55,10 @@ export async function enterableTypes(organizationId: string, userId: string, rol
 /** Der Meeting-Typ mit den Gastgebern, unter denen gewählt wird. `hostId` wählt einen davon. null = nicht erlaubt */
 function forHosts(et: LoadedEventType, allowed: string[], hostId?: string): LoadedEventType | null {
   const chosen = hostId ? allowed.filter((id) => id === hostId) : allowed;
-  return chosen.length ? { ...et, hosts: et.hosts.filter((h) => chosen.includes(h.userId)) } : null;
+  if (!chosen.length) return null;
+  // Ohne Einschränkung kommen auch Gruppentermine in Frage, die gerade jemand vertritt
+  const sessionsOf = chosen.length < everyone(et).length ? chosen : undefined;
+  return { ...et, hosts: et.hosts.filter((h) => chosen.includes(h.userId)), sessionsOf };
 }
 
 /** Freie Zeiten zum Vorschlagen: die üblichen, aber ohne Vorlauf, Limits und Buchungszeitraum. null = nicht erlaubt */
@@ -62,10 +72,14 @@ export const ANYONE = "alle";
 
 type Moved = Parameters<typeof loadEventTypeOf>[0] & { organizationId: string; coHostIds: string[] };
 
+async function signedInAt(orgSlug: string) {
+  const userId = (await auth())?.user?.id;
+  return userId ? db.membership.findFirst({ where: { userId, organization: { slug: orgSlug } } }) : null;
+}
+
 /** Wessen Zeiten das Team beim Eintragen oder Verschieben sieht. null = nicht angemeldet, nicht erlaubt oder nicht da */
 export async function teamTimes(orgSlug: string, eventSlug: string, team: string, moved: Moved | null) {
-  const userId = (await auth())?.user?.id;
-  const membership = userId ? await db.membership.findFirst({ where: { userId, organization: { slug: orgSlug } } }) : null;
+  const membership = await signedInAt(orgSlug);
   if (!membership) return null;
   const { organizationId, role } = membership;
   if (moved) {
@@ -74,6 +88,15 @@ export async function teamTimes(orgSlug: string, eventSlug: string, team: string
   }
   const et = await loadEventTypeForTeam(organizationId, eventSlug);
   return et && suggestedTimes(et, hostsFor(et, membership.userId, role), team === ANYONE ? undefined : team);
+}
+
+/** Zeiten, auf die ein ganzer Gruppentermin verschoben werden kann. null = nicht angemeldet, nicht erlaubt oder nicht da */
+export async function groupTimes(orgSlug: string, groupId: string) {
+  const membership = await signedInAt(orgSlug);
+  const found = membership && (await findAppointment(membership.organizationId, groupId));
+  if (!found?.whole || !mayEdit(found.booking, membership!.userId, membership!.role)) return null;
+  const et = await typeForGroup(found.booking);
+  return et && { et: withoutCustomerRules(et), moved: movedGroup(found.booking) };
 }
 
 /** Wer am Telefon ist: Angaben aus einem früheren Termin, damit niemand sie noch einmal eintippen muss */
@@ -145,7 +168,7 @@ export async function enterBooking(form: FormData, who: { organizationId: string
         notes: text(form, "notes", 2000) || undefined,
         language: languageFor(et, form.get("language")),
       },
-      { approved: true, enteredBy: by, onlyHosts: et.hosts.map((h) => h.userId), answers, maxGuests: participants.length },
+      { approved: true, enteredBy: by, onlyHosts: et.sessionsOf, answers, maxGuests: participants.length },
     ),
   );
 }
@@ -154,12 +177,13 @@ export async function enterBooking(form: FormData, who: { organizationId: string
 export const asksLanguage = (et: { language: Language | null; organization: { language: Language | null } }) => !et.language && !et.organization.language;
 const languageFor = (et: LoadedEventType, chosen: unknown) => (asksLanguage(et) && readLanguage(String(chosen ?? ""))) || chooseLanguage({ eventType: et, org: et.organization });
 
-/** Verschiebt einen Termin auf eine beliebige freie Zeit */
-export async function moveBooking(booking: BookingDetails, startText: unknown, by: Actor & { userId: string }) {
+/** Verschiebt einen Termin auf eine beliebige freie Zeit. `whole`: den ganzen Gruppentermin, sonst nur diese eine Buchung */
+export async function moveBooking({ booking, whole }: { booking: BookingDetails; whole: boolean }, startText: unknown, by: Actor & { userId: string }) {
   const start = parseStart(startText);
-  const et = await loadEventTypeOf(booking, { forTeam: true });
+  const et = await (whole ? typeForGroup(booking) : loadEventTypeOf(booking, { forTeam: true }));
   if (booking.status !== "CONFIRMED" || !et) throw new UserError("Dieser Termin lässt sich nicht mehr verschieben.");
-  return explained(et, start, by.userId, () => rescheduleBooking(booking.manageToken, start, { by, anyTime: true }));
+  const move = whole ? () => moveGroup(booking, start, by).then(() => booking) : () => rescheduleBooking(booking.manageToken, start, { by, anyTime: true });
+  return explained(et, start, by.userId, move);
 }
 
 /** Sagt genauer als „nicht mehr frei“, woran es liegt. */
@@ -173,7 +197,10 @@ async function explained<T>(et: LoadedEventType, start: Date, ownId: string, cha
   }
 }
 
-async function whyNotFree({ mode, hosts: all, durationMin }: LoadedEventType, start: Date, ownId: string) {
+async function whyNotFree(et: LoadedEventType, start: Date, ownId: string) {
+  const { mode, hosts: all, durationMin, seats, sessionsOf } = et;
+  const sessions = isGroup(et) ? await sessionsBetween(et.id, start, new Date(start.getTime() + 1)) : [];
+  if (sessions.some((s) => !sessionsOf || sessionsOf.includes(s.hostId))) return `Zu dieser Zeit sind alle ${seats} Plätze belegt. Wähle eine andere.`;
   const hosts = mode === "SINGLE" ? all.slice(0, 1) : all;
   const end = new Date(start.getTime() + durationMin * 60_000);
   const readable = await Promise.all(hosts.map((h) => getBusy(h.userId, start, end).then(() => true, () => false)));

@@ -20,9 +20,11 @@ import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { getBusy } from "@/lib/calendar";
 import { getBusyCached } from "@/lib/busyCache";
 import { firstDayToLoad } from "@/lib/calendarGrid";
+import { sessionsBetween } from "@/lib/group";
 import { holidayOverrides } from "@/lib/holidays";
 import { cutOut, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { extendWeekly, type NegotiationRules } from "@/lib/negotiation/rules";
+import { isGroup, seatsLeft } from "@/lib/seats";
 
 const MIN_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -53,6 +55,8 @@ export const loadEventTypeForTeam = (organizationId: string, slug: string) =>
 export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>> & {
   /** Das Team trägt selbst ein: Pufferzeiten anderer Termine zählen nicht (siehe `atAnyTime`) */
   ignoreBuffers?: boolean;
+  /** Nur Gruppentermine dieser Gastgeber kommen in Frage. Ohne Angabe alle, auch die von Vertretungen. */
+  sessionsOf?: string[];
 };
 type Host = LoadedEventType["hosts"][number];
 
@@ -104,26 +108,35 @@ export function atAnyTime(et: LoadedEventType): LoadedEventType {
 
 type BusyRow = { startTime: Date; endTime: Date; hostIds: string[]; bufferBeforeMin: number; bufferAfterMin: number };
 
+type OccupancyOptions = {
+  /** Diese Buchung zählt nicht mit */
+  ignoreId?: string;
+  /** Dieser Gruppentermin zählt nicht mit, mit allen seinen Buchungen */
+  ignoreGroup?: string;
+  client?: Prisma.TransactionClient;
+};
+
 /**
- * Termine und offene Anfragen der Gastgeber, die in den Zeitraum hineinreichen, mit Pufferzeiten.
- * Die untere Grenze beim Beginn hält die Abfrage schnell: ohne sie liefe sie durch alle vergangenen Termine.
+ * Termine und offene Anfragen der Gastgeber, die in den Zeitraum hineinreichen, mit Pufferzeiten. Ein Gruppentermin zählt
+ * einmal. Die untere Grenze beim Beginn hält die Abfrage schnell: ohne sie liefe sie durch alle vergangenen Termine.
  */
 export async function bookingsByHost(
   hostIds: string[],
   from: Date,
   to: Date,
-  { ignoreId, client = db }: { ignoreId?: string; client?: Prisma.TransactionClient } = {},
+  { ignoreId, ignoreGroup, client = db }: OccupancyOptions = {},
 ): Promise<Map<string, BusyInterval[]>> {
   const startsBefore = new Date(to.getTime() + MAX_BUFFER_MIN * MIN_MS);
   const endsAfter = new Date(from.getTime() - MAX_BUFFER_MIN * MIN_MS);
   const startsAfter = new Date(endsAfter.getTime() - MAX_DURATION_MIN * MIN_MS);
   const rows = await client.$queryRaw<BusyRow[]>`
-    SELECT b."startTime", b."endTime", b."hostId" || b."coHostIds" AS "hostIds", e."bufferBeforeMin", e."bufferAfterMin"
+    SELECT DISTINCT ON (coalesce(b."groupId", b."id"))
+      b."startTime", b."endTime", b."hostId" || b."coHostIds" AS "hostIds", e."bufferBeforeMin", e."bufferAfterMin"
     FROM "Booking" b JOIN "EventType" e ON e."id" = b."eventTypeId"
     WHERE b."status" IN ('PENDING', 'CONFIRMED')
       AND b."startTime" >= ${startsAfter} AND b."startTime" < ${startsBefore} AND b."endTime" > ${endsAfter}
       AND (b."hostId" = ANY(${hostIds}) OR b."coHostIds" && ${hostIds})
-      AND b."id" <> ${ignoreId ?? ""}`;
+      AND b."id" <> ${ignoreId ?? ""} AND b."groupId" IS DISTINCT FROM ${ignoreGroup ?? ""}`;
   const result = new Map<string, BusyInterval[]>(hostIds.map((id) => [id, []]));
   for (const r of rows) {
     const busy = { start: r.startTime, end: r.endTime, bufferBeforeMin: r.bufferBeforeMin, bufferAfterMin: r.bufferAfterMin };
@@ -149,7 +162,7 @@ export async function occupancy(
   hostIds: string[],
   from: Date,
   to: Date,
-  { ignoreId, client = db }: { ignoreId?: string; client?: Prisma.TransactionClient } = {},
+  { ignoreId, ignoreGroup, client = db }: OccupancyOptions = {},
 ): Promise<Map<string, Occupancy>> {
   const personal = new Map(et.hosts.map(({ userId, user }) => [userId, user.schedule]));
   const byDay = hostIds.some((id) => personal.get(id)?.maxPerDay);
@@ -157,15 +170,17 @@ export async function occupancy(
   const [weekFrom, weekTo] = reach(8);
   const [bookings, sameType] = await Promise.all([
     // Für das Tageslimit zählt der ganze Tag, nicht nur die Zeit um den Termin
-    bookingsByHost(hostIds, ...(byDay ? reach(2) : ([from, to] as const)), { ignoreId, client }),
+    bookingsByHost(hostIds, ...(byDay ? reach(2) : ([from, to] as const)), { ignoreId, ignoreGroup, client }),
     et.maxPerDay || et.maxPerWeek
       ? client.booking.findMany({
           where: { eventTypeId: et.id, status: { in: OPEN_STATUS }, startTime: { gte: weekFrom, lt: weekTo }, id: { not: ignoreId } },
-          select: { startTime: true },
+          select: { id: true, groupId: true, startTime: true },
         })
       : [],
   ]);
-  const fullForAll = fullPeriods(sameType.map((b) => b.startTime.getTime()), et, eventTimeZone(et));
+  // Ein Gruppentermin ist ein Termin, egal wie viele kommen
+  const appointments = new Map(sameType.filter((b) => !ignoreGroup || b.groupId !== ignoreGroup).map((b) => [b.groupId ?? b.id, b.startTime.getTime()]));
+  const fullForAll = fullPeriods([...appointments.values()], et, eventTimeZone(et));
   return new Map(
     hostIds.map((id) => {
       const booked = bookings.get(id) ?? [];
@@ -186,8 +201,15 @@ export function workingHours({ schedule, timeZone }: Host["user"], from: Date, t
   };
 }
 
-/** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt als frei. */
-export type MovedBooking = IgnoredEvent & { id: string; hostIds: string[] };
+/** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt bei `hostIds` als frei. */
+export type MovedBooking = IgnoredEvent & {
+  id: string;
+  hostIds: string[];
+  /** So viele Personen brauchen danach einen Platz */
+  people: number;
+  /** Der ganze Gruppentermin zieht um, nicht nur diese Buchung */
+  wholeGroup?: string;
+};
 
 type SlotOptions = { rules?: NegotiationRules; cached?: boolean; moved?: MovedBooking };
 /** `longerMin` siehe SlotQuery. `block` ist der Zeitraum, für den Kalenderdaten zwischengespeichert werden. */
@@ -221,7 +243,7 @@ async function freeStarts(et: LoadedEventType, wantedFrom: Date, wantedTo: Date,
     return ignore ? cutOut(busy, ignore) : busy;
   };
   const [taken, calendars] = await Promise.all([
-    occupancy(et, et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id }),
+    occupancy(et, et.hosts.map((h) => h.userId), from, to, { ignoreId: moved?.id, ignoreGroup: moved?.wholeGroup }),
     Promise.all(
       et.hosts.map((h) =>
         loadBusy(h.userId).catch((err) => {
@@ -268,6 +290,52 @@ export async function getSlotsForEventType(et: LoadedEventType, from: Date, to: 
   return starts.map(({ start, hostIds }) => ({ start: new Date(start), end: new Date(start + et.durationMin * MIN_MS), hostIds }));
 }
 
+/** Wann ein Termin beginnen muss, damit man jetzt noch dazukommen kann. Für Gruppentermine, die es schon gibt, zählt sonst nichts mehr. */
+export function joinWindow(et: LoadedEventType) {
+  const period = periodOf(et, eventTimeZone(et));
+  const now = Date.now();
+  return { earliest: Math.max(period?.from ?? 0, now + et.minNoticeMin * MIN_MS), latest: period?.until ?? now + et.maxDaysAhead * DAY_MS };
+}
+
+/** Gruppentermine, die es im Zeitraum schon gibt: Beginn und freie Plätze, auch wenn alle belegt sind */
+async function openSessions(et: LoadedEventType, from: Date, to: Date): Promise<Map<number, number>> {
+  const window = joinWindow(et);
+  const earliest = Math.max(from.getTime(), window.earliest);
+  const latest = Math.min(to.getTime(), window.latest);
+  const sessions = new Map<number, number>();
+  if (!isGroup(et) || earliest >= latest) return sessions;
+  for (const { start, hostId, taken } of await sessionsBetween(et.id, new Date(earliest), new Date(latest))) {
+    if (et.sessionsOf && !et.sessionsOf.includes(hostId)) continue;
+    sessions.set(start.getTime(), Math.max(seatsLeft(et.seats, taken), sessions.get(start.getTime()) ?? 0));
+  }
+  return sessions;
+}
+
+/**
+ * Darf zur selben Zeit noch eine zweite Gruppe beginnen? Nur wenn reihum jemand anderes sie hält. Sonst gäbe es einen
+ * vollen Kurs doppelt, sobald ihn eine Vertretung übernommen hat und der Gastgeber dadurch wieder frei ist.
+ */
+export const mayRunTwice = (et: { mode: LoadedEventType["mode"] }) => et.mode === "ROUND_ROBIN";
+
+type Offer = Start & { /** So viele Personen haben zu dieser Zeit noch Platz */ seats: number };
+
+/** Freie Startzeiten, bei Gruppen auch die von Terminen, bei denen noch jemand dazukommen kann */
+async function offers(et: LoadedEventType, from: Date, to: Date, opts: StartOptions): Promise<Offer[]> {
+  const people = opts.moved?.people ?? 1;
+  const [fresh, sessions] = await Promise.all([people > et.seats && isGroup(et) ? [] : freeStarts(et, from, to, opts), openSessions(et, from, to)]);
+  // Für eine Zeit, zu der noch niemand kommt, sind alle Plätze frei
+  const all = new Map(fresh.filter((s) => mayRunTwice(et) || !sessions.has(s.start)).map((s) => [s.start, { ...s, seats: et.seats }]));
+  for (const [start, seats] of sessions) if (seats >= people && !all.has(start)) all.set(start, { start, hostIds: [], longer: 0, seats });
+  return sessions.size ? [...all.values()].sort((a, b) => a.start - b.start) : [...all.values()];
+}
+
+/** Freie Zeiten für die REST-API, bei Gruppen mit der Anzahl der freien Plätze */
+export async function getOffers(et: LoadedEventType, from: Date, to: Date) {
+  const length = et.durationMin * MIN_MS;
+  const found = await offers(et, from, to, {});
+  return found.filter(({ start }) => start + length <= to.getTime()).map(({ start, seats }) => ({ start: new Date(start), end: new Date(start + length), seats }));
+}
+
 /** Größter Zeitraum, der auf einmal abgefragt wird */
 export const MAX_RANGE_DAYS = 42;
 
@@ -278,6 +346,8 @@ export type StartTimes = {
   starts: number[];
   /** Nur bei wählbarer Länge: zu jeder Startzeit eine Ziffer, wie viele der längeren Termine dann auch noch passen */
   longer?: string;
+  /** Nur bei Gruppen, wenn Kunden das sehen sollen: freie Plätze zu jeder Startzeit */
+  seats?: number[];
 };
 
 /**
@@ -287,7 +357,7 @@ export type StartTimes = {
 export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, moved?: MovedBooking): Promise<StartTimes> {
   const [durationMin, ...longerMin] = durationsOf(et);
   const latestEnd = new Date(to.getTime() + (longerMin.at(-1) ?? durationMin) * MIN_MS);
-  const free = await freeStarts({ ...et, durationMin }, from, latestEnd, { cached: true, moved, longerMin, block: { start: from, end: to } });
+  const free = await offers({ ...et, durationMin }, from, latestEnd, { cached: true, moved, longerMin, block: { start: from, end: to } });
   // Auf die bisherige Zeit lässt sich nicht verschieben
   const starts = free.filter(({ start }) => start < to.getTime() && start !== moved?.start.getTime());
   return {
@@ -295,6 +365,7 @@ export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, m
     to: to.toISOString(),
     starts: starts.map(({ start }) => start / MIN_MS),
     longer: longerMin.length ? starts.map(({ longer }) => longer).join("") : undefined,
+    seats: isGroup(et) && et.showSeats ? starts.map(({ seats }) => seats) : undefined,
   };
 }
 

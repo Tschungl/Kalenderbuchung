@@ -32,6 +32,7 @@ const DE = {
   questionsInChat: "Für diesen Termin bitte zuerst die Fragen im Chat beantworten.",
   taken: "Dieser Termin ist leider nicht mehr frei.",
   justTaken: "Dieser Termin wurde gerade vergeben.",
+  notEnoughSeats: "So viele Plätze sind zu dieser Zeit nicht mehr frei. Bitte weniger Personen anmelden oder eine andere Zeit wählen.",
   calendarFailed: "Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.",
   cancelledMeanwhile: "Dieser Termin wurde in diesem Moment abgesagt.",
 
@@ -89,6 +90,7 @@ const EN: ErrorTexts = {
   questionsInChat: "Please answer the questions in the chat first.",
   taken: "Unfortunately, this time is no longer available.",
   justTaken: "This time has just been taken.",
+  notEnoughSeats: "There are not enough places left at this time. Please register fewer people or choose another time.",
   calendarFailed: "The appointment could not be added to the calendar. Please try again later.",
   cancelledMeanwhile: "This appointment was cancelled just now.",
 
