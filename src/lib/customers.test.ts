@@ -69,7 +69,7 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
   };
   const elsewhere = (day: number, booker: Guest) => book(day, booker, [], { organizationId: other.org.id, eventTypeId: types.other, hostId: other.hosts[0].id });
   const all = () => ({ organizationId: f.org.id });
-  const person = (email: string) => ({ id: "-", name: "-", email, phoneKey: null });
+  const person = (email: string) => ({ id: "-", name: "-", email, phoneKey: null, seriesId: null });
 
   it("führt jede Person einmal, die letzte Buchung zuerst", async () => {
     await book(-40, { name: "Erika Alt", email: erika });
@@ -93,6 +93,27 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
     expect(await search("%")).toEqual(["petra@example.com"]);
     expect(await search("_onrad")).toEqual([]);
     expect(await search("fremd")).toEqual([]);
+  });
+
+  it("erkennt auch ohne Adresse und Nummer an der Serie, dass es dieselbe Person ist", async () => {
+    const entered = (day: number, name: string, seriesId: string | null, more = {}) => book(day, { name } as Guest, [], { seriesId, ...more });
+    const first = await entered(-3, "Karla", "s1");
+    const next = await entered(4, "Karla", "s1");
+    await entered(11, "Karla", "s1");
+    // Eine andere Serie, ein einzelner Termin und jemand im selben Kurs: Das können andere Leute sein
+    await entered(5, "Karla", "s2");
+    await entered(6, "Karla", null);
+    await entered(7, "Klaus", "s1");
+    const list = await listCustomers(all(), "", 10);
+    expect(list.map((c) => [c.name, c.bookings])).toEqual([["Klaus", 1], ["Karla", 1], ["Karla", 1], ["Karla", 3]]);
+    expect(list[3].next).toEqual(next.startTime);
+    expect((await listCustomers(all(), "karl", 10)).map((c) => c.bookings)).toEqual([1, 1, 3]);
+    const customer = (await findCustomer(all(), (await db.attendee.findFirstOrThrow({ where: { bookingId: first.id } })).id))!;
+    expect(customer.bookings).toHaveLength(3);
+    await expect(eraseCustomer(f.org.id, customer)).rejects.toThrow("2 Termine mit dieser Person stehen noch an.");
+    await db.booking.updateMany({ where: { seriesId: "s1", organizationId: f.org.id }, data: { status: "CANCELLED" } });
+    await eraseCustomer(f.org.id, customer);
+    expect((await listCustomers(all(), "", 10)).map((c) => c.name)).toEqual(["Klaus", "Karla", "Karla"]);
   });
 
   it("zeigt Mitgliedern auf Wunsch nur die eigenen Kunden", async () => {

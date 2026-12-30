@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import type { BookingStatus, ClosedBy, Prisma } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
 import { rankRoundRobin } from "@/lib/availability";
-import { bookingMails, type Actor, type BookingEvent, type GroupMail } from "@/lib/bookingMails";
+import { bookingMails, seriesMails, type Actor, type BookingEvent, type GroupMail, type SeriesEvent } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
 import { LostEntry, createCalendarEvent, placeOf } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
@@ -84,11 +84,20 @@ export function mailJobsForAll(bookings: BookingDetails[], hosts: BookingDetails
   return [...bookings.flatMap((b) => mailJobs(b, hosts, event, { only: "customers" })), ...mailJobs(first, hosts, event, { only: "hosts", taken })];
 }
 
-/** Löscht, was zu einer Buchung in Kalender und Zoom steht. */
-export function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId" | "zoomMeetingId">): NewJob[] {
+/** Eine Mail an jeden Beteiligten über mehrere Termine einer Serie auf einmal, der früheste zuerst */
+export async function seriesMailJobs(bookings: BookingDetails[], event: SeriesEvent): Promise<NewJob[]> {
+  const last = bookings.at(-1)!;
+  // Sagt jemand „alle folgenden“ ab, ist der letzte immer dabei
+  const onlyIf = { bookingId: last.id, status: VALID_WHILE[event.type] };
+  const withHosts = await Promise.all(bookings.map(async (b) => ({ ...b, hosts: await hostsOf(b) })));
+  return seriesMails(withHosts, event).map((mail) => ({ kind: "mail", payload: { ...mail, onlyIf }, expiresAt: last.endTime }));
+}
+
+/** Löscht, was zu einer Buchung in Kalender und Zoom steht. `quiet`: Der Kalender verschickt dafür keine Absage. */
+export function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId" | "zoomMeetingId">, quiet?: boolean): NewJob[] {
   const jobs: NewJob[] = [];
   const place = placeOf(b);
-  if (place) jobs.push({ kind: "calendar", payload: place });
+  if (place) jobs.push({ kind: "calendar", payload: { ...place, quiet } });
   if (b.zoomMeetingId && !b.zoomMeetingId.startsWith("demo-")) jobs.push({ kind: "zoom", payload: { userId: b.hostId, meetingId: b.zoomMeetingId } });
   return jobs;
 }
@@ -97,8 +106,8 @@ export function cleanupJobs(b: Pick<BookingDetails, "hostId" | "googleEventId" |
 export const seatsJob = (groupId: string, { endTime }: { endTime: Date }): NewJob => ({ kind: "seats", payload: { groupId }, expiresAt: endTime });
 
 /** Räumt auf, wenn eine Buchung wegfällt. Kommen zum selben Termin noch andere, ändert sich im Kalender nur die Anzahl. */
-export async function leaveJobs(tx: Prisma.TransactionClient, booking: BookingDetails): Promise<NewJob[]> {
-  return booking.groupId && (await othersIn(tx, booking)) ? [seatsJob(booking.groupId, booking)] : cleanupJobs(booking);
+export async function leaveJobs(tx: Prisma.TransactionClient, booking: BookingDetails, quiet?: boolean): Promise<NewJob[]> {
+  return booking.groupId && (await othersIn(tx, booking)) ? [seatsJob(booking.groupId, booking)] : cleanupJobs(booking, quiet);
 }
 
 type Hook = Parameters<typeof webhookJobs>[2][number];
@@ -188,9 +197,9 @@ type ZoomMeeting = { meetingId: string; joinUrl: string };
 
 /**
  * Legt Videokonferenz (Zoom) und Kalender-Eintrag (Google oder Outlook) an und liefert, was davon an der Buchung
- * steht. Schlägt etwas fehl, bleibt nichts davon übrig.
+ * steht. Schlägt etwas fehl, bleibt nichts davon übrig. `quiet`: Der Kunde erfährt davon anders, siehe NewEvent.
  */
-export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeeting) {
+export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeeting, quiet?: boolean) {
   const { host: organizer, eventType: et, startTime: start, endTime: end, groupId } = booking;
   const [, ...coHosts] = await hostsOf(booking);
   const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
@@ -236,6 +245,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       withMeet: conference.withMeet,
       location: conference.location,
       requestId: randomUUID().replaceAll("-", ""),
+      quiet,
     });
     return {
       googleEventId: event.eventId,
@@ -265,22 +275,24 @@ type News = {
   approvedBy?: Partial<Actor>;
   /** Der Termin stand schon einmal fest, nur sein Eintrag im Kalender wurde gelöscht */
   again?: boolean;
+  /** Er entsteht mit einer ganzen Serie. Über sie informiert eine einzige Mail (siehe src/lib/series.ts). */
+  inSeries?: boolean;
 };
 
 /** Mails und Webhooks, sobald ein Termin feststeht */
-async function newsJobs(tx: Prisma.TransactionClient, booking: BookingDetails, { replaces, by, approvedBy, again }: News): Promise<NewJob[]> {
+async function newsJobs(tx: Prisma.TransactionClient, booking: BookingDetails, { replaces, by, approvedBy, again, inSeries }: News): Promise<NewJob[]> {
   // Die Kunden einer Gruppe stehen nicht im Kalender und haben von dort auch keine Absage bekommen. Nur die Anzahl kann
   // sich geändert haben, während der Eintrag entstand.
   if (again && booking.groupId) return [seatsJob(booking.groupId, booking)];
   const event: BookingEvent = replaces ? { type: "rescheduled", previousStart: replaces.startTime, approvedBy, by } : again ? { type: "restored" } : { type: "created", approvedBy, by };
   return [
-    ...mailJobs(booking, await hostsOf(booking, tx), event, { taken: await takenIn(tx, booking) }),
+    ...(inSeries ? [] : mailJobs(booking, await hostsOf(booking, tx), event, { taken: await takenIn(tx, booking) })),
     ...(again ? [] : await webhookJobs(tx, booking.organizationId, changeEvents(booking, replaces))),
   ];
 }
 
 /** Ein Kunde kommt zu einem Gruppentermin dazu, der schon im Kalender steht. */
-export async function settle(tx: Prisma.TransactionClient, booking: BookingDetails, news: Pick<News, "replaces" | "by">) {
+export async function settle(tx: Prisma.TransactionClient, booking: BookingDetails, news: Pick<News, "replaces" | "by" | "inSeries">) {
   const { replaces } = news;
   if (replaces) await closeMoveRequests(tx, replaces, "HOST");
   return enqueue(tx, booking.organizationId, [
@@ -304,7 +316,7 @@ export async function complete(booking: BookingDetails, { undo, ...news }: Compl
   let jobIds: number[];
   let stillWanted = true;
   try {
-    entry = await enterInCalendar(booking, zoom);
+    entry = await enterInCalendar(booking, zoom, news.inSeries);
     const eventData = { ...entry, calendarBusyUntil: null };
     Object.assign(booking, eventData);
     jobIds = await db.$transaction(async (tx) => {

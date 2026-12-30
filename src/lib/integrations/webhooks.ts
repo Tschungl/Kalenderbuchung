@@ -55,6 +55,7 @@ type BookingForPayload = {
   closedBy: ClosedBy | null;
   rescheduledFromId: string | null;
   groupId: string | null;
+  seriesId: string | null;
   followUpAllowed: boolean;
   noShowAt: Date | null;
 };
@@ -77,6 +78,8 @@ export function bookingPayload(b: BookingForPayload) {
     rescheduledFromId: b.rescheduledFromId,
     /** Bei allen gleich, die zum selben Gruppentermin kommen. null = eigener Termin */
     groupId: b.groupId,
+    /** Bei allen gleich, die das Team auf einmal als Serie eingetragen hat. null = einzelner Termin */
+    seriesId: b.seriesId,
     cancelReason: b.cancelReason,
     closedBy: b.closedBy,
     /** Der Kunde ist mit einer Nachricht nach dem Termin einverstanden */

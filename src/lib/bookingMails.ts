@@ -7,7 +7,7 @@ import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import type { FollowUp } from "@/lib/followUp";
 import { groupUrl } from "@/lib/group";
 import { answersBesides, readAnswers } from "@/lib/intake";
-import { formatDateTime } from "@/lib/mail";
+import { formatDate, formatDateTime } from "@/lib/mail";
 import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
@@ -60,8 +60,11 @@ export type BookingEvent =
   | { type: "openRequest"; previousStart?: Date }
   /** Aus der Anfrage wurde nichts */
   | { type: "declined"; closedBy: ClosedBy; by?: By; reason?: string; previousStart?: Date }
-  /** `approvedBy` ist gesetzt, wenn der Termin aus einer Anfrage entstanden ist, `by`, wenn ihn jemand aus dem Team eingetragen hat */
-  | { type: "created"; approvedBy?: By; by?: Actor }
+  /**
+   * `approvedBy` ist gesetzt, wenn der Termin aus einer Anfrage entstanden ist, `by`, wenn ihn jemand aus dem Team eingetragen
+   * hat. `inSeries`: Von einer ganzen Serie kam nur dieser zustande.
+   */
+  | { type: "created"; approvedBy?: By; by?: Actor; inSeries?: boolean }
   /** Im Kalender gelöscht, auf Wunsch des Gastgebers wieder eingetragen */
   | { type: "restored" }
   /** `inCalendar`: Jemand hat ihn direkt im Kalender verschoben */
@@ -73,6 +76,9 @@ export type BookingEvent =
   | { type: "reminder"; offsetMin: number }
   /** Nach dem Termin, nur an den Kunden */
   | { type: "followUp"; message: FollowUp };
+
+/** Mehrere Termine einer Serie auf einmal. Eintragen und absagen kann sie nur das Team. */
+export type SeriesEvent = { type: "created"; by: Actor } | { type: "cancelled"; by: Actor; reason?: string };
 
 type RequestEvent = Extract<BookingEvent, { type: "requested" | "openRequest" | "declined" }>;
 /** Noch steht nichts fest: Das geht nur die Person an, die angefragt hat, und die Gastgeber. */
@@ -152,9 +158,12 @@ function change(b: MailBooking, timeZone: string, tx: MailTexts) {
   };
 }
 
-/** Bei Gruppen kommt keine Einladung vom Kalender des Gastgebers. Dafür lässt sich der Termin aus der Mail eintragen. */
-const ownCalendar = (b: MailBooking, tx: MailTexts, forGuest = false): MailContent["calendar"] =>
-  b.groupId ? { title: tx.addToCalendar, links: mailCalendarLinks(b, { forGuest }), note: tx.calendarFile } : undefined;
+/** Bei Gruppen und Serien kommt keine Einladung vom Kalender des Gastgebers. */
+const uninvited = (b: MailBooking, event: BookingEvent) => !!b.groupId || (event.type === "created" && !!event.inSeries);
+
+/** Ohne Einladung lässt sich der Termin aus der Mail eintragen. */
+const ownCalendar = (b: MailBooking, event: BookingEvent, tx: MailTexts, forGuest = false): MailContent["calendar"] =>
+  uninvited(b, event) ? { title: tx.addToCalendar, links: mailCalendarLinks(b, { forGuest }), note: tx.calendarFile } : undefined;
 
 /** Nachricht nach dem Termin, so wie sie der Gastgeber geschrieben hat */
 function afterwards(b: MailBooking, { subject, text, linkLabel, linkUrl, askFirst }: FollowUp, { name }: { name: string }): MailContent {
@@ -213,14 +222,14 @@ function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openR
         facts: [...base.facts, ...place(b, tx)],
         hints,
         action: link,
-        calendar: ownCalendar(b, tx),
+        calendar: ownCalendar(b, event, tx),
         note,
       };
     }
     case "restored":
       return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], facts: [...base.facts, ...place(b, tx)], hints, action: link, note };
     case "handedOver":
-      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], hints, action: link, calendar: event.newVideoLink ? ownCalendar(b, tx) : undefined, note };
+      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], hints, action: link, calendar: event.newVideoLink ? ownCalendar(b, event, tx) : undefined, note };
     case "cancelled":
       return {
         ...base,
@@ -277,15 +286,15 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent | { 
         subject: `${moved ? tx.moved.subject : tx.invited.subject}: ${what}`,
         title: moved ? tx.moved.title : tx.invited.title(title),
         paragraphs: [tx.guestInvited(customer.name, title, host, moved)],
-        calendar: ownCalendar(b, tx, true),
+        calendar: ownCalendar(b, event, tx, true),
         // Im Kalender verschoben gibt es keine neue Einladung
-        note: b.groupId || (moved && event.inCalendar) ? tx.guestCannotChange(customer.name) : tx.guestCalendarNote(customer.name),
+        note: uninvited(b, event) || (moved && event.inCalendar) ? tx.guestCannotChange(customer.name) : tx.guestCalendarNote(customer.name),
       };
     }
     case "restored":
       return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], note: tx.guestCalendarNote(customer.name) };
     case "handedOver":
-      return { ...base, ...takenOver(b, event, tx, what), calendar: event.newVideoLink ? ownCalendar(b, tx, true) : undefined, note: tx.guestCannotChange(customer.name) };
+      return { ...base, ...takenOver(b, event, tx, what), calendar: event.newVideoLink ? ownCalendar(b, event, tx, true) : undefined, note: tx.guestCannotChange(customer.name) };
     case "cancelled":
       return { ...base, subject: `${tx.cancelled.subject}: ${what}`, title: tx.cancelled.title, paragraphs: [tx.guestCancelled(title, host)] };
     case "reminder":
@@ -300,21 +309,97 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent | { 
   }
 }
 
+/** Eine Mail über alle Termine statt einer pro Termin. `bookings` gehören demselben Kunden, der früheste zuerst. */
+export function seriesMails(bookings: MailBooking[], event: SeriesEvent): AddressedMail[] {
+  const [first] = bookings;
+  const customer = first.attendees.find((a) => !a.isGuest) ?? first.attendees[0];
+  if (!customer) return [];
+  const mails: AddressedMail[] = [];
+  for (const person of first.attendees) {
+    if (!person.email) continue;
+    const file = event.type === "created" ? calendarFile(bookings, { forGuest: person !== customer }) : undefined;
+    mails.push({ to: person.email, replyTo: first.hosts[0]?.email ?? undefined, ...renderMail(seriesForCustomer(bookings, event, person, customer), first.organization), calendarFile: file });
+  }
+  for (const host of new Map(bookings.flatMap((b) => b.hosts).map((h) => [h.id, h])).values()) {
+    // Einen Kurstermin kann auch eine Vertretung halten. Jeder erfährt nur von den eigenen.
+    const own = bookings.filter((b) => b.hosts.some((h) => h.id === host.id));
+    const wanted = host.notifyBookings || event.type === "created";
+    if (host.email && wanted && event.by.userId !== host.id) mails.push({ to: host.email, replyTo: customer.email ?? undefined, ...renderMail(seriesForHost(own, event, host, customer), first.organization) });
+  }
+  return mails;
+}
+
+/** Für den Kunden und seine Gäste. Links zum Absagen bekommt nur er selbst. */
+function seriesForCustomer(bookings: MailBooking[], event: SeriesEvent, person: MailBooking["attendees"][number], customer: { name: string }): MailContent {
+  const [first] = bookings;
+  const tx = textsFor(first);
+  const { title, active, customerNote, changeNoticeMin } = first.eventType;
+  const host = hostName(first);
+  const forGuest = person !== customer;
+  const over = event.type === "cancelled";
+  const heading = tx.series[event.type];
+  const text = over ? tx.series.cancelledText(title, host) : forGuest ? tx.guestInvitedToSeries(customer.name, bookings.length, title, host) : tx.seriesConfirmed(bookings.length, title, host);
+  // Meistens hat jeder Termin eine eigene Videokonferenz. Ein fester Link oder ein Ort steht nur einmal da.
+  const samePlace = bookings.every((b) => b.meetingUrl === first.meetingUrl);
+  const links = (b: MailBooking) => {
+    const { link } = change(b, person.timeZone, tx);
+    return [...(link && !forGuest ? [link] : []), ...(b.meetingUrl && !samePlace ? [{ label: tx.facts.video, href: b.meetingUrl }] : [])];
+  };
+  return {
+    lang: langOf(voiceOf(first.language, first.organization.salutation)),
+    subject: `${heading.subject}: ${tx.series.from(title, bookings.length, formatDate(first.startTime, person.timeZone, tx.locale))}`,
+    title: heading.title,
+    greeting: tx.hello(person.name === person.email ? undefined : person.name),
+    paragraphs: [text],
+    dates: bookings.map((b) => ({ label: formatDateTime(b.startTime, person.timeZone, tx.locale), links: over ? [] : links(b) })),
+    facts: over ? reasonFact(event, tx) : [{ label: tx.facts.duration, value: tx.minutes(minutesOf(first)) }, ...(samePlace ? place(first, tx) : [])],
+    hints: over ? undefined : (customerNote ?? undefined),
+    action: over && !forGuest && active ? { label: tx.cancelled.again, href: bookAgainUrl(first) } : undefined,
+    note: over ? tx.seriesStillInCalendar : forGuest ? tx.guestCannotChange(customer.name) : tx.seriesNote(changeNoticeMin > 0 ? tx.before(changeNoticeMin) : undefined),
+  };
+}
+
+function seriesForHost(bookings: MailBooking[], event: SeriesEvent, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
+  const [first] = bookings;
+  const { title } = first.eventType;
+  const over = event.type === "cancelled";
+  const count = bookings.length === 1 ? "einen Termin" : `${bookings.length} Termine`;
+  const { person, wishes } = aboutCustomer(first, customer);
+  return {
+    subject: `${over ? "Abgesagt" : "Neue Termine"}: ${title} mit ${customer.name}, ${bookings.length} ${bookings.length === 1 ? "Termin" : "Termine"} ab ${formatDate(first.startTime, host.timeZone)}`,
+    title: over ? "Eine Serie wurde abgesagt" : "Neue Termine für dich",
+    greeting: HOST.hello(host.name ?? undefined),
+    paragraphs: [over ? `${event.by.name} hat ${count} „${title}“ mit ${customer.name} abgesagt:` : `${event.by.name} hat ${count} „${title}“ mit ${customer.name} für dich eingetragen. Im Kalender stehen sie schon:`],
+    dates: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone), links: [inDashboard(b)] })),
+    facts: [...person, ...(over ? reasonFact(event, HOST) : [{ label: HOST.facts.duration, value: HOST.minutes(minutesOf(first)) }, ...wishes])],
+  };
+}
+
+/** Wo ein Termin im Dashboard steht */
+const inDashboard = (b: MailBooking) => (b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Termin ansehen", href: appUrl() + bookingPath(b.id) });
+
+/** Was Gastgeber über den Kunden erfahren: wer kommt und worum es geht */
+function aboutCustomer(b: MailBooking, customer: MailBooking["attendees"][number]): { person: Facts; wishes: Facts } {
+  const guests = b.attendees.filter((a) => a !== customer);
+  return {
+    person: [
+      customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
+      ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
+      ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
+      ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
+    ],
+    wishes: [...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))],
+  };
+}
+
 /** Gastgeber lesen alles wie im Dashboard auf Deutsch und werden geduzt. */
 function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" | "followUp" }>, host: MailHost, customer: MailBooking["attendees"][number], { taken, only }: GroupMail): MailContent {
   const { title } = b.eventType;
   const when = formatDateTime(b.startTime, host.timeZone);
-  const guests = b.attendees.filter((a) => a !== customer);
   const over = event.type === "cancelled" || event.type === "declined";
   /** Es geht um die ganze Gruppe, nicht um einen einzelnen Kunden */
   const everyone = only === "hosts";
-  const person = [
-    customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
-    ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
-    ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
-    ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
-  ];
-  const wishes = [...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))];
+  const { person, wishes } = aboutCustomer(b, customer);
   const facts = [
     ...times(b, event, host.timeZone, HOST),
     ...reasonFact(event, HOST),
@@ -322,7 +407,7 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
     ...(taken === undefined ? [] : [{ label: "Plätze", value: `${seatsText(b.eventType.seats, taken)} belegt` }]),
     ...(over ? [] : [...place(b, HOST), ...(everyone ? [] : wishes)]),
   ];
-  const action = b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Termin ansehen", href: appUrl() + bookingPath(b.id) };
+  const action = inDashboard(b);
   const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };
   const { name } = customer;
   const what = everyone ? title : `${title} mit ${name}`;

@@ -2,7 +2,7 @@
 
 import type { Language } from "@prisma/client";
 import { useRouter } from "next/navigation";
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { enterBookingFromDashboard } from "@/app/dashboard/actions";
 import { QuestionFields } from "@/components/booking/QuestionFields";
 import { VoiceProvider } from "@/components/booking/VoiceProvider";
@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/Select";
 import { fieldName } from "@/lib/answersFrom";
 import type { IntakeQuestion } from "@/lib/intake";
 import { LANGUAGES } from "@/lib/texts/voice";
+import { SINGLE, SeriesContext } from "./RepeatField";
 
 /** Was in der Adresse der Seite steht: Meeting-Typ und Gastgeber */
 type Choice = { typ: string; bei: string };
@@ -42,6 +43,8 @@ export function EntryForm({ types, choice, start = "", hosts, withWhom, contact,
   const router = useRouter();
   const [loading, startTransition] = useTransition();
   const [shown, show] = useOptimistic(choice);
+  const [series, setSeries] = useState(SINGLE);
+  const several = series.count > 1;
 
   function choose(change: Partial<Choice>) {
     const next = { ...shown, ...change };
@@ -75,7 +78,9 @@ export function EntryForm({ types, choice, start = "", hosts, withWhom, contact,
         </div>
       </Section>
       <Section title="Zeit" text="Vorlauf, Limits und Buchungszeitraum gelten nur für Kunden. Du kannst jede Zeit nehmen, die in den Kalendern frei ist.">
-        <div className={`transition-opacity ${loading ? "pointer-events-none opacity-50" : ""}`} aria-busy={loading}>{children}</div>
+        <div className={`transition-opacity ${loading ? "pointer-events-none opacity-50" : ""}`} aria-busy={loading}>
+          <SeriesContext value={setSeries}>{children}</SeriesContext>
+        </div>
       </Section>
       <Section title="Kunde" text="Nur der Name ist Pflicht.">
         <div>
@@ -121,7 +126,9 @@ export function EntryForm({ types, choice, start = "", hosts, withWhom, contact,
         )}
       </Section>
       <SaveBar>
-        <SubmitButton busy="Wird eingetragen…" disabled={loading}>Termin eintragen</SubmitButton>
+        <SubmitButton busy={several ? "Werden eingetragen…" : "Wird eingetragen…"} disabled={loading || series.checking || !series.count}>
+          {several ? `${series.count} Termine eintragen` : "Termin eintragen"}
+        </SubmitButton>
       </SaveBar>
     </ActionForm>
   );

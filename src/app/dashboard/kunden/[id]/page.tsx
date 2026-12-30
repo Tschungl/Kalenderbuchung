@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
 import { BookingDays } from "@/components/dashboard/BookingRow";
+import { SeriesCard } from "@/components/dashboard/SeriesCard";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { nowMs } from "@/lib/clock";
 import { findCustomer } from "@/lib/customers";
 import { phoneLink } from "@/lib/phone";
-import { accessOf, canManage, requireMember } from "@/lib/session";
+import { accessOf, canManage, mayEdit, requireMember } from "@/lib/session";
 import { deleteCustomerData } from "../actions";
 
 export const metadata = { title: "Kunde" };
@@ -21,6 +22,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const upcoming = customer.bookings.filter((b) => b.endTime.getTime() >= now).reverse();
   const past = customer.bookings.filter((b) => b.endTime.getTime() < now);
   const missed = past.filter((b) => b.status === "CONFIRMED" && b.noShowAt).length;
+  const ahead = upcoming.filter((b) => b.seriesId && b.status === "CONFIRMED" && b.startTime.getTime() > now);
+  const series = [...new Set(ahead.map((b) => b.seriesId))].map((id) => ahead.filter((b) => b.seriesId === id)).filter((s) => s.length > 1);
+  // Was schon in einer Serie steht, muss darunter nicht noch einmal stehen
+  const single = upcoming.filter((b) => !series.some((s) => s.includes(b)));
   const onlyHost = manager ? undefined : user.id;
   return (
     <div className="space-y-8">
@@ -65,10 +70,23 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
 
-      {upcoming.length > 0 && (
+      {series.map((bookings) => {
+        const [{ seriesId, eventType: { title } }] = bookings;
+        return (
+          <SeriesCard
+            key={seriesId}
+            bookings={bookings}
+            title={`Serie: ${title}, noch ${bookings.length} Termine`}
+            label={`${title} mit ${customer.name}`}
+            timeZone={user.timeZone}
+            editable={bookings.every((b) => mayEdit(b, user.id, membership.role))}
+          />
+        );
+      })}
+      {single.length > 0 && (
         <section className="space-y-4">
-          <h2 className="section-title">Kommende Termine</h2>
-          <BookingDays bookings={upcoming} timeZone={user.timeZone} onlyHost={onlyHost} loneHost={loneHost} oneCustomer />
+          <h2 className="section-title">{series.length ? "Weitere kommende Termine" : "Kommende Termine"}</h2>
+          <BookingDays bookings={single} timeZone={user.timeZone} onlyHost={onlyHost} loneHost={loneHost} oneCustomer />
         </section>
       )}
       {past.length > 0 && (

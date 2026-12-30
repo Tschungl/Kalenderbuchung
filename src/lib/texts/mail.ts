@@ -10,6 +10,11 @@ const DE = {
     if (min % 60 === 0) return min === 60 ? "in einer Stunde" : `in ${min / 60} Stunden`;
     return `in ${min} Minuten`;
   },
+  before(min: number) {
+    if (min % 1440 === 0) return min === 1440 ? "einen Tag vorher" : `${min / 1440} Tage vorher`;
+    if (min % 60 === 0) return min === 60 ? "eine Stunde vorher" : `${min / 60} Stunden vorher`;
+    return `${min} Minuten vorher`;
+  },
   facts: { when: "Wann", previous: "Bisher", current: "Bisheriger Termin", duration: "Dauer", video: "Video", place: "Ort", reason: "Grund" },
   minutes: (n: number) => `${n} Minuten`,
   change: "Verschieben oder absagen",
@@ -28,6 +33,13 @@ const DE = {
   invited: { subject: "Einladung", title: (title: string) => `Einladung zu „${title}“` },
   cancelled: { subject: "Abgesagt", title: "Der Termin ist abgesagt", again: "Neuen Termin buchen" },
   reminded: { subject: "Erinnerung" },
+  /** Mehrere Termine auf einmal, sie stehen gleich darunter */
+  series: {
+    created: { subject: "Bestätigt", title: "Die Termine stehen" },
+    cancelled: { subject: "Abgesagt", title: "Die Termine sind abgesagt" },
+    from: (title: string, count: number, day: string) => `${title}, ${count} Termine ab ${day}`,
+    cancelledText: (title: string, host: string) => `folgende Termine „${title}“ mit ${host} wurden leider abgesagt:`,
+  },
   takenOver: (title: string, host: string, previous: string) => `der Termin „${title}“ findet zur vereinbarten Zeit statt. ${host} übernimmt ihn für ${previous}.`,
   newVideoLink: "Der Link zur Videokonferenz hat sich geändert.",
   newInvitation: "Im Kalender ersetzt eine neue Einladung die bisherige.",
@@ -55,9 +67,13 @@ const SIE = {
   reminder: (title: string, org: string) => `wir erinnern Sie an den Termin „${title}“ (${org}).`,
   requestedTimeDeclined: (title: string, when: string) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
   followUpAgreed: "Sie bekommen diese Nachricht einmalig, weil Sie ihr bei der Buchung zugestimmt haben.",
+  seriesConfirmed: (count: number, title: string, host: string) => `Ihre ${count} Termine „${title}“ mit ${host} sind bestätigt:`,
+  seriesNote: (before?: string) => `Jeden Termin können Sie über seinen Link einzeln verschieben oder absagen${before ? `, und zwar bis ${before}` : ""}. Für Ihren Kalender liegen alle Termine als Datei bei.`,
+  seriesStillInCalendar: "Stehen die Termine noch in Ihrem Kalender, löschen Sie sie dort bitte selbst.",
 
   guestInvited: (booker: string, title: string, host: string, moved: boolean) =>
     `${booker} hat Sie zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
+  guestInvitedToSeries: (booker: string, count: number, title: string, host: string) => `${booker} hat Sie zu ${count} Terminen „${title}“ mit ${host} eingeladen:`,
   guestCalendarNote: (booker: string) => `Die Einladung für Ihren Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
   guestCancelled: (title: string, host: string) => `der Termin „${title}“ mit ${host}, zu dem Sie eingeladen waren, wurde abgesagt.`,
   guestCannotChange: (booker: string) => `Verschieben oder absagen kann ${booker}. Wenn Sie nicht teilnehmen können, geben Sie bitte dort Bescheid.`,
@@ -83,8 +99,12 @@ const DU: MailTexts = {
   reminder: (title, org) => `kurze Erinnerung an den Termin „${title}“ (${org}).`,
   requestedTimeDeclined: (title, when) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
   followUpAgreed: "Du bekommst diese Nachricht einmalig, weil du ihr bei der Buchung zugestimmt hast.",
+  seriesConfirmed: (count, title, host) => `deine ${count} Termine „${title}“ mit ${host} sind bestätigt:`,
+  seriesNote: (before) => `Jeden Termin kannst du über seinen Link einzeln verschieben oder absagen${before ? `, und zwar bis ${before}` : ""}. Für deinen Kalender liegen alle Termine als Datei bei.`,
+  seriesStillInCalendar: "Stehen die Termine noch in deinem Kalender, lösche sie dort bitte selbst.",
 
   guestInvited: (booker, title, host, moved) => `${booker} hat dich zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
+  guestInvitedToSeries: (booker, count, title, host) => `${booker} hat dich zu ${count} Terminen „${title}“ mit ${host} eingeladen:`,
   guestCalendarNote: (booker) => `Die Einladung für deinen Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
   guestCancelled: (title, host) => `der Termin „${title}“ mit ${host}, zu dem du eingeladen warst, wurde abgesagt.`,
   guestCannotChange: (booker) => `Verschieben oder absagen kann ${booker}. Wenn du nicht teilnehmen kannst, gib bitte dort Bescheid.`,
@@ -97,6 +117,11 @@ const EN: MailTexts = {
     if (min % 1440 === 0) return min === 1440 ? "tomorrow" : `in ${min / 1440} days`;
     if (min % 60 === 0) return min === 60 ? "in one hour" : `in ${min / 60} hours`;
     return `in ${min} minutes`;
+  },
+  before(min) {
+    if (min % 1440 === 0) return min === 1440 ? "one day before" : `${min / 1440} days before`;
+    if (min % 60 === 0) return min === 60 ? "one hour before" : `${min / 60} hours before`;
+    return `${min} minutes before`;
   },
   facts: { when: "When", previous: "Previously", current: "Current time", duration: "Duration", video: "Video", place: "Location", reason: "Reason" },
   minutes: (n) => `${n} minutes`,
@@ -116,6 +141,12 @@ const EN: MailTexts = {
   invited: { subject: "Invitation", title: (title) => `Invitation to “${title}”` },
   cancelled: { subject: "Cancelled", title: "The appointment has been cancelled", again: "Book a new appointment" },
   reminded: { subject: "Reminder" },
+  series: {
+    created: { subject: "Confirmed", title: "Your appointments are booked" },
+    cancelled: { subject: "Cancelled", title: "The appointments have been cancelled" },
+    from: (title, count, day) => `${title}, ${count} appointments from ${day}`,
+    cancelledText: (title, host) => `Unfortunately, these appointments “${title}” with ${host} have been cancelled:`,
+  },
   takenOver: (title, host, previous) => `The appointment “${title}” will take place at the agreed time. ${host} is taking over from ${previous}.`,
   newVideoLink: "The link to the video call has changed.",
   newInvitation: "A new calendar invitation replaces the previous one.",
@@ -138,8 +169,12 @@ const EN: MailTexts = {
   reminder: (title, org) => `This is a reminder of the appointment “${title}” (${org}).`,
   requestedTimeDeclined: (title, when) => `Unfortunately, the requested time for “${title}” (${when}) is not possible.`,
   followUpAgreed: "This is a one-off message. You agreed to receive it when you booked.",
+  seriesConfirmed: (count, title, host) => `Your ${count} appointments “${title}” with ${host} are confirmed:`,
+  seriesNote: (before) => `You can reschedule or cancel each appointment individually using its link${before ? `, up to ${before}` : ""}. A file with all appointments for your calendar is attached.`,
+  seriesStillInCalendar: "If the appointments are still in your calendar, please delete them there yourself.",
 
   guestInvited: (booker, title, host, moved) => `${booker} has invited you to the appointment “${title}” with ${host}.${moved ? " The appointment has been moved." : ""}`,
+  guestInvitedToSeries: (booker, count, title, host) => `${booker} has invited you to ${count} appointments “${title}” with ${host}:`,
   guestCalendarNote: (booker) => `The invitation for your calendar will arrive in a separate email. Only ${booker} can reschedule or cancel.`,
   guestCancelled: (title, host) => `The appointment “${title}” with ${host}, to which you were invited, has been cancelled.`,
   guestCannotChange: (booker) => `Only ${booker} can reschedule or cancel. If you are unable to attend, please let them know.`,

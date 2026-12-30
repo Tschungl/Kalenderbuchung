@@ -86,7 +86,7 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     await Promise.all([1, 2, 3].map(() => cancelBooking(booking.manageToken, { reason: "Krank geworden" })));
 
     expect(google.cancelGoogleEvent).toHaveBeenCalledTimes(1);
-    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: f.hosts[0].id }), "team@group.calendar.google.com", booking.googleEventId);
+    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: f.hosts[0].id }), "team@group.calendar.google.com", booking.googleEventId, false);
     expect(mail.sendMail).toHaveBeenCalledTimes(3);
     expect(mailTo("kundin@example.com")[0][2]).toContain("Sie haben den Termin");
     expect(mailTo("gast@example.com")[0][1]).toContain("Abgesagt: Beratung");
@@ -153,7 +153,7 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     // Der Kalender bekommt gesagt, welcher Termin nicht zählt
     expect(google.getGoogleBusy.mock.calls.at(-1)?.[4]).toMatchObject({ eventId: old.googleEventId, uid: old.calendarUid });
     expect((await confirmed(et.id)).map((b) => b.id)).toEqual([moved.id]);
-    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: f.hosts[0].id }), "primary", old.googleEventId);
+    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: f.hosts[0].id }), "primary", old.googleEventId, false);
     // Eine Mail pro Person, nicht zusätzlich eine Absage
     expect(mail.sendMail).toHaveBeenCalledTimes(2);
     expect(mailTo("kundin@example.com")[0][2]).toMatch(/Wann: .*09:30[\s\S]*Bisher: .*09:00/);

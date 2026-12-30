@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { BookingActions, CustomerFacts, Detail, StatusBadges, readBooking } from "@/components/dashboard/BookingRow";
 import { GoneEntry } from "@/components/dashboard/GoneEntry";
+import { SeriesCard } from "@/components/dashboard/SeriesCard";
 import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
@@ -11,6 +12,7 @@ import { db } from "@/lib/db";
 import { groupPath } from "@/lib/group";
 import { formatDateTime } from "@/lib/mail";
 import { storable } from "@/lib/security/input";
+import { seriesOf } from "@/lib/series";
 import { accessOf, mayEdit, requireMember } from "@/lib/session";
 import { dayInZone, formatTime } from "@/lib/zone";
 
@@ -25,9 +27,10 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   if (!booking) notFound();
   if (booking.groupId) redirect(groupPath(booking.groupId));
 
-  const { startTime, endTime, eventType, coHostIds, rescheduledFromId } = booking;
+  const { startTime, endTime, eventType, coHostIds, rescheduledFromId, seriesId } = booking;
   const neighbour = { select: { id: true, startTime: true, status: true } } as const;
-  const [coHosts, before, after] = await Promise.all([
+  const [series, coHosts, before, after] = await Promise.all([
+    seriesId ? seriesOf(accessOf(ctx), seriesId) : [],
     coHostIds.length ? db.user.findMany({ where: { id: { in: coHostIds } }, select: { name: true, email: true }, orderBy: { id: "asc" } }) : [],
     rescheduledFromId ? db.booking.findUnique({ where: { id: rescheduledFromId }, ...neighbour }) : null,
     db.booking.findFirst({ where: { rescheduledFromId: id, status: { not: "DECLINED" } }, orderBy: { createdAt: "desc" }, ...neighbour }),
@@ -77,6 +80,12 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
                 Verschieben
               </WarmLink>
             )}
+            {over && editable && customer && !after && (
+              <WarmLink href={`/dashboard/bookings/neu?${new URLSearchParams({ typ: eventType.slug, kunde: customer.id })}`} className="btn-secondary btn-sm">
+                <Icon name="plus" className="h-4 w-4" />
+                Neuen Termin eintragen
+              </WarmLink>
+            )}
             <WarmLink href={`/dashboard/bookings?${new URLSearchParams({ zeit: "woche", ab: day, host: booking.hostId })}`} className="btn-secondary btn-sm">
               <Icon name="calendar" className="h-4 w-4" />
               In der Woche zeigen
@@ -93,6 +102,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
         </dl>
         {customer && <p className="text-sm"><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></p>}
       </div>
+      {series.length > 1 && <SeriesCard bookings={series} current={id} title={`Serie mit ${series.length} Terminen`} label={`${eventType.title} mit ${name}`} timeZone={timeZone} editable={editable} />}
     </div>
   );
 }

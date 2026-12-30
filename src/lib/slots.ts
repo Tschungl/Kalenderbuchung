@@ -330,10 +330,10 @@ async function offers(et: LoadedEventType, from: Date, to: Date, opts: StartOpti
   return sessions.size ? [...all.values()].sort((a, b) => a.start - b.start) : [...all.values()];
 }
 
-/** Freie Zeiten für die REST-API, bei Gruppen mit der Anzahl der freien Plätze */
-export async function getOffers(et: LoadedEventType, from: Date, to: Date) {
+/** Freie Zeiten mit Beginn und Ende im Zeitraum, bei Gruppen mit der Anzahl der freien Plätze */
+export async function getOffers(et: LoadedEventType, from: Date, to: Date, opts: Pick<StartOptions, "cached" | "block"> = {}) {
   const length = et.durationMin * MIN_MS;
-  const found = await offers(et, from, to, {});
+  const found = await offers(et, from, to, opts);
   return found.filter(({ start }) => start + length <= to.getTime()).map(({ start, seats }) => ({ start: new Date(start), end: new Date(start + length), seats }));
 }
 

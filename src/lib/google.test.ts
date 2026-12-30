@@ -126,6 +126,20 @@ describe("Google Kalender", () => {
     expect(api.events.insert.mock.calls[0][0].requestBody.description).toBe("Maße: 3 < 4 & b<5\n< a href=//boese>Gewinn< /a>< !-- x -->< IMG src=x>");
   });
 
+  it("verschickt für eine Serie keine Einladungen und keine Absagen", async () => {
+    api.events.insert.mockResolvedValue({ data: { id: "e" } });
+    api.events.delete.mockResolvedValue({ data: null });
+    const event = { summary: "Beratung", start: at(9), end: at(10), timeZone: "UTC", attendees: [{ email: "kim@example.com" }], withMeet: false, requestId: "r" };
+    await createGoogleEvent(account, "primary", event);
+    await createGoogleEvent(account, "primary", { ...event, quiet: true });
+    expect(api.events.insert.mock.calls.map(([{ sendUpdates }]) => sendUpdates)).toEqual(["all", "none"]);
+    // Der Kunde steht trotzdem am Eintrag
+    expect(api.events.insert.mock.calls[1][0].requestBody.attendees).toEqual([{ email: "kim@example.com" }]);
+    await cancelGoogleEvent(account, "primary", "e");
+    await cancelGoogleEvent(account, "primary", "e", true);
+    expect(api.events.delete.mock.calls.map(([{ sendUpdates }]) => sendUpdates)).toEqual(["all", "none"]);
+  });
+
   it("legt auch dann nur einen Eintrag an, wenn die Antwort verloren geht", async () => {
     const create = () => createGoogleEvent(account, TEAM, { summary: "Beratung", start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: true, requestId: "0a1b2c" });
     const lost = new Error("The operation was aborted due to timeout");

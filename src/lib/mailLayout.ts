@@ -22,6 +22,8 @@ export type MailContent = {
   paragraphs: string[];
   /** Die Absätze hat der Gastgeber geschrieben. Dann werden Internetadressen darin anklickbar. */
   ownText?: boolean;
+  /** Mehrere Termine auf einmal, jeder mit seinen eigenen Links */
+  dates?: { label: string; links: MailLink[] }[];
   /** Eckdaten, z.B. Zeit und Ort */
   facts?: { label: string; value: string; href?: string }[];
   /** Hinweise des Gastgebers, abgesetzt unter den Eckdaten */
@@ -51,11 +53,13 @@ export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): 
   return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content), html: html(content, brand) };
 }
 
-function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, links = [], calendar, note }: MailContent) {
+function plainText({ greeting, paragraphs, ownText, dates = [], facts = [], hints, action, links = [], calendar, note }: MailContent) {
   return [
     greeting,
     "",
     paragraphs.join(ownText ? "\n\n" : "\n"),
+    ...dates.flatMap((d, i) => [...(d.links.length || i === 0 ? [""] : []), d.label, ...d.links.map((l) => `${l.label}: ${l.href}`)]),
+    ...(dates.length ? [""] : []),
     ...facts.map((f) => `${f.label}${/[?:!.]$/.test(f.label) ? "" : ":"} ${f.value}`),
     ...(hints ? ["", hints] : []),
     ...(action || links.length ? [""] : []),
@@ -65,7 +69,7 @@ function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, l
   ].join("\n");
 }
 
-function html({ lang = "de", subject, title, greeting, paragraphs, ownText, facts = [], hints, action, links = [], calendar, note }: MailContent, brand: MailBrand) {
+function html({ lang = "de", subject, title, greeting, paragraphs, ownText, dates = [], facts = [], hints, action, links = [], calendar, note }: MailContent, brand: MailBrand) {
   const onBrand = textOn(brand.brandColor);
   const linkColor = readableOn(brand.brandColor, "#ffffff");
   const lines = (text: string) => escapeHtml(text).replace(/\n/g, "<br>");
@@ -93,6 +97,13 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, fact
       );
     })
     .join("");
+  const dateRows = dates
+    .map(
+      ({ label, links: own }) =>
+        `<tr><td style="padding:10px 0;border-top:1px solid #dde5e1;font:600 15px/1.5 ${FONT};color:${INK}">${escapeHtml(label)}` +
+        `${own.length ? `<br><span style="font-weight:400;font-size:14px">${own.map(textLink).join(" &nbsp; ")}</span>` : ""}</td></tr>`,
+    )
+    .join("");
   return [
     `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`,
     `<title>${escapeHtml(subject)}</title></head>`,
@@ -104,6 +115,7 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, fact
     `<h1 style="margin:0 0 18px;font:700 23px/1.3 ${FONT};color:${INK}">${escapeHtml(title)}</h1>`,
     p(greeting),
     ...paragraphs.map((text) => p(text, "", ownText)),
+    dateRows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 20px">${dateRows}</table>` : "",
     factRows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 20px">${factRows}</table>` : "",
     hints ? p(hints, "margin:0 0 20px;padding:14px 18px;background:#f2f5f3;border-radius:10px;font-size:15px;word-break:break-word", true) : "",
     action

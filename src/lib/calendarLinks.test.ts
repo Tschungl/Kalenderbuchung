@@ -53,4 +53,16 @@ describe("Termin in den eigenen Kalender eintragen", () => {
     });
     expect(entry.DESCRIPTION).toContain("/booking/geheim");
   });
+
+  it("nimmt mehrere Termine in eine Datei auf", () => {
+    const later = { ...booking, id: "buchung2", manageToken: "zweiter", calendarUid: null, startTime: new Date("2030-01-21T09:00:00Z"), endTime: new Date("2030-01-21T09:45:00Z") };
+    const file = calendarFile([booking, later]).replaceAll("\r\n ", "");
+    expect(file.match(/BEGIN:VCALENDAR/g)).toHaveLength(1);
+    expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(file.match(/^DTSTART:.*$/gm)?.map((l) => l.trim())).toEqual(["DTSTART:20300114T090000Z", "DTSTART:20300121T090000Z"]);
+    // Jeder Termin hat eine eigene Kennung, sonst zeigt der Kalender nur einen davon
+    expect(new Set(file.match(/^UID:.*$/gm)).size).toBe(2);
+    expect(file).toContain("/booking/geheim");
+    expect(file).toContain("/booking/zweiter");
+  });
 });

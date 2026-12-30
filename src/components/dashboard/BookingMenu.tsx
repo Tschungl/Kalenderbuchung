@@ -14,6 +14,7 @@ type Props = {
   /** Beschreibt den Termin, z.B. „Beratung mit Kim am Montag, 10:00 Uhr“ */
   label: string;
   scope?: Scope;
+  inSeries?: boolean;
   email?: string | null;
   phone?: string | null;
   meetingUrl?: string | null;
@@ -32,7 +33,7 @@ type Props = {
 const MOVE = { seat: "Umbuchen", group: "Für alle verschieben" };
 const CANCEL = { seat: "Platz absagen", group: "Für alle absagen" };
 
-export function BookingMenu({ id, label, scope, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
+export function BookingMenu({ id, label, scope, inSeries, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
   // Wer nur zusehen darf, hat bei manchen Terminen nichts zur Auswahl
   if (![meetingUrl, email, phone, manageUrl, nextUrl, moveUrl].some(Boolean) && missed === undefined) return null;
   return (
@@ -74,7 +75,7 @@ export function BookingMenu({ id, label, scope, email, phone, meetingUrl, moveUr
               Im Team übergeben
             </Link>
           )}
-          <CancelButton id={id} label={label} scope={scope} text={scope && CANCEL[scope]} icon="close" className="menu-item text-bad" />
+          <CancelButton id={id} label={label} scope={scope} inSeries={inSeries} text={scope && CANCEL[scope]} icon="close" className="menu-item text-bad" />
         </>
       )}
       {missed !== undefined && (

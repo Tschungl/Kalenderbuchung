@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookingMails, type MailBooking } from "./bookingMails";
+import { bookingMails, seriesMails, type MailBooking, type SeriesEvent } from "./bookingMails";
 import { renderMail } from "./mailLayout";
 import { mailTexts } from "./texts/mail";
 
@@ -56,6 +56,57 @@ describe("Mails zu Buchungen", () => {
       expect(told, type).toEqual(["created", "reminder", "restored", "rescheduled"].includes(type) ? ["kim@example.com", "gast@example.com"] : []);
       for (const to of told) expect(mails[to].html).toMatch(/Klingel &lt;2&gt;<br>Plan: <a href="https:\/\/firma\.de\/plan"/);
     }
+  });
+
+  describe("zu einer ganzen Serie", () => {
+    const at = (day: number, more: Partial<MailBooking> = {}): MailBooking => ({
+      ...booking, id: `s${day}`, manageToken: `link-${day}`, calendarUid: `uid-${day}`, meetingUrl: `https://meet.example/${day}`,
+      startTime: new Date(Date.UTC(2030, 0, day, 9)), endTime: new Date(Date.UTC(2030, 0, day, 9, 30)), ...more,
+    });
+    const by = { userId: "h2", name: "Henry Host" };
+    const mails = (event: SeriesEvent, change: Partial<MailBooking> = {}, days = [14, 21, 28]) => Object.fromEntries(seriesMails(days.map((day) => at(day, change)), event).map((m) => [m.to, m]));
+
+    it("nennt jeden Termin mit seinem Link, Gästen ohne", () => {
+      const all = mails({ type: "created", by });
+      expect(Object.keys(all)).toEqual(["kim@example.com", "gast@example.com", "hanna@example.com"]);
+      const kim = all["kim@example.com"];
+      expect(kim.subject).toBe("Bestätigt: Beratung & Angebot, 3 Termine ab 14. Januar 2030");
+      expect(kim.text).toContain("Ihre 3 Termine „Beratung & Angebot“ mit Hanna Host sind bestätigt:");
+      expect(kim.text.match(/ um 10:00 MEZ\nVerschieben oder absagen: \S+\/booking\/link-\d+\nVideo: https:\/\/meet\.example\/\d+/g)).toHaveLength(3);
+      expect(kim.calendarFile?.match(/UID:uid-\d+/g)).toEqual(["UID:uid-14", "UID:uid-21", "UID:uid-28"]);
+      for (const body of [kim.html, all["gast@example.com"].html]) expect(body).not.toContain("<script>");
+      const guest = all["gast@example.com"];
+      expect(guest.text).toContain("18:00");
+      expect([guest.text, guest.html, guest.calendarFile].join()).not.toMatch(/link-\d/);
+      expect(all["hanna@example.com"].text).toContain("Henry Host hat 3 Termine „Beratung & Angebot“ mit Kim");
+    });
+
+    it("nennt Ort oder festen Link nur einmal und die Frist, bis zu der sich Termine ändern lassen", () => {
+      const eventType = { ...booking.eventType, changeNoticeMin: 2 * 1440 };
+      const { text } = mails({ type: "created", by }, { meetingUrl: "https://zoom.example/raum", eventType })["kim@example.com"];
+      expect(text.match(/zoom\.example/g)).toHaveLength(1);
+      expect(text).toContain("einzeln verschieben oder absagen, und zwar bis 2 Tage vorher.");
+      const place = mails({ type: "created", by }, { meetingUrl: null, eventType: { ...booking.eventType, locationValue: "Hauptstr. 1" } });
+      expect(place["gast@example.com"].text.match(/Ort: Hauptstr\. 1/g)).toHaveLength(1);
+    });
+
+    it("sagt mit Grund ab, in der Sprache des Kunden", () => {
+      const all = mails({ type: "cancelled", by, reason: "Krank" }, { language: "EN" });
+      const kim = all["kim@example.com"];
+      expect(kim.subject).toBe("Cancelled: Beratung & Angebot, 3 appointments from 14 January 2030");
+      expect(kim.text).toContain("Reason: Krank");
+      expect(kim.text).not.toMatch(/link-\d/);
+      expect(kim.calendarFile).toBeUndefined();
+      expect(all["hanna@example.com"].text).toContain("Henry Host hat 3 Termine „Beratung & Angebot“ mit Kim");
+    });
+
+    it("schreibt einer Vertretung nur zu ihren eigenen Terminen", () => {
+      const stand = { id: "h3", name: "Vera Vertretung", email: "vera@example.com", timeZone: "Europe/Berlin", notifyBookings: true };
+      const all = Object.fromEntries(seriesMails([at(14), at(21, { hosts: [stand] })], { type: "created", by }).map((m) => [m.to, m.text]));
+      expect(all["vera@example.com"]).toContain("Henry Host hat einen Termin „Beratung & Angebot“");
+      expect(all["vera@example.com"]).toContain("21. Januar");
+      expect(all["vera@example.com"]).not.toContain("14. Januar");
+    });
   });
 
   it("maskiert Eingaben von Kunden in der HTML-Fassung", () => {

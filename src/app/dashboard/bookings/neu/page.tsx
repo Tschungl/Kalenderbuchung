@@ -61,6 +61,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
             initial={initialStartTimes(times)}
             picked={picked?.getTime()}
             rendered={{ now, timeZone: user.timeZone }}
+            repeat={hosts.length && !host ? "hostOpen" : "possible"}
           />
         </EntryForm>
       ) : (

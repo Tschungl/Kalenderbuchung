@@ -14,6 +14,8 @@ import { moveGroup, movedGroup, typeForGroup } from "@/lib/groupActions";
 import { askedQuestions, collectAnswers, parseIntake, storedAnswers } from "@/lib/intake";
 import { isPhone } from "@/lib/phone";
 import { isGroup } from "@/lib/seats";
+import { enterSeries } from "@/lib/series";
+import { MAX_SERIES } from "@/lib/seriesDates";
 import { canManage, mayEdit } from "@/lib/session";
 import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
@@ -132,6 +134,14 @@ function parseStart(value: unknown) {
   return start.data;
 }
 
+/** Eine Serie schickt das Feld mehrmals, für jeden Termin einmal. */
+function parseStarts(form: FormData): Date[] {
+  const values = form.getAll("start");
+  if (values.length > MAX_SERIES) throw new UserError(`Auf einmal lassen sich höchstens ${MAX_SERIES} Termine eintragen.`);
+  const starts = new Set((values.length ? values : [null]).map((value) => parseStart(value).getTime()));
+  return [...starts].sort((a, b) => a - b).map((start) => new Date(start));
+}
+
 function parsePerson(form: FormData) {
   const name = nameSchema.safeParse(text(form, "name", 200));
   if (!name.success) throw new UserError(text(form, "name", 200) ? errorTexts("DE").nameWithLink : "Gib an, für wen der Termin ist.");
@@ -155,7 +165,10 @@ function parseAnswers(et: LoadedEventType, form: FormData) {
   return { answers: stored.length ? stored : undefined, participants };
 }
 
-/** Trägt einen Termin aus dem Formular ein. Wer eine Adresse hat, bekommt die übliche Bestätigung. */
+/**
+ * Trägt einen Termin aus dem Formular ein, bei einer Serie alle auf einmal. Wer eine Adresse hat, bekommt eine Bestätigung.
+ * Liefert den ersten und die Zeiten einer Serie, für die es nicht geklappt hat.
+ */
 export async function enterBooking(form: FormData, who: { organizationId: string; role: string; timeZone: string; by: Actor & { userId: string }; access: Access }) {
   const { organizationId, role, by } = who;
   const found = await loadEventTypeForTeam(organizationId, text(form, "typ", 80));
@@ -166,10 +179,11 @@ export async function enterBooking(form: FormData, who: { organizationId: string
   const et = withDuration(team, Number(form.get("duration")));
   if (!et) throw new UserError("Diese Dauer gibt es nicht mehr. Lade die Seite bitte neu.");
   const person = parsePerson(form);
-  const start = parseStart(form.get("start"));
+  const starts = parseStarts(form);
+  if (starts.length > 1 && et.mode === "ROUND_ROBIN" && et.hosts.length > 1) throw new UserError("Für eine Serie wähle zuerst aus, bei wem sie stattfindet.");
   const { answers, participants } = parseAnswers(et, form);
   const contact = text(form, "kunde", 40) ? await findContact(who.access, text(form, "kunde", 40)) : null;
-  return explained(et, start, by.userId, () =>
+  const enter = (start: Date, seriesId?: string) =>
     createBooking(
       // Reihum zählt die ganze Mannschaft, auch wenn nur eine Person gefragt ist
       atAnyTime({ ...et, hosts: found.hosts }),
@@ -182,9 +196,10 @@ export async function enterBooking(form: FormData, who: { organizationId: string
         notes: text(form, "notes", 2000) || undefined,
         language: languageFor(et, form.get("language")),
       },
-      { approved: true, enteredBy: by, onlyHosts: et.sessionsOf, answers, maxGuests: participants.length },
-    ),
-  );
+      { approved: true, enteredBy: by, onlyHosts: et.sessionsOf, answers, maxGuests: participants.length, seriesId },
+    );
+  const [first] = starts;
+  return explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(starts, by, enter) : { booking: await enter(first), missing: [] }));
 }
 
 /** Mit fester Sprache am Meeting-Typ oder in der Organisation gibt es nichts zu wählen. */

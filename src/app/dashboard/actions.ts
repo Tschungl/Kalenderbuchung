@@ -18,6 +18,7 @@ import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
 import { setNoShow } from "@/lib/noShow";
 import { take } from "@/lib/security/rateLimit";
+import { cancelFollowing } from "@/lib/series";
 import { accessOf, canManage, mayEdit, requireManager, requireMember } from "@/lib/session";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
@@ -157,9 +158,10 @@ export const enterBookingFromDashboard = formAction(async (formData: FormData) =
   const { org, user, membership } = ctx;
   if (!take("entry", user.id).ok) throw new UserError("Das waren sehr viele Termine in kurzer Zeit. Bitte warte ein paar Minuten.");
   const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
-  const booking = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
+  const { booking, missing } = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
   revalidatePath("/dashboard", "layout");
-  redirect(shown(booking, "eingetragen"));
+  // Die Termine einer Serie stehen verteilt, auch wenn es Gruppentermine sind
+  redirect(booking.seriesId ? `/dashboard/bookings?eingetragen=${booking.id}${missing.length ? `&fehlen=${missing.map((start) => start.toISOString()).join()}` : ""}` : shown(booking, "eingetragen"));
 });
 
 /** Die Liste, in der ein Termin danach steht: bei Gruppen die der Teilnehmer */
@@ -171,7 +173,7 @@ async function editableBooking(formData: FormData) {
   const found = await findAppointment(org.id, String(formData.get("id")));
   if (!found) throw new UserError("Diesen Termin gibt es nicht mehr.");
   if (!mayEdit(found.booking, user.id, membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
-  return { ...found, by: { userId: user.id, name: user.name ?? user.email ?? org.name } };
+  return { ...found, by: { userId: user.id, name: user.name ?? user.email ?? org.name }, role: membership.role };
 }
 
 export const cancelBookingFromDashboard = formAction(async (formData: FormData) => {
@@ -182,12 +184,21 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
   return "Termin abgesagt";
 });
 
+/** Sagt einen Termin und alle späteren derselben Serie ab */
+export const cancelSeriesFromDashboard = formAction(async (formData: FormData) => {
+  const { booking, whole, by, role } = await editableBooking(formData);
+  if (whole) throw new UserError("Wähle aus, wessen Serie du absagen willst.");
+  const count = await cancelFollowing(booking, { by, role, reason: String(formData.get("reason") ?? "").slice(0, 500) });
+  revalidatePath("/dashboard", "layout");
+  return count === 1 ? "Termin abgesagt" : count ? `${count} Termine abgesagt` : "Diese Termine sind schon abgesagt";
+});
+
 /** Verschiebt einen Termin auf eine beliebige freie Zeit */
 export const moveBookingFromDashboard = formAction(async (formData: FormData) => {
-  const { by, ...appointment } = await editableBooking(formData);
-  const booking = await moveBooking(appointment, formData.get("start"), by);
+  const { by, whole, ...appointment } = await editableBooking(formData);
+  const booking = await moveBooking({ booking: appointment.booking, whole }, formData.get("start"), by);
   revalidatePath("/dashboard", "layout");
-  redirect(shown(appointment.whole ? { ...booking, id: booking.groupId! } : booking, "verschoben"));
+  redirect(shown(whole ? { ...booking, id: booking.groupId! } : booking, "verschoben"));
 });
 
 /** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */

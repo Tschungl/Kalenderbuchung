@@ -104,14 +104,15 @@ function fold(line: string) {
   return out;
 }
 
-/** Kalenderdatei nach RFC 5545 */
-export function calendarFile(booking: BookedEntry, { now = new Date(), ...options }: For & { now?: Date } = {}) {
-  const { title, start, end, place, details, uid } = entryOf(booking, options);
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Kalenderbuchung//DE",
-    "METHOD:PUBLISH",
+/** Kalenderdatei nach RFC 5545 für einen Termin oder gleich für mehrere */
+export function calendarFile(bookings: BookedEntry | BookedEntry[], { now = new Date(), ...options }: For & { now?: Date } = {}) {
+  const events = [bookings].flat().flatMap((booking) => eventLines(entryOf(booking, options), now));
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kalenderbuchung//DE", "METHOD:PUBLISH", ...events, "END:VCALENDAR"];
+  return `${lines.map(fold).join("\r\n")}\r\n`;
+}
+
+function eventLines({ title, start, end, place, details, uid }: Entry, now: Date) {
+  return [
     "BEGIN:VEVENT",
     `UID:${escapeText(uid)}`,
     `DTSTAMP:${stamp(now)}`,
@@ -121,7 +122,5 @@ export function calendarFile(booking: BookedEntry, { now = new Date(), ...option
     ...(place ? [`LOCATION:${escapeText(place)}`] : []),
     `DESCRIPTION:${escapeText(details)}`,
     "END:VEVENT",
-    "END:VCALENDAR",
   ];
-  return `${lines.map(fold).join("\r\n")}\r\n`;
 }

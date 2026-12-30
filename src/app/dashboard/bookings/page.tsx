@@ -1,6 +1,6 @@
 import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
-import { Changed, Done } from "@/components/dashboard/Changed";
+import { Changed, Done, Missed } from "@/components/dashboard/Changed";
 import { Week } from "@/components/dashboard/Week";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
@@ -8,8 +8,12 @@ import { appointments } from "@/lib/appointments";
 import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, visibleBookings, type View } from "@/lib/bookingFilter";
 import { isDay } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
+import { formatDateTime } from "@/lib/mail";
 import { storable } from "@/lib/security/input";
+import { seriesOf } from "@/lib/series";
+import { MAX_SERIES } from "@/lib/seriesDates";
 import { accessOf, canManage, requireMember } from "@/lib/session";
+import { instantSchema } from "@/lib/validation";
 
 export const metadata = { title: "Buchungen" };
 
@@ -31,6 +35,8 @@ type Search = {
   /** Kennung des Termins, der gerade eingetragen oder verschoben wurde */
   eingetragen?: string;
   verschoben?: string;
+  /** Zeiten einer Serie, für die das Eintragen nicht geklappt hat */
+  fehlen?: string;
 };
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -62,6 +68,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     changed ? db.booking.findFirst({ where: { id: storable(String(changed)), ...visibleBookings(access) }, include: ROW_DETAILS }) : null,
   ]);
   const bookings = found.slice(0, limit);
+  const series = done?.seriesId && params.eingetragen ? (await seriesOf(access, done.seriesId)).length : undefined;
+  const missing = String(params.fehlen ?? "").split(",").slice(0, MAX_SERIES).flatMap((start) => instantSchema.safeParse(start).data ?? []);
 
   const shown = week ? "woche" : view;
   const link = (change: Search, path = "/dashboard/bookings") => {
@@ -99,7 +107,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
       {params.uebergeben && <Done>Der Termin ist übergeben. Alle Beteiligten bekommen eine E-Mail.</Done>}
-      {done && <Done><Changed booking={done} moved={!!params.verschoben} timeZone={user.timeZone} /></Done>}
+      {done && <Done><Changed booking={done} moved={!!params.verschoben} series={series} timeZone={user.timeZone} /></Done>}
+      {done && missing.length > 0 && (
+        <Missed>
+          {missing.length === 1 ? "Ein Termin fehlt" : `${missing.length} Termine fehlen`}, weil die Zeit inzwischen belegt war oder der Kalender nicht geantwortet hat: {missing.map((start) => formatDateTime(start, user.timeZone)).join("; ")}.
+        </Missed>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           {tab("kommend", "Kommend")}
