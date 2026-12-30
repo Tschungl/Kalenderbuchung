@@ -44,7 +44,7 @@ describe("atMost", () => {
     let most = 0;
     const started: number[] = [];
     const work = (n: number) =>
-      atMost(2, "postfach", async () => {
+      atMost(2, "postfach", 1000, async () => {
         started.push(n);
         most = Math.max(most, ++running);
         await pause();
@@ -60,8 +60,19 @@ describe("atMost", () => {
 
   it("lässt andere Schlüssel nicht warten", async () => {
     const order: string[] = [];
-    await Promise.all([atMost(1, "a", async () => (await pause(20), order.push("a"))), atMost(1, "b", async () => order.push("b"))]);
+    await Promise.all([atMost(1, "a", 1000, async () => (await pause(20), order.push("a"))), atMost(1, "b", 1000, async () => order.push("b"))]);
     expect(order).toEqual(["b", "a"]);
+  });
+
+  it("gibt auf, wer zu lange auf seinen Platz wartet, und danach geht es für die anderen weiter", async () => {
+    let answer = () => {};
+    const hanging = atMost(1, "hängt", 10, () => new Promise<void>((resolve) => (answer = resolve)));
+    const impatient = atMost(1, "hängt", 10, async () => "zu spät");
+    const patient = atMost(1, "hängt", 1000, async () => "dran");
+    await expect(impatient).rejects.toMatchObject({ status: 429 });
+    answer();
+    await hanging;
+    expect(await patient).toBe("dran");
   });
 });
 

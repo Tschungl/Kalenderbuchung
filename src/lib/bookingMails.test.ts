@@ -16,7 +16,7 @@ const booking: MailBooking = {
   notes: "Bitte <b>pünktlich</b>",
   language: "DE",
   intakeAnswers: null,
-  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0, customerNote: null, seats: 1 },
+  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationType: "GOOGLE_MEET", locationValue: null, changeNoticeMin: 0, customerNote: null, seats: 1 },
   organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
@@ -41,6 +41,21 @@ describe("Mails zu Buchungen", () => {
       expect(text.includes("geheimer-link")).toBe(to === "kim@example.com");
       expect(html.includes("geheimer-link")).toBe(to === "kim@example.com");
     }
+  });
+
+  it("sagt, von wem der Link zur Videokonferenz kommt, wenn es noch keinen gibt", () => {
+    const line = (text: string) => text.split("\n").find((l) => l.startsWith("Video"));
+    const mails = mailsFor({ type: "created" }, { meetingUrl: null });
+    expect(line(mails["kim@example.com"].text)).toBe("Video: Den Link bekommen Sie von Hanna Host.");
+    expect(line(mails["gast@example.com"].text)).toBe("Video: Den Link bekommen Sie von Hanna Host.");
+    expect(line(mails["hanna@example.com"].text)).toBe("Video: Es gibt noch keinen Link. Bitte schick ihn selbst.");
+    const english = mailsFor({ type: "reminder", offsetMin: 60 }, { meetingUrl: null, language: "EN" });
+    expect(english["kim@example.com"].text).toContain("Hanna Host will send you the link.");
+
+    // Eine Anfrage hat noch keinen, ein Treffen vor Ort braucht keinen, und ein abgesagter Termin auch nicht
+    const onSite = { ...booking.eventType, locationType: "IN_PERSON" as const };
+    for (const all of [mailsFor({ type: "requested" }, { meetingUrl: null, approvalToken: "a" }), mailsFor({ type: "created" }, { meetingUrl: null, eventType: onSite }), mailsFor({ type: "cancelled" }, { meetingUrl: null })])
+      for (const { text } of Object.values(all)) expect(line(text)).toBeUndefined();
   });
 
   it("nennt Kunde und Gästen die Hinweise zum Termin, solange er stattfindet", () => {

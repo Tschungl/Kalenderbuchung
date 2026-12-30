@@ -18,6 +18,8 @@ export const MS_SCOPES = "openid profile email offline_access User.Read Calendar
 const GRAPH = "https://graph.microsoft.com/v1.0";
 /** Mehr gleichzeitige Anfragen an dasselbe Postfach weist Outlook ab, egal von welchem Kunden sie kommen */
 const PER_MAILBOX = 4;
+/** So lange darf eine Anfrage dauern, und so lange wartet sie höchstens darauf, dass ein Platz frei wird */
+const TIMEOUT_MS = 10_000;
 
 function tenant() {
   const m = /microsoftonline\.com\/([^/]+)\/v2\.0/.exec(process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER ?? "");
@@ -56,7 +58,7 @@ async function renew(account: Account): Promise<string> {
       refresh_token: decryptSecret(account.refresh_token)!,
       scope: MS_SCOPES,
     }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const json = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; error_description?: string };
   if (!res.ok || !json.access_token) {
@@ -76,7 +78,7 @@ async function renew(account: Account): Promise<string> {
 
 /** Fragt Outlook. Kommen gerade zu viele Anfragen oder gibt es eine kurze Störung, versucht sie es noch einmal. */
 function graph<T>(account: Account, path: string, init: RequestInit = {}): Promise<T> {
-  return withPatience(() => atMost(PER_MAILBOX, account.providerAccountId, () => ask<T>(account, path, init)), {
+  return withPatience(() => atMost(PER_MAILBOX, account.providerAccountId, TIMEOUT_MS, () => ask<T>(account, path, init)), {
     repeatable: init.method !== "POST",
     setback: (err) => ({ throttled: statusOf(err) === 429, retryAfterMs: (err as { retryAfterMs?: number }).retryAfterMs }),
   });
@@ -91,7 +93,7 @@ async function ask<T>(account: Account, path: string, init: RequestInit): Promis
       Prefer: 'outlook.timezone="UTC"',
       ...(init.headers ?? {}),
     },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
