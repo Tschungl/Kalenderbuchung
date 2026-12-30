@@ -1,13 +1,13 @@
 import { randomBytes } from "crypto";
 import type { Interval } from "@/lib/availability";
 import { cancelBooking } from "@/lib/booking";
-import { BOOKING_DETAILS, hostsOf, mailJobs, seriesMailJobs, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, claimEnd, hostsOf, mailJobs, seriesMailJobs, type BookingDetails } from "@/lib/bookingEffects";
 import { visibleBookings, type Access } from "@/lib/bookingFilter";
 import type { Actor, SeriesEvent } from "@/lib/bookingMails";
 import { firstDayToLoad } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { takenIn } from "@/lib/group";
-import { enqueueAndRun } from "@/lib/jobs";
+import { enqueue, runSoon } from "@/lib/jobs";
 import { inParallel } from "@/lib/parallel";
 import { mayEdit } from "@/lib/session";
 import { MAX_RANGE_DAYS, atAnyTime, getOffers, type LoadedEventType } from "@/lib/slots";
@@ -26,21 +26,31 @@ const AT_ONCE = 3;
 
 const inOrder = (a: { startTime: Date }, b: { startTime: Date }) => a.startTime.getTime() - b.startTime.getTime();
 
-/** Sagt allen Beteiligten in einer Mail Bescheid. Bleibt nur ein Termin übrig, ist es die übliche. */
-async function tell(bookings: BookingDetails[], event: SeriesEvent) {
+/** Sagt allen Beteiligten in einer Mail Bescheid. Bleibt nur ein Termin übrig, ist es die übliche. `reminder`: Wer diesen Auftrag löscht, verschickt sie. */
+async function tell(bookings: BookingDetails[], event: SeriesEvent, reminder?: number) {
   const [first, ...others] = [...bookings].sort(inOrder);
   const jobs = others.length
     ? await seriesMailJobs([first, ...others], event)
     : mailJobs(first, await hostsOf(first), event.type === "created" ? { ...event, inSeries: true } : event, { taken: await takenIn(db, first) });
-  await enqueueAndRun(first.organizationId, jobs);
+  await runSoon(await db.$transaction(async (tx) => (!reminder || (await claimEnd(tx, reminder)) ? enqueue(tx, first.organizationId, jobs) : [])));
+}
+
+/** Länger dauert es auch bei 26 Terminen und einem langsamen Kalender nicht. Danach gilt der Vorgang als abgebrochen. */
+const ABANDONED_AFTER_MS = 10 * 60_000;
+
+/** Nach einem Absturz: Die Termine, die schon stehen, gelten, also erfahren alle Beteiligten davon. */
+export async function tellSeries(seriesId: string, by: Actor, reminder: number) {
+  const bookings = await db.booking.findMany({ where: { seriesId, status: "CONFIRMED" }, include: BOOKING_DETAILS });
+  if (bookings.length) await tell(bookings, { type: "created", by }, reminder);
 }
 
 /**
  * Trägt alle Termine einer Serie ein. Was inzwischen belegt ist, fehlt danach, der Rest steht. Geht keiner, ist es derselbe
  * Fehler wie bei einem einzelnen Termin.
  */
-export async function enterSeries(starts: Date[], by: Actor, enter: (start: Date, seriesId: string) => Promise<BookingDetails>) {
+export async function enterSeries(organizationId: string, starts: Date[], by: Actor, enter: (start: Date, seriesId: string) => Promise<BookingDetails>) {
   const seriesId = randomBytes(12).toString("hex");
+  const [reminder] = await enqueue(db, organizationId, [{ kind: "series", payload: { seriesId, by }, delayMs: ABANDONED_AFTER_MS }]);
   const entered: BookingDetails[] = [];
   const failed: { start: Date; reason: unknown }[] = [];
   await inParallel(starts, AT_ONCE, async (start) => {
@@ -52,8 +62,11 @@ export async function enterSeries(starts: Date[], by: Actor, enter: (start: Date
     }
   });
   failed.sort((a, b) => a.start.getTime() - b.start.getTime());
-  if (!entered.length) throw failed[0].reason;
-  await tell(entered, { type: "created", by });
+  if (entered.length) await tell(entered, { type: "created", by }, reminder);
+  else {
+    await db.job.deleteMany({ where: { id: reminder } });
+    throw failed[0].reason;
+  }
   return { booking: entered.sort(inOrder)[0], missing: failed.map((f) => f.start) };
 }
 

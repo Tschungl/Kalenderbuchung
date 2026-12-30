@@ -30,6 +30,7 @@ describe("Beschreibung der REST-API", () => {
     }
     expect(Object.keys(doc.webhooks).sort()).toEqual([...WEBHOOK_EVENTS].sort());
     expect(doc.paths["/bookings/{id}"].delete.parameters.map((p: { name: string }) => p.name)).toEqual(["id", "reason"]);
+    expect(doc.paths["/bookings"].post.parameters).toMatchObject([{ name: "Idempotency-Key", in: "header", required: false }]);
     expect(doc.paths["/bookings/{id}/decline"].post.requestBody.required).toBe(false);
     expect(doc.paths["/bookings"].post.requestBody.required).toBe(true);
     // Neue Felder in Antworten sollen erzeugte Programme nicht stören

@@ -181,6 +181,37 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect(texts["alex-11@example.com"]).toContain("Guten Tag Alex,");
   });
 
+  it("bucht mit einem Idempotency-Key auch bei Wiederholungen nur einmal", async () => {
+    const et = await f.eventType();
+    const body = { eventTypeId: et.id, start: inDays(6, "14:00").toISOString(), name: "Kim", email: "kim@example.com" };
+    const book = async (idempotencyKey: string | null, more: object = {}) => {
+      const request = req("bookings", { method: "POST", body: JSON.stringify({ ...body, ...more }) });
+      if (idempotencyKey) request.headers.set("Idempotency-Key", idempotencyKey);
+      const answer = await list.POST(request, undefined);
+      return { status: answer.status, id: (await answer.json()).data?.id as string | undefined };
+    };
+    mail.sendMail.mockClear();
+    // Auch zur selben Zeit, wenn das Programm nicht auf die erste Antwort wartet
+    const [first, second] = await Promise.all([book("bestellung-1"), book("bestellung-1")]);
+    expect(first).toEqual({ status: 201, id: expect.any(String) });
+    expect(second).toEqual(first);
+    // Im Entwurf des Standards steht die Kennung in Anführungszeichen
+    expect(await book('"bestellung-1"')).toEqual(first);
+    expect(mail.sendMail.mock.calls.filter(([to]) => to === "kim@example.com")).toHaveLength(1);
+
+    // Ohne Kennung oder mit einer anderen ist die Zeit vergeben
+    expect((await book(null)).status).toBe(409);
+    expect((await book("bestellung-2")).status).toBe(409);
+    expect((await book("x".repeat(256))).status).toBe(400);
+    // Eine vergessene feste Kennung verhindert keine weiteren Termine
+    const other = await book("bestellung-1", { start: inDays(6, "15:00").toISOString() });
+    expect(other.status).toBe(201);
+    expect(other.id).not.toBe(first.id);
+    // Was abgesagt ist, entsteht nicht von selbst neu
+    await one.DELETE(req("x", { method: "DELETE" }), { params: Promise.resolve({ id: first.id! }) });
+    expect((await book("bestellung-1")).status).toBe(409);
+  });
+
   it("nennt die wählbaren Längen, sucht und bucht danach", async () => {
     const et = await f.eventType({ moreDurations: [60], slotStepMin: 30, bookableFrom: "2027-01-01", bookableUntil: "2028-01-01" });
     const { data } = await (await types.GET(req("event-types"), undefined)).json();

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { withDuration } from "@/lib/bookable";
 import { bookedResult } from "@/lib/bookedResult";
+import { bookOnce } from "@/lib/bookOnce";
 import { createBookingWithAnswers } from "@/lib/booking";
 import { customerRoute } from "@/lib/customerRoute";
 import { intakePlace, parseIntake } from "@/lib/intake";
@@ -17,6 +18,8 @@ const Body = z.object({
   duration: durationSchema.optional(),
   /** Vom Kunden ausgesuchte Person */
   host: z.string().max(100).optional(),
+  /** Zufällige Kennung des Formulars. Kommt dieselbe Buchung noch einmal, bleibt es bei einem Termin. */
+  key: z.string().min(16).max(64).optional(),
   ...bookingFields,
 });
 
@@ -24,7 +27,8 @@ const Body = z.object({
 export const POST = customerRoute("booking", async (req) => {
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, duration, host, answers, ...data } = parsed.data;
+  const { key, ...request } = parsed.data;
+  const { org, event, duration, host, answers, ...data } = request;
   // Dieselbe Adresse soll niemand mit Bestätigungen und Einladungen überschütten können
   for (const guest of [data.email, ...data.guests]) {
     const tooManyMails = limited(req, "bookingEmail", typeof guest === "string" ? guest : guest.email);
@@ -37,5 +41,8 @@ export const POST = customerRoute("booking", async (req) => {
   if (!et) throw new CustomerError((tx) => tx.durationGone);
   // Fragen im Chat: Dann bucht der Assistent
   if (intakePlace(parseIntake(et.intake), negotiationAvailable()) === "chat") throw new CustomerError((tx) => tx.questionsInChat, 403);
-  return bookedResult(await createBookingWithAnswers(et, { ...data, language: pageLanguage(req, et) }, answers, readWish(et, host)));
+  const booking = await bookOnce(key, request, (requestKey) =>
+    createBookingWithAnswers(et, { ...data, language: pageLanguage(req, et) }, answers, { ...readWish(et, host), requestKey }),
+  );
+  return bookedResult(booking);
 });

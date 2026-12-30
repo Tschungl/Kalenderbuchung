@@ -200,7 +200,7 @@ export async function enterBooking(form: FormData, who: { organizationId: string
       { approved: true, enteredBy: by, onlyHosts: et.sessionsOf, answers, maxGuests: participants.length, seriesId },
     );
   const [first] = starts;
-  const entered = await explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(starts, by, enter) : { booking: await enter(first), missing: [] }));
+  const entered = await explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(et.organizationId, starts, by, enter) : { booking: await enter(first), missing: [] }));
   const { booking, missing } = entered;
   const count = starts.length - missing.length;
   await noteBooking(booking, by, `hat ${count > 1 ? `eine Serie mit ${count} Terminen ab dem` : booking.groupId ? "einen Teilnehmer für den" : "einen Termin am"} ${at(booking.startTime)} eingetragen`);

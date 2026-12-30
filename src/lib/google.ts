@@ -139,6 +139,8 @@ export type NewEvent = {
   requestId: string;
   /** Google verschickt keine Einladungen, der Kunde erfährt davon anders. Outlook lädt immer ein. */
   quiet?: boolean;
+  /** Ein früherer Anlauf wurde abgebrochen. Vielleicht steht der Eintrag schon dort. */
+  resumed?: boolean;
 };
 
 /** Google liest HTML in der Beschreibung. Hier ist alles gewöhnlicher Text, auch das, was Kunden schreiben: Mit einem Leerzeichen dahinter ist „<“ kein Anfang eines Tags mehr. */
@@ -174,13 +176,14 @@ export async function createGoogleEvent(account: Account, calendarId: string, ev
         { timeout: 12_000 },
       ),
     );
-  const created = await insert().catch(async (err) => {
-    if (!inDoubt(err)) throw err;
-    return insert().catch((again) => {
-      // Der erste Versuch hatte doch geklappt
-      if (statusOf(again) === 409) return request(() => client.events.get({ calendarId, eventId: id }, TIMEOUT));
-      throw again;
-    });
+  const again = (err: unknown) => {
+    if (inDoubt(err)) return insert();
+    throw err;
+  };
+  const created = await insert().catch(again).catch((err) => {
+    // Den Eintrag gibt es schon: Ein früherer Versuch hatte doch geklappt, vielleicht vor einem Absturz der App
+    if (statusOf(err) === 409) return request(() => client.events.get({ calendarId, eventId: id }, TIMEOUT));
+    throw err;
   });
   const meetUrl = created.hangoutLink ?? created.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? null;
   return { eventId: created.id ?? null, meetUrl, uid: created.iCalUID };

@@ -1,5 +1,5 @@
 import type { ClosedBy, Prisma } from "@prisma/client";
-import { BOOKING_DETAILS, closeRequest, complete, hostsOf, leaveTurn, mailJobs, unchanged, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, begin, closeRequest, complete, hostsOf, leaveTurn, mailJobs, unchanged, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { getBusyCached } from "@/lib/busyCache";
 import { db } from "@/lib/db";
@@ -32,7 +32,7 @@ export async function confirmRequest(request: BookingDetails, by?: Partial<Actor
   const replaces = (await originalOf(request)) ?? undefined;
   // Den bisherigen Termin verschiebt in diesem Moment jemand anderes, oder er wird abgesagt. Damit erledigt sich die Anfrage.
   if (request.rescheduledFromId && !replaces) throw changed();
-  await db.$transaction(async (tx) => {
+  const started = await db.$transaction(async (tx) => {
     if (replaces?.groupId) await lock(tx, replaces.eventTypeId);
     // Wie beim Absagen: erst der bisherige Termin, dann die Anfrage. Andersherum könnten beide aufeinander warten.
     const moved = replaces && (await tx.booking.updateMany({ where: unchanged(replaces), data: { status: "CANCELLED", cancelledAt: new Date() } }));
@@ -41,17 +41,10 @@ export async function confirmRequest(request: BookingDetails, by?: Partial<Actor
     const { count } = await tx.booking.updateMany({ where: { id: request.id, status: "PENDING", startTime: request.startTime }, data: { status: "CONFIRMED" } });
     if (!count) throw changed();
     if (replaces && replaces.hostId !== request.hostId) await leaveTurn(tx, replaces);
-  });
-  return complete({ ...request, status: "CONFIRMED" }, {
-    replaces,
-    approvedBy: by ?? {},
     // Ist der Kalender gerade nicht erreichbar, bleibt die Anfrage offen
-    undo: () =>
-      db.$transaction([
-        db.booking.updateMany({ where: { id: request.id, status: "CONFIRMED" }, data: { status: "PENDING" } }),
-        ...(replaces ? [db.booking.update({ where: { id: replaces.id }, data: { status: "CONFIRMED", cancelledAt: null } })] : []),
-      ]),
+    return begin(tx, request, { replacesId: replaces?.id, approvedBy: by ?? {} });
   });
+  return complete({ ...request, status: "CONFIRMED" }, started, { replaces });
 }
 
 /** Aus der Anfrage wird nichts: abgelehnt, zurückgezogen oder nicht rechtzeitig beantwortet. */

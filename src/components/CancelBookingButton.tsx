@@ -19,7 +19,7 @@ export function CancelBookingButton({ token, pending }: { token: string; pending
     const reason = new FormData(e.currentTarget).get("reason") || undefined;
     setStep("busy");
     setError(null);
-    const res = await postJson(`/api/bookings/${token}/cancel`, { reason });
+    const res = await postJson(`/api/bookings/${token}/cancel`, { reason }, undefined, true);
     if (res.ok) router.refresh();
     else {
       setError(res.error);

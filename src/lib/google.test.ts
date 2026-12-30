@@ -151,6 +151,12 @@ describe("Google Kalender", () => {
     // Beide Versuche haben dieselbe Kennung
     expect(api.events.insert.mock.calls.map(([{ requestBody }]) => requestBody.id)).toEqual(["0a1b2c", "0a1b2c"]);
 
+    // Nach einem Absturz ist es der erste Versuch dieses Vorgangs, und der Eintrag steht schon
+    api.events.insert.mockClear().mockRejectedValueOnce(failure(409, "duplicate"));
+    api.events.get.mockResolvedValueOnce({ data: { id: "0a1b2c" } });
+    expect((await create()).eventId).toBe("0a1b2c");
+    expect(api.events.insert).toHaveBeenCalledTimes(1);
+
     // Eine kurze Störung merkt der Kunde nicht
     api.events.insert.mockRejectedValueOnce(failure(503, "backendError")).mockResolvedValueOnce({ data: { id: "0a1b2c" } });
     expect((await create()).eventId).toBe("0a1b2c");

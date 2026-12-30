@@ -79,7 +79,7 @@ Getestet wird mit `npm test`. Steht `DATABASE_URL` in der Umgebung, laufen auch 
 DATABASE_URL=postgresql://kalender:kalender@localhost:5432/kalender npm test
 ```
 
-Eine Belastungsprobe (`src/lib/stress.test.ts`) lässt Kunden und Team zufällig und gleichzeitig buchen, verschieben, übergeben und absagen, mit einem Kalender, der ab und zu nicht antwortet. Danach darf niemand doppelt belegt und kein Kurs überfüllt sein, und in den Kalendern muss genau das stehen, was gebucht ist. Sie läuft kurz bei jedem Testlauf mit. Länger und mit anderen Zufallszahlen:
+Eine Belastungsprobe (`src/lib/stress.test.ts`) lässt Kunden und Team zufällig und gleichzeitig buchen, verschieben, übergeben und absagen, mit einem Kalender, der ab und zu nicht antwortet, und einer App, die mittendrin abstürzt. Danach darf niemand doppelt belegt und kein Kurs überfüllt sein, und in den Kalendern muss genau das stehen, was gebucht ist. Sie läuft kurz bei jedem Testlauf mit. Länger und mit anderen Zufallszahlen:
 
 ```bash
 STRESS_STEPS=3000 STRESS_SEED=7 npx vitest run --silent=false src/lib/stress.test.ts
@@ -223,7 +223,15 @@ SMTP-Zugang (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`
 
 **Nichts geht verloren:** Mails, Webhooks und das Löschen abgesagter Termine in Kalender und Zoom stehen in der Datenbank, bis sie geklappt haben. Fällt der Mailserver aus oder startet die App neu, versucht sie es nach 1, 5, 20 und 60 Minuten, dann nach 3, 8 und 12 Stunden noch einmal. Was danach offen bleibt oder an einer unbekannten Adresse scheitert, sehen Inhaber und Admins in der Übersicht.
 
+Eine Mail behält bei jedem Versuch dieselbe Kennung (`Message-ID`). Kam sie doch schon an und nur die Quittung des Mailservers nicht, erkennen viele Postfächer die zweite daran.
+
 Erinnerungen und Wiederholungen laufen im Minutentakt in der App selbst, auch bei mehreren App-Instanzen geht jede Nachricht nur einmal raus. Wer den Takt lieber von außen steuert, setzt `DISABLE_REMINDER_LOOP=1` und ruft jede Minute `POST /api/cron/reminders` mit `Authorization: Bearer <CRON_SECRET>` auf.
+
+## Abstürze und Verbindungsabbrüche
+
+- **Die App stürzt mitten in einer Buchung ab** oder startet für ein Update neu: Die Zeit ist dann schon reserviert, aber Kalendereintrag und Mails fehlen noch. Nach dem Neustart bringt der Minutentakt solche Termine zu Ende. Im Kalender entsteht dabei nichts doppelt, weil alle Versuche dieselbe Kennung benutzen. Antwortet der Kalender eine knappe halbe Stunde lang nicht, wird die Zeit wieder frei.
+- **Dem Kunden bricht die Verbindung weg:** Sein Browser versucht es dreimal von selbst noch einmal. An einer Kennung des Formulars erkennt die App dieselbe Buchung und zeigt den Termin vom ersten Mal. Beim Verschieben und Absagen ist es genauso.
+- **Eigene Programme** schicken beim Buchen über die REST-API die Kopfzeile `Idempotency-Key` mit und dürfen es dann ebenfalls gefahrlos wiederholen.
 
 ## Änderungen im Kalender
 
@@ -297,6 +305,8 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/group.ts`, `src/lib/groupActions.ts`, `src/lib/seats.ts` | Gruppentermine: wer zusammengehört, freie Plätze, für alle absagen und verschieben |
 | `src/lib/appointments.ts` | Termine für Listen, ein Gruppentermin steht nur einmal da |
 | `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |
+| `src/lib/unfinished.ts` | Bringt Buchungen zu Ende, bei denen die App abgestürzt ist |
+| `src/lib/bookOnce.ts` | Dieselbe Buchung darf mehrmals ankommen, es bleibt bei einem Termin |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
 | `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |
 | `src/lib/bookingExport.ts`, `src/lib/csv.ts` | Buchungen als Tabelle |

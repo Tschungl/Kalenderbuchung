@@ -193,13 +193,27 @@ export async function closeMoveRequests(tx: Prisma.TransactionClient, booking: B
 }
 
 /** Zoom-Meeting, das es für einen Termin schon gibt */
-type ZoomMeeting = { meetingId: string; joinUrl: string };
+export type ZoomMeeting = { meetingId: string; joinUrl: string };
+
+const newRequestId = () => randomUUID().replaceAll("-", "");
+
+type EntryOptions = {
+  zoom?: ZoomMeeting;
+  /** Der Kunde erfährt davon anders, siehe NewEvent */
+  quiet?: boolean;
+  /** Kennung des Eintrags, damit ein zweiter Anlauf findet, was der erste schon angelegt hat */
+  requestId?: string;
+  /** Hält ein neues Zoom-Meeting fest, bevor es im Kalender steht */
+  onZoom?: (zoom: ZoomMeeting) => Promise<unknown>;
+  /** Es folgt noch ein Anlauf: Was schon entstanden ist, bleibt dafür stehen */
+  unfinished?: boolean;
+};
 
 /**
  * Legt Videokonferenz (Zoom) und Kalender-Eintrag (Google oder Outlook) an und liefert, was davon an der Buchung
- * steht. Schlägt etwas fehl, bleibt nichts davon übrig. `quiet`: Der Kunde erfährt davon anders, siehe NewEvent.
+ * steht. Schlägt etwas fehl, bleibt nichts davon übrig.
  */
-export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeeting, quiet?: boolean) {
+export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, requestId = newRequestId(), onZoom, unfinished }: EntryOptions = {}) {
   const { host: organizer, eventType: et, startTime: start, endTime: end, groupId } = booking;
   const [, ...coHosts] = await hostsOf(booking);
   const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
@@ -226,6 +240,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       phone: groupId ? undefined : phone,
       seed: booking.id,
     }, zoom);
+    if (conference.zoomMeetingId && !zoom) await onZoom?.({ meetingId: conference.zoomMeetingId, joinUrl: conference.meetingUrl! });
     // Bei Gruppen sehen den Eintrag nur die Gastgeber. Wer kommt, steht im Dashboard und bleibt dort aktuell.
     const content = groupId
       ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0), details: [`Teilnehmer: ${groupUrl(groupId)}`], people: coHosts }
@@ -244,8 +259,9 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       attendees: content.people.flatMap(({ email, name }) => (email ? { email, displayName: name === email ? undefined : (name ?? undefined) } : [])),
       withMeet: conference.withMeet,
       location: conference.location,
-      requestId: randomUUID().replaceAll("-", ""),
+      requestId,
       quiet,
+      resumed: unfinished,
     });
     return {
       googleEventId: event.eventId,
@@ -259,9 +275,11 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
     };
   } catch (err) {
     console.error("[booking] Termin konnte nicht eingetragen werden", err);
-    // Sollte der Eintrag doch entstanden sein, nimmt ihn der Minutentakt wieder heraus. Sofort wäre zu früh, vielleicht kommt er erst noch.
-    if (err instanceof LostEntry) await enqueue(db, booking.organizationId, [{ kind: "calendar", payload: err.place }]);
-    if (conference?.zoomMeetingId && !zoom) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, googleEventId: null, zoomMeetingId: conference.zoomMeetingId }));
+    if (!unfinished) {
+      // Sollte der Eintrag doch entstanden sein, nimmt ihn der Minutentakt wieder heraus. Sofort wäre zu früh, vielleicht kommt er erst noch.
+      if (err instanceof LostEntry) await enqueue(db, booking.organizationId, [{ kind: "calendar", payload: err.place }]);
+      if (conference?.zoomMeetingId && !zoom) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, googleEventId: null, zoomMeetingId: conference.zoomMeetingId }));
+    }
     throw new CustomerError((tx) => tx.calendarFailed, 502);
   }
 }
@@ -302,43 +320,106 @@ export async function settle(tx: Prisma.TransactionClient, booking: BookingDetai
   ]);
 }
 
-type Completion = News & {
-  /** Nimmt die Buchung zurück, wenn sie nicht in den Kalender kommt */
-  undo: () => Promise<unknown>;
+/**
+ * Ein Termin, der schon reserviert ist, aber noch nicht im Kalender steht. Das hält eine Nacharbeit fest, bis er fertig ist:
+ * Stürzt die App in diesen Sekunden ab, bringt ihn der Minutentakt zu Ende (siehe src/lib/unfinished.ts).
+ */
+export type Unfinished = Pick<News, "by" | "approvedBy" | "inSeries"> & {
+  bookingId: string;
+  /** Kennung des Eintrags im Kalender, für alle Anläufe dieselbe */
+  requestId: string;
+  /** Bei wem und wann er entstehen sollte */
+  hostId: string;
+  start: string;
+  end: string;
+  replacesId?: string;
+  /** Der Eintrag wurde im Kalender gelöscht und entsteht neu. So stand es vorher an der Buchung. */
+  again?: { googleEventId: string | null; calendarGoneAt: string | null; calendarGoneMailedAt: string | null };
+  zoom?: ZoomMeeting;
 };
+export type Started = Unfinished & { jobId: number };
 
-/** Macht einen Termin fest: Er kommt in den Kalender, danach gehen Mails und Webhooks raus. Schlägt etwas fehl, wird alles zurückgenommen. */
-export async function complete(booking: BookingDetails, { undo, ...news }: Completion): Promise<BookingDetails> {
-  const { replaces, again } = news;
-  const zoom = again && booking.zoomMeetingId && booking.meetingUrl ? { meetingId: booking.zoomMeetingId, joinUrl: booking.meetingUrl } : undefined;
+/** Länger dauert es nie, bis Zoom und Kalender geantwortet haben. Danach gilt der Vorgang als abgebrochen. */
+const ABANDONED_AFTER_MS = 3 * 60_000;
+
+/** Gehört in dieselbe Transaktion, die den Termin reserviert. Danach macht ihn `complete` fest. */
+export async function begin(tx: Prisma.TransactionClient, booking: BookingDetails, work: Pick<Unfinished, "by" | "approvedBy" | "inSeries" | "replacesId" | "again" | "zoom">): Promise<Started> {
+  const { id: bookingId, organizationId, hostId, startTime, endTime } = booking;
+  const unfinished: Unfinished = { ...work, bookingId, hostId, start: startTime.toISOString(), end: endTime.toISOString(), requestId: newRequestId() };
+  const [jobId] = await enqueue(tx, organizationId, [{ kind: "finish", payload: unfinished, delayMs: ABANDONED_AFTER_MS }]);
+  return { ...unfinished, jobId };
+}
+
+/** Wer den Auftrag löscht, bringt die Sache zu Ende. So kommt keine Mail doppelt, auch wenn der Minutentakt gerade übernommen hat. */
+export const claimEnd = async (tx: Prisma.TransactionClient, jobId: number) => (await tx.job.deleteMany({ where: { id: jobId } })).count > 0;
+
+/** Nimmt einen Termin zurück, der nicht in den Kalender kommt: Danach ist alles wie vorher. `leftovers` räumen auf, was schon entstanden ist. */
+export async function takeBack(booking: Pick<BookingDetails, "id" | "groupId" | "organizationId">, { jobId, replacesId, approvedBy, again }: Started, leftovers: NewJob[]) {
+  const jobIds = await db.$transaction(async (tx) => {
+    if (!(await claimEnd(tx, jobId))) return [];
+    if (again) await tx.booking.updateMany({ where: { ...sharing(booking), status: "CONFIRMED" }, data: { ...again, calendarBusyUntil: null } });
+    // Bei einer Anfrage bleibt sie offen
+    else if (approvedBy) await tx.booking.updateMany({ where: { id: booking.id, status: "CONFIRMED" }, data: { status: "PENDING" } });
+    else await tx.booking.deleteMany({ where: { id: booking.id } });
+    // Seine Zeit ist noch frei: Der bisherige Eintrag bleibt im Kalender, bis der neue steht
+    if (replacesId) await tx.booking.updateMany({ where: { id: replacesId, status: "CANCELLED" }, data: { status: "CONFIRMED", cancelledAt: null } });
+    return enqueue(tx, booking.organizationId, leftovers);
+  });
+  await runSoon(jobIds);
+}
+
+/**
+ * Macht einen Termin fest: Er kommt in den Kalender, danach gehen Mails und Webhooks raus. Schlägt etwas fehl, wird alles
+ * zurückgenommen, außer wenn noch ein Anlauf folgt (`retries`).
+ */
+export async function complete(booking: BookingDetails, started: Started, { replaces, retries }: { replaces?: BookingDetails; retries?: boolean } = {}): Promise<BookingDetails> {
+  const { jobId, ...work } = started;
+  const { by, approvedBy, inSeries, requestId, zoom } = work;
+  const again = !!work.again;
+  const { hostId, startTime } = booking;
   const hosts = await hostsOf(booking);
   let entry: Awaited<ReturnType<typeof enterInCalendar>> | undefined;
   let jobIds: number[];
   let stillWanted = true;
   try {
-    entry = await enterInCalendar(booking, zoom, news.inSeries);
+    entry = await enterInCalendar(booking, {
+      zoom,
+      quiet: inSeries,
+      requestId,
+      unfinished: retries,
+      onZoom: (meeting) => db.job.updateMany({ where: { id: jobId }, data: { payload: { ...work, zoom: meeting } as Prisma.InputJsonValue } }),
+    });
     const eventData = { ...entry, calendarBusyUntil: null };
     Object.assign(booking, eventData);
     jobIds = await db.$transaction(async (tx) => {
       if (booking.groupId || replaces?.groupId) await lock(tx, booking.eventTypeId);
-      const { count } = await tx.booking.updateMany({ where: { ...(again ? sharing(booking) : { id: booking.id }), status: "CONFIRMED" }, data: eventData });
+      if (!(await claimEnd(tx, jobId))) {
+        // Ein anderer Anlauf war schneller. Hat er denselben Eintrag, ist alles erledigt, sonst muss unserer weg.
+        const settled = await tx.booking.findUnique({ where: { id: booking.id }, select: { googleEventId: true, zoomMeetingId: true } });
+        stillWanted = settled?.googleEventId === booking.googleEventId;
+        const ownZoom = settled?.zoomMeetingId === booking.zoomMeetingId ? null : booking.zoomMeetingId;
+        return stillWanted ? [] : enqueue(tx, booking.organizationId, cleanupJobs({ ...booking, zoomMeetingId: ownZoom }));
+      }
+      const { count } = await tx.booking.updateMany({ where: { ...sharing(booking), status: "CONFIRMED", hostId, startTime, googleEventId: null }, data: eventData });
       stillWanted = count > 0;
       if (replaces) await closeMoveRequests(tx, replaces, "HOST");
       return enqueue(tx, booking.organizationId, [
-        ...(stillWanted ? await newsJobs(tx, booking, news) : cleanupJobs(booking)),
+        ...(stillWanted ? await newsJobs(tx, booking, { replaces, by, approvedBy, again, inSeries }) : cleanupJobs(booking)),
         ...(replaces ? await leaveJobs(tx, replaces) : []),
       ]);
     });
   } catch (err) {
-    await undo();
-    if (entry) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, zoomMeetingId: zoom ? null : entry.zoomMeetingId }));
+    if (retries) throw err;
+    await takeBack(booking, started, entry ? cleanupJobs({ ...booking, zoomMeetingId: zoom ? null : entry.zoomMeetingId }) : []);
     if (err instanceof CustomerError) throw err;
     console.error("[booking] Termin konnte nicht angelegt werden", err);
     throw new CustomerError((tx) => tx.calendarFailed, 502);
   }
   for (const id of [...hosts.map((h) => h.id), ...(replaces ? [replaces.hostId, ...replaces.coHostIds] : [])]) forgetBusy(id);
   await runSoon(jobIds);
-  // Während der Eintrag entstand, hat jemand abgesagt. Aufgeräumt ist schon.
-  if (!stillWanted) throw new CustomerError((tx) => tx.cancelledMeanwhile, 409);
-  return booking;
+  if (stillWanted) return booking;
+  // Während der Eintrag entstand, hat jemand abgesagt oder den Termin übergeben. Aufgeräumt ist schon.
+  const current = await db.booking.findUnique({ where: { id: booking.id }, include: BOOKING_DETAILS });
+  if (current?.status !== "CONFIRMED") throw new CustomerError((tx) => tx.cancelledMeanwhile, 409);
+  return current;
 }

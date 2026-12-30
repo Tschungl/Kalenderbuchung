@@ -18,7 +18,7 @@ const REMOVED = "[gelöscht]";
 const wipeBookings = (client: Prisma.TransactionClient, ids: Prisma.Sql) =>
   client.$executeRaw`
     WITH chosen AS (${ids}), people AS (DELETE FROM "Attendee" a USING chosen WHERE a."bookingId" = chosen."id")
-    UPDATE "Booking" b SET "anonymizedAt" = now() AT TIME ZONE 'UTC', "notes" = NULL, "intakeAnswers" = NULL, "cancelReason" = NULL
+    UPDATE "Booking" b SET "anonymizedAt" = now() AT TIME ZONE 'UTC', "notes" = NULL, "intakeAnswers" = NULL, "cancelReason" = NULL, "requestKey" = NULL
     FROM chosen WHERE b."id" = chosen."id"`;
 
 /** Löscht den Inhalt der ausgewählten Gespräche mit dem Assistenten */

@@ -146,6 +146,18 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect(await ms.findLostMicrosoftEvent(account, "primary", "r3", start, end)).toBeNull();
   });
 
+  it("sucht nach einem Absturz zuerst, ob der Eintrag schon steht", async () => {
+    const event = { summary: "Beratung", start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T09:30:00Z"), timeZone: "UTC", attendees: [], withMeet: true, requestId: "r2", resumed: true };
+    const found = () => Response.json({ id: "evt-ms-2", iCalUId: "uid", onlineMeeting: { joinUrl: "https://teams.example/1" } });
+    answer([["/me/calendarView", events({ id: "evt-ms-2", transactionId: "r2" })], ["/me/events/evt-ms-2?", found]]);
+    expect(await ms.createMicrosoftEvent(account, "primary", event)).toEqual({ eventId: "evt-ms-2", uid: "uid", meetUrl: "https://teams.example/1" });
+    expect(calls.every(({ init }) => init?.method !== "POST")).toBe(true);
+
+    // Sonst entsteht er jetzt
+    answer([["/me/calendarView", events()], ["/me/events", () => Response.json({ id: "evt-ms-3" })]]);
+    expect((await ms.createMicrosoftEvent(account, "primary", event)).eventId).toBe("evt-ms-3");
+  });
+
   it("findet heraus, ob und wann ein Termin im Kalender steht", async () => {
     const find = (calendarId = "fam=") => ms.findMicrosoftEvent(account, calendarId, "e/1");
     const kind = () => find().then((found) => (found ? "da" : "gelöscht"), (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));

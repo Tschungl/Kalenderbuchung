@@ -9,7 +9,7 @@ import { BackButton } from "./BackButton";
 import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields } from "./QuestionFields";
-import { fromLink, usePostJson } from "./request";
+import { fromLink, newRequestKey, usePostJson } from "./request";
 import { useTexts } from "./VoiceProvider";
 
 type Guest = { id: number; name: string; email: string };
@@ -51,6 +51,7 @@ export function BookingForm({
 }) {
   const tx = useTexts();
   const postJson = usePostJson();
+  const [key] = useState(newRequestKey);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ start: number; duration: number; host?: string; text: string; taken: boolean } | null>(null);
@@ -86,12 +87,15 @@ export function BookingForm({
         answers: answersFrom(form, questions),
         followUpAllowed: form.has("followUpAllowed"),
         timeZone,
+        key,
       },
       tx.bookingFailed,
+      true,
     );
     setBusy(false);
     if (res.ok) onDone(res.data);
-    else setFailed({ start, duration, host, text: res.error, taken: res.status === 409 });
+    // Ob die Buchung noch ankam, weiß ohne Antwort niemand
+    else setFailed({ start, duration, host, text: res.status === 0 ? `${res.error} ${tx.nothingTwice}` : res.error, taken: res.status === 409 });
   }
 
   return (
