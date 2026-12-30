@@ -77,6 +77,9 @@ export const dayOrInstantSchema = toDate(/^\d{4}-\d{2}-\d{2}(T\S+)?$/, "Datum bi
 /** Gewählte Länge in Minuten. Ob es sie bei diesem Meeting-Typ gibt, prüft `withDuration`. */
 export const durationSchema = z.number().int().min(1).max(MAX_DURATION_MIN);
 
+/** Lösung der Bot-Prüfung (siehe src/lib/security/botCheck.ts) */
+export const proofSchema = z.string().max(400).optional();
+
 /** Angaben zu einer Buchung, gleich für Buchungsseite und REST-API */
 export const bookingFields = {
   start: instantSchema,

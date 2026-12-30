@@ -18,6 +18,7 @@ import {
 } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
+import { checkOpenLimit, customerKey } from "@/lib/customerLimit";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
 import { SHARED, calendarBusyUntil, newGroupId, othersIn, sessionsBetween, takenIn } from "@/lib/group";
@@ -85,6 +86,8 @@ type CreateOptions = Pick<Wish, "hostWished"> & {
   approved?: boolean;
   /** Nur diese Gastgeber kommen in Frage. Ohne Angabe alle des Meeting-Typs. */
   onlyHosts?: string[];
+  /** Der Kunde bucht selbst: Dann gilt die Obergrenze für offene Termine */
+  byCustomer?: boolean;
   /** Wer aus dem Team den Termin für den Kunden einträgt */
   enteredBy?: Actor;
   /** Wer aus dem Team ihn verschiebt */
@@ -100,7 +103,7 @@ export async function createBooking(et: LoadedEventType, req: BookingRequest, op
 }
 
 /** Bucht mit den Antworten auf die Fragen des Gastgebers, so wie sie aus Formular und REST-API kommen. */
-export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, opts: Wish & Pick<CreateOptions, "requestKey"> = {}) {
+export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, opts: Wish & Pick<CreateOptions, "requestKey" | "byCustomer"> = {}) {
   const intake = parseIntake(et.intake);
   if (!intakeActive(intake)) return book(et, req, opts);
   const { answers, participants } = collectAnswers(intake, input, translator(et, req.language ?? "DE"));
@@ -121,6 +124,9 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   const guestLimit = opts.maxGuests ?? et.maxGuests;
   // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
   if (!replaces && guests.length > guestLimit) throw new CustomerError((tx) => tx.tooManyGuests(guestLimit));
+  // Schon hier, damit niemand erst auf den Kalender wartet. Verbindlich gezählt wird beim Eintragen.
+  const limited = limitedCustomer(et, req, opts);
+  if (limited) await checkOpenLimit(db, et, limited);
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
   const request: Request = { ...req, phone: req.phone ?? phoneAnswer(et.intake, opts.answers), guests, end };
   const group = isGroup(et) && !asRequest;
@@ -158,6 +164,9 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   }
   throw new CustomerError((tx) => tx.justTaken, 409);
 }
+
+/** Adresse des Kunden, wenn für ihn die Obergrenze gilt */
+const limitedCustomer = (et: LoadedEventType, { email }: Pick<BookingRequest, "email">, { byCustomer }: CreateOptions) => (byCustomer && et.organization.maxOpenPerCustomer ? email : null);
 
 /** Wer den Termin übernimmt: zuerst der Organisator, dann weitere Gastgeber */
 type Team = { hostIds: string[]; nextTurn?: number };
@@ -215,15 +224,17 @@ const JOIN_RETRY_MS = 250;
 async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { replaces?: BookingDetails }): Promise<BookingDetails | "full" | null> {
   const { replaces, onlyHosts, enteredBy, movedBy, seriesId } = opts;
   const giveUpAt = Date.now() + JOIN_WAIT_MS;
+  const limited = limitedCustomer(et, req, opts);
   const { earliest, latest } = joinWindow(et);
   if (req.start.getTime() < earliest || req.start.getTime() >= latest) return null;
   for (;;) {
     const result = await transactionInTurn(et.id, async (tx) => {
-      await lock(tx, et.id);
+      await lock(tx, et.id, [], limited && customerKey(et, limited));
       const session = await sessionWithRoom(tx, et, req, onlyHosts);
       if (!session || session === "full") return session;
       if (session.busyUntil && session.busyUntil > new Date()) return "wait";
       const shared = await tx.booking.findFirstOrThrow({ where: { groupId: session.id, status: "CONFIRMED" }, select: SHARED });
+      if (limited) await checkOpenLimit(tx, et, limited);
       if (replaces) await makeWay(tx, replaces, shared, false, true);
       const booking = await tx.booking.create({ data: { ...shared, ...contents(et, req, opts) }, include: BOOKING_DETAILS });
       return { booking, jobIds: await settle(tx, booking, { replaces, by: enteredBy ?? movedBy, inSeries: !!seriesId }) };
@@ -246,10 +257,12 @@ type Reserved = { booking: BookingDetails; started?: Started; jobIds?: number[] 
 async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, opts: ReserveOptions) {
   const { replaces, asRequest, group } = opts;
   const [hostId, ...coHostIds] = hostIds;
+  const limited = limitedCustomer(et, req, opts);
   const time = { startTime: req.start, endTime: req.end, hostId, coHostIds, hostWished: !!opts.hostWished };
   return transactionInTurn(group ? et.id : hostId, async (tx): Promise<Reserved | null> => {
-    // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ
-    await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds);
+    // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ, zuletzt pro Kunde
+    await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds, limited && customerKey(et, limited));
+    if (limited) await checkOpenLimit(tx, et, limited);
     if (group) {
       const session = await sessionWithRoom(tx, et, req, opts.onlyHosts);
       if (session && (session !== "full" || !mayRunTwice(et))) return null;

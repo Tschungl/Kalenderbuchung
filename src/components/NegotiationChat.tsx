@@ -5,6 +5,7 @@ import { BackButton } from "@/components/booking/BackButton";
 import { FollowUpConsent } from "@/components/booking/FollowUpConsent";
 import { PrivacyNote } from "@/components/booking/PrivacyNote";
 import { fromLink, usePostJson } from "@/components/booking/request";
+import { useBotCheck } from "@/components/booking/useBotCheck";
 import { useEmailQuestion } from "@/components/booking/useEmailQuestion";
 import { useTexts } from "@/components/booking/VoiceProvider";
 import { useEarlyInput } from "@/components/ui/useEarlyInput";
@@ -35,6 +36,7 @@ export function NegotiationChat(props: Props) {
   const tx = useTexts();
   const postJson = usePostJson();
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
+  const botCheck = useBotCheck(mode !== "resume");
   const [token, setToken] = useState(mode === "resume" ? props.token : null);
   const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
   const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
@@ -75,9 +77,11 @@ export function NegotiationChat(props: Props) {
             timeZone,
             message: text || undefined,
             start: mode === "intake" ? props.start : undefined,
+            proof: await botCheck.take(),
           });
     setBusy(false);
     if (!res.ok) {
+      if (!token && mode !== "resume") botCheck.prepare();
       // Die Nachricht steht wieder im Eingabefeld und lässt sich noch einmal senden
       setTranscript(before);
       setInput(text);

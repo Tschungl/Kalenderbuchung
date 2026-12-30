@@ -6,6 +6,7 @@ import { changes, note } from "@/lib/activity";
 import { appHost } from "@/lib/appUrl";
 import { deleteOrganization } from "@/lib/closing";
 import { RETENTION_GRACE_MS, countExpired } from "@/lib/customerData";
+import { OPEN_LIMITS } from "@/lib/customerLimit";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { formatDateTime } from "@/lib/mail";
@@ -100,6 +101,22 @@ export const saveDataPolicy = formAction(async (formData: FormData) => {
   if (!affected) return;
   const from = (locale: Locale) => formatDateTime(new Date(Date.now() + RETENTION_GRACE_MS), user.timeZone, locale);
   return both(`Gespeichert. Die Kundendaten aus ${affected === 1 ? "einem Termin" : `${affected.toLocaleString("de-DE")} Terminen`} werden ab ${from("de-DE")} gelöscht. Bis dahin kannst du das noch ändern.`, `Saved. The customer data from ${affected === 1 ? "one appointment" : `${affected.toLocaleString("en-GB")} appointments`} will be deleted from ${from("en-GB")}. Until then, you can still change this.`);
+});
+
+export const saveBookingLimit = formAction(async (formData: FormData) => {
+  const { org, user } = await requireManager();
+  const chosen = Number(formData.get("maxOpen"));
+  const maxOpenPerCustomer = OPEN_LIMITS.includes(chosen) ? chosen : null;
+  await db.organization.update({ where: { id: org.id }, data: { maxOpenPerCustomer } });
+  if (maxOpenPerCustomer !== org.maxOpenPerCustomer) {
+    await note(org.id, user, {
+      area: "einstellungen",
+      text: maxOpenPerCustomer
+        ? both(`hat eingestellt, dass Kunden höchstens ${maxOpenPerCustomer} offene Termine haben können`, `set the limit of upcoming appointments per customer to ${maxOpenPerCustomer}`)
+        : both("hat die Obergrenze für offene Termine je Kunde ausgeschaltet", "turned off the limit of upcoming appointments per customer"),
+    });
+  }
+  revalidatePath("/dashboard/settings");
 });
 
 /** Zur Bestätigung muss der Name der Organisation eingetippt werden */
