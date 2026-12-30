@@ -88,7 +88,7 @@ export function ScheduleEditor({
         </div>
         {exceptions.map((e, i) => (
           <div key={i} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-raised p-3">
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <input
                 type="date"
                 aria-label="Erster Tag"
@@ -98,8 +98,10 @@ export function ScheduleEditor({
                 value={e.from}
                 onChange={(ev) => updateException(i, { from: ev.target.value, to: ev.target.value > e.to ? ev.target.value : e.to })}
               />
-              bis
-              <input type="date" aria-label="Letzter Tag" className="input w-auto" min={e.from} required value={e.to} onChange={(ev) => updateException(i, { to: ev.target.value })} />
+              <span className="flex items-center gap-2">
+                bis
+                <input type="date" aria-label="Letzter Tag" className="input w-auto" min={e.from} required value={e.to} onChange={(ev) => updateException(i, { to: ev.target.value })} />
+              </span>
             </div>
             <Select
               className="w-44"
@@ -133,8 +135,9 @@ export function ScheduleEditor({
 function Remaining({ open, href }: { open?: number; href?: string }) {
   if (!href) return null;
   return (
-    <p className="basis-full text-sm">
-      Du hast in dieser Zeit noch {open === 1 ? "einen Termin" : `${open} Termine`}. <WarmLink href={href} className="link">Übergeben oder absagen</WarmLink>
+    <p className="flex basis-full flex-wrap gap-x-2 text-sm">
+      <span>Du hast in dieser Zeit noch {open === 1 ? "einen Termin" : `${open} Termine`}.</span>
+      <WarmLink href={href} className="link">Übergeben oder absagen</WarmLink>
     </p>
   );
 }

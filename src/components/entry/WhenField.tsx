@@ -66,6 +66,7 @@ export function WhenField({
                 initial={initial}
                 rendered={rendered}
                 zone={timeZone}
+                openAt={picked ? dayInZone(picked, timeZone) : undefined}
                 reloadSignal={0}
                 onPick={setStart}
               />

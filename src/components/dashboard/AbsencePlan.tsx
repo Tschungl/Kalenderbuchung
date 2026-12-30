@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { ActionForm, FormMessage, SubmitButton } from "@/components/ui/ActionForm";
 import { Dialog } from "@/components/ui/Dialog";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { Select } from "@/components/ui/Select";
@@ -108,7 +108,9 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
           ))}
         </div>
       )}
-      {(cases.length > 0 || block) && (
+      {cases.length === 0 && !block ? (
+        <FormMessage />
+      ) : (
         <SaveBar>
           {chosen.length > 0 ? (
             <button type="button" className="btn" onClick={() => setAsking(true)}>{what}</button>

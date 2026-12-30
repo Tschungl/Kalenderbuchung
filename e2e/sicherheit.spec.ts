@@ -37,7 +37,7 @@ const ODD = ["%00", "a%00b", "a".repeat(3000), "%F0%9F%98%80", "'%22--", "..%2f.
 test("Unsinnige Adressen führen auch angemeldet nie zu einem Serverfehler", async ({ page, world }) => {
   await world.signIn(page);
   const urls = ODD.flatMap((odd) => [
-    `/dashboard/bookings/${odd}/uebergeben`, `/dashboard/kunden/${odd}`, `/dashboard/kunden/${odd}/auskunft`, `/dashboard/event-types/${odd}`,
+    `/dashboard/bookings/${odd}`, `/dashboard/bookings?zeit=woche&ab=${odd}&host=${odd}`, `/dashboard/abwesenheit?person=${odd}&von=${odd}&bis=${odd}`, `/dashboard/bookings/${odd}/uebergeben`, `/dashboard/kunden/${odd}`, `/dashboard/kunden/${odd}/auskunft`, `/dashboard/event-types/${odd}`,
     `/dashboard/bookings?host=${odd}&zeit=${odd}&suche=${odd}&anzahl=${odd}`, `/dashboard/bookings/export?host=${odd}&zeit=${odd}&suche=${odd}`,
     `/dashboard/kunden?suche=${odd}&anzahl=${odd}`, `/dashboard/statistik?tage=${odd}`, `/dashboard/integrationen?zoom=${odd}`,
   ]);
