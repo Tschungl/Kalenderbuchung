@@ -51,7 +51,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 **KI-Terminverhandlung** (Claude API)
 - Passt keine angebotene Zeit, schreibt der Kunde frei, wann er kann. Dass eine KI antwortet, steht von Anfang an dabei.
 - Der Assistent prüft Zeiten und schlägt sie vor, bucht direkt oder fragt beim Gastgeber nach. Er handelt nur über Werkzeuge, die serverseitig gegen die Regeln prüfen.
-- Pro Meeting-Typ einstellbar: erweiterte Zeiten, Wochenende, kürzerer Vorlauf, direkt buchen oder Freigabe, Hinweise
+- Pro Meeting-Typ einstellbar: zusätzliche Uhrzeiten je Wochentag (auch mehrere, z.B. mit Mittagspause), kürzerer Vorlauf, Hinweise und die Freigabe: jeder Termin, nur zusätzliche Zeiten oder nichts. Muss der Gastgeber zustimmen, steht das von Anfang an im Chat.
 - **Fragen im Gespräch:** Statt im Formular klärt auf Wunsch der Assistent die eigenen Fragen im Chat. Er lädt genannte Personen mit ein und bucht erst, wenn alle Pflichtfragen beantwortet sind (prüft der Server).
 
 **Gestaltung und Ausbau**

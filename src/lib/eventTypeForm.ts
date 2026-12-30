@@ -89,6 +89,19 @@ function parseHours(formData: FormData): OwnHours {
   return { ...hours, weekly: DEFAULT_HOURS.weekly };
 }
 
+/** Zusätzliche Zeiten für den KI-Assistenten. Ohne ein einziges Fenster bietet er nur die normalen Zeiten an. */
+function parseAssistantHours(formData: FormData, enabled: boolean) {
+  const input = parseJson(formData.get("neg_hours"));
+  if (!input) return undefined;
+  try {
+    return checkWeekly(input);
+  } catch (err) {
+    if (!(err instanceof ScheduleError)) throw err;
+    if (enabled) throw new UserError(`KI-Assistent, ${err.message}`);
+    return undefined;
+  }
+}
+
 function parsePeriod(formData: FormData) {
   if (formData.get("period") !== "fixed") return { bookableFrom: null, bookableUntil: null };
   const [bookableFrom, bookableUntil] = [formData.get("bookableFrom"), formData.get("bookableUntil")];
@@ -174,17 +187,12 @@ export function parseEventTypeForm(formData: FormData) {
   if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
   const negotiation = NegotiationRulesSchema.parse({
     enabled: formData.get("neg_enabled") === "on" && !group,
-    extendedStart: formData.get("neg_extendedStart") || undefined,
-    extendedEnd: formData.get("neg_extendedEnd") || undefined,
-    allowWeekends: formData.get("neg_allowWeekends") === "on",
+    hours: parseAssistantHours(formData, formData.get("neg_enabled") === "on" && !group),
     minNoticeMin: Number(formData.get("neg_minNoticeMin") ?? 120),
-    autoBookExtended: formData.get("neg_autoBook") === "on",
+    approval: formData.get("neg_approval") || undefined,
     maxTurns: Number(formData.get("neg_maxTurns") ?? 12),
     instructions: String(formData.get("neg_instructions") ?? "").slice(0, 2000),
   });
-  if (negotiation.enabled && negotiation.extendedStart >= negotiation.extendedEnd) {
-    throw new UserError("Beim Aushandeln muss das späteste Ende nach dem frühesten Beginn liegen.");
-  }
   const intake = IntakeConfigSchema.parse({
     enabled: formData.get("intake_enabled") === "on",
     mode: formData.get("intake_mode") === "chat" && !group ? "chat" : "form",

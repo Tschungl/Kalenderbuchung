@@ -76,7 +76,7 @@ describe.skipIf(!hasDb)("Flexible Meeting-Typen", async () => {
     expect(await free((await loadEventTypeById(beyond.id))!, 11, 14)).toEqual([]);
     // Beim Aushandeln dehnen sich beide Zeiten gleich weit aus
     await db.schedule.update({ where: { userId }, data: { overrides: [] } });
-    const rules = { enabled: true, extendedStart: "17:00", extendedEnd: "20:00", allowWeekends: true, minNoticeMin: 0, autoBookExtended: false, maxTurns: 12, instructions: "" };
+    const rules = { enabled: true, hours: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((day) => [day, [{ start: "17:00", end: "20:00" }]])), minNoticeMin: 0, approval: "outside" as const, maxTurns: 12, instructions: "" };
     const extended = await getSlotsForEventType((await loadEventTypeById(within.id))!, inDays(12, "00:00"), inDays(13, "00:00"), { rules });
     expect(extended.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["17:00", "17:30", "18:00", "18:30", "19:00", "19:30"]);
   });

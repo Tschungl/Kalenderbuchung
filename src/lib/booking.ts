@@ -77,6 +77,8 @@ type CreateOptions = Pick<Wish, "hostWished"> & {
   maxGuests?: number;
   /** Geprüfte Antworten auf die Fragen des Gastgebers */
   answers?: IntakeAnswer[];
+  /** Der Gastgeber muss zustimmen, auch wenn der Meeting-Typ das sonst nicht verlangt */
+  asksFirst?: boolean;
   /** Der Gastgeber hat dieser Zeit schon zugestimmt */
   approved?: boolean;
   /** Nur diese Gastgeber kommen in Frage. Ohne Angabe alle des Meeting-Typs. */
@@ -112,7 +114,7 @@ export async function createBookingWithAnswers(et: LoadedEventType, req: Booking
 async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOptions & { replaces?: BookingDetails }) {
   const { replaces } = opts;
   // Eine offene Anfrage bleibt eine Anfrage, bis ein Gastgeber sie beantwortet
-  const asRequest = replaces?.status === "PENDING" || (et.requiresConfirmation && !opts.approved);
+  const asRequest = replaces?.status === "PENDING" || ((et.requiresConfirmation || !!opts.asksFirst) && !opts.approved);
   const guests = normalizeGuests(req.guests, req.email);
   const guestLimit = opts.maxGuests ?? et.maxGuests;
   // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist

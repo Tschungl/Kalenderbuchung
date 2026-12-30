@@ -78,7 +78,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     const shared: Record<string, string> = {
       // Meeting-Typ
       title: "Neu", durationMin: "30", bufferBeforeMin: "0", bufferAfterMin: "0", minNoticeMin: "60", maxDaysAhead: "30", slotStepMin: "15", mode: "SINGLE", locationType: "PHONE",
-      maxGuests: "0", visibility: "public", changeNoticeMin: "0", hostIds: owner.id, neg_extendedStart: "08:00", neg_extendedEnd: "20:00",
+      maxGuests: "0", visibility: "public", changeNoticeMin: "0", hostIds: owner.id,
       // Team, Einstellungen und Gestaltung
       name: org.name, email: "jemand@example.com", role: "ADMIN", domain: `neu-${org.slug}.example.com`, reminder: "60", imprintUrl: "https://example.com/impressum", mailFooter: "Firma GmbH", retention: "12",
       brandColor: "#123456", fontStyle: "serif", buttonStyle: "pill", pageTheme: "tinted", language: "DE", salutation: "DU", logo: "entfernen", confirm: org.name,

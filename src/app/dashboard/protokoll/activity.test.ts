@@ -72,7 +72,6 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
     const values = {
       title: "Erstgespräch", durationMin: "30", bufferBeforeMin: "0", bufferAfterMin: "0", minNoticeMin: "60", maxDaysAhead: "30", slotStepMin: "15",
       mode: "ROUND_ROBIN", locationType: "PHONE", locationValue: "", maxGuests: "0", visibility: "public", changeNoticeMin: "0", hostIds: [f.hosts[1].id, f.hosts[0].id],
-      neg_extendedStart: "08:00", neg_extendedEnd: "20:00",
     };
     await actions.createEventType(null, form(values));
     const { id } = await db.eventType.findFirstOrThrow({ where: { organizationId: f.org.id, slug: "erstgespraech" } });

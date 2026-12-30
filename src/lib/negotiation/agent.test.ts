@@ -69,7 +69,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
         durationMin: 60,
         slotStepMin: 60,
         minNoticeMin: 0,
-        negotiation: { enabled: true, extendedStart: "08:00", extendedEnd: "19:00", autoBookExtended: false },
+        negotiation: { enabled: true, extendedStart: "08:00", extendedEnd: "19:00", approval: "outside" },
         hosts: { create: { userId: user.id } },
       },
     });
@@ -229,7 +229,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     const et = await db.eventType.create({
       data: {
         organizationId: orgId, slug: "wahl", title: "Wahl", durationMin: 30, moreDurations: [60, 120], slotStepMin: 60, minNoticeMin: 0,
-        bookableFrom: monday, bookableUntil: monday, negotiation: { enabled: true, extendedStart: "09:00", extendedEnd: "17:00" }, hosts: { create: { userId } },
+        bookableFrom: monday, bookableUntil: monday, negotiation: { enabled: true, extendedStart: "09:00", extendedEnd: "17:00", approval: "outside" }, hosts: { create: { userId } },
       },
     });
     const { id } = await db.negotiation.create({
@@ -366,6 +366,21 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(result).toMatchObject({ requested: true });
     expect(res).toMatchObject({ status: "BOOKED", booked: { pending: true } });
     expect(res.transcript.at(-1)?.text).toContain("Ihre Anfrage ist gesendet");
+
+    // Dasselbe, wenn nur die Termine des Assistenten freigegeben werden sollen. Die Zeit liegt in der normalen Verfügbarkeit.
+    const { negotiation } = await db.eventType.findUniqueOrThrow({ where: { id: eventTypeId } });
+    await db.eventType.update({ where: { id: eventTypeId }, data: { requiresConfirmation: false, negotiation: { ...(negotiation as object), approval: "always" } } });
+    create
+      .mockImplementationOnce(async (request) => {
+        system = request.system;
+        return toolUse("t8", "book_time", { start: `${monday} 12:00` });
+      })
+      .mockResolvedValueOnce(text("Ich habe angefragt."));
+    system = "";
+    const asked = await runNegotiationTurn(await start(), "Montag um zwölf passt.");
+    expect(system).toContain("zuerst eine Anfrage");
+    expect(asked).toMatchObject({ status: "BOOKED", booked: { pending: true } });
+    expect(await db.booking.findUniqueOrThrow({ where: { id: asked.booked!.id } })).toMatchObject({ status: "PENDING", meetingUrl: null });
 
     // Hat der Gastgeber die Zeit schon freigegeben, muss er nicht noch einmal zustimmen
     const { decideApproval } = await import("./approval");

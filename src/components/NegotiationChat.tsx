@@ -20,7 +20,7 @@ type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
 type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
 type Start = { org: string; event: string; duration: number; /** Ausgesuchte Person, leer = egal */ host?: string; followUpFrom?: string; onBack: () => void; onBooked: (result: Booked) => void };
-type Props = { privacyUrl?: string | null } & (
+type Props = { privacyUrl?: string | null; /** Der Gastgeber muss jeden Termin aus dem Chat noch bestätigen */ asRequest?: boolean } & (
   /** Keine freie Zeit passt */
   | ({ mode: "new" } & Start)
   /** Fragen vor der Buchung; start ist die vorab gewählte Zeit */
@@ -30,7 +30,7 @@ type Props = { privacyUrl?: string | null } & (
 );
 
 export function NegotiationChat(props: Props) {
-  const { mode, privacyUrl } = props;
+  const { mode, privacyUrl, asRequest } = props;
   const tx = useTexts();
   const postJson = usePostJson();
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
@@ -95,6 +95,7 @@ export function NegotiationChat(props: Props) {
     if (input.trim() || (mode === "intake" && !token)) void send(input.trim());
   };
   const problem = error && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{error}</p>;
+  const mustWait = asRequest && <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">{tx.confirmedByHost}. {tx.waitForConfirmation}</p>;
   // Wer mit einer KI schreibt, muss das von Anfang an wissen (Art. 50 KI-Verordnung)
   const notes = (
     <div className="space-y-1 text-xs text-muted">
@@ -143,6 +144,7 @@ export function NegotiationChat(props: Props) {
           {props.followUpFrom && (
             <FollowUpConsent org={props.followUpFrom} checked={contact.followUpAllowed} onChange={(e) => setContact({ ...contact, followUpAllowed: e.target.checked })} />
           )}
+          {mustWait}
           {problem}
           {emailQuestion.question || <button className="btn min-h-12 w-full text-base">{asking ? tx.sendMessage : tx.toQuestions}</button>}
           {notes}
@@ -191,6 +193,7 @@ export function NegotiationChat(props: Props) {
         </p>
       )}
       {status === "AWAITING_APPROVAL" && <p className="font-medium text-warn">{tx.waitingForHost}</p>}
+      {!closed && mustWait}
       {problem}
       {!closed && (
         <form className="flex gap-2" onSubmit={submit}>

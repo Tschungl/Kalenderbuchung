@@ -38,7 +38,7 @@ import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
 import { emailSchema } from "@/lib/validation";
 import { wishFor, type Wish } from "@/lib/wish";
-import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
+import { assistantAsksFirst, classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import { readRange, readStart, timesByDay, writeStart } from "./times";
 
 export const NEGOTIATION_MODEL = process.env.NEGOTIATION_MODEL || "claude-opus-5-5";
@@ -288,6 +288,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
           {
             ...ctx.wish,
             rules: ctx.rules.enabled ? ctx.rules : undefined,
+            asksFirst: assistantAsksFirst(ctx.et, ctx.rules),
             maxGuests: maxParticipants(ctx),
             answers: intakeActive(ctx.intake) ? storedAnswers(ctx.intake, ctx.answers, ctx.participants) : undefined,
           },
@@ -472,7 +473,7 @@ function systemPrompt(ctx: Ctx) {
       ? [`- Zur Wahl stehen ${listOf(durations)} Minuten. Welche Länge gerade gilt, steht in der Zeile in eckigen Klammern. Möchte der Kunde eine andere, stelle sie mit set_duration ein.`]
       : []),
     ...(et.bookableFrom && et.bookableUntil ? [`- Termine gibt es nur vom ${dayText(et.bookableFrom)} bis zum ${dayText(et.bookableUntil)}. Liegt ein Wunsch außerhalb davon, sag das offen.`] : []),
-    ...(et.requiresConfirmation
+    ...(assistantAsksFirst(et, rules)
       ? [`- Jede Buchung ist hier zuerst eine Anfrage: Der Gastgeber muss sie noch bestätigen, dann bekommt der Kunde eine E-Mail. Sag ihm das, bevor du buchst.`]
       : []),
     `- Findest du nichts Passendes, sag das offen und frag nach anderen Tagen oder Tageszeiten.`,

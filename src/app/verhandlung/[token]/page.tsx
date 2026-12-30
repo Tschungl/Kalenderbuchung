@@ -5,6 +5,7 @@ import { OrgMark } from "@/components/OrgMark";
 import { NegotiationChat } from "@/components/NegotiationChat";
 import { db } from "@/lib/db";
 import type { TranscriptEntry } from "@/lib/negotiation/agent";
+import { assistantAsksFirst, parseRules } from "@/lib/negotiation/rules";
 import { privateMetadata } from "@/lib/orgPage";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function NegotiationPage({ params }: Props) {
   const neg = await loadNegotiation((await params).token);
-  const { organization: org, title } = neg.eventType;
+  const { organization: org, title, negotiation } = neg.eventType;
   const booking = neg.bookingId ? await db.booking.findUnique({ where: { id: neg.bookingId }, select: { manageToken: true, status: true } }) : null;
   return (
     <BrandedPage org={org} voice={neg.voice}>
@@ -37,6 +38,7 @@ export default async function NegotiationPage({ params }: Props) {
         <h1 className="text-2xl font-semibold">{title}</h1>
         <NegotiationChat
           mode="resume"
+          asRequest={assistantAsksFirst(neg.eventType, parseRules(negotiation))}
           token={neg.token}
           initialTranscript={neg.transcript as unknown as TranscriptEntry[]}
           initialStatus={neg.status}

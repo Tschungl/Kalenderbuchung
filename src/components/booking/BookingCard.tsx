@@ -66,6 +66,8 @@ export type BookingCardProps = {
   confirmationText?: string | null;
   /** Der Termin steht erst, wenn ein Gastgeber zustimmt */
   asRequest?: boolean;
+  /** Dasselbe für Termine, die der Assistent vereinbart */
+  chatAsRequest?: boolean;
   embed?: boolean;
   negotiationEnabled?: boolean;
   /** Fragen im Chat: Die Buchung läuft über den Assistenten */
@@ -90,7 +92,7 @@ type Picked = {
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
-export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, asksFollowUp, reschedule }: BookingCardProps) {
+export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, chatAsRequest, embed, negotiationEnabled, intake, questions, asksFollowUp, reschedule }: BookingCardProps) {
   const tx = useTexts();
   const [duration, setDuration] = useState(event.durationMin);
   const [host, setHost] = useState(event.hosts.length ? (event.host ?? "") : undefined);
@@ -102,6 +104,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const [done, setDone] = useState<Booked | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const step = done ? "done" : negotiating ? "chat" : picked ? "form" : "time";
+  const inChat = negotiating || (!!intake && !!picked);
   const followUpFrom = asksFollowUp ? org.name : undefined;
   const chosen = event.hosts.find((h) => h.id === host);
   const withWhom = done?.hostName ?? chosen?.name ?? (event.oneHost ? tx.oneOf(event.hostNames) : event.hostNames.join(", "));
@@ -144,7 +147,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const later = () => {
     if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} host={host} followUpFrom={followUpFrom} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
+      return <NegotiationChat mode="new" asRequest={chatAsRequest} org={org.slug} event={event.slug} duration={duration} host={host} followUpFrom={followUpFrom} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
@@ -155,6 +158,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
       return (
         <NegotiationChat
           mode="intake"
+          asRequest={chatAsRequest}
           org={org.slug}
           event={event.slug}
           duration={picked.duration}
@@ -188,7 +192,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
             </Fact>
             {event.group && <Fact icon="people">{tx.groupOf(event.group.seats)}</Fact>}
             {withWhom && <Fact icon="user">{withWhom}</Fact>}
-            {asRequest && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
+            {(inChat ? chatAsRequest : asRequest) && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
           </ul>
         </div>
         {event.description && step === "time" && <LinkedText className="text-sm">{event.description}</LinkedText>}

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { chooseDay, chooseTime, expect, test } from "./support/world";
 
-const RULES = { enabled: true, extendedStart: "05:00", extendedEnd: "22:00" };
+const RULES = { enabled: true, extendedStart: "05:00", extendedEnd: "22:00", approval: "outside" };
 /** Werktags von 10 bis 17 Uhr, damit es Zeiten gibt, die freigegeben werden müssen */
 const OFFICE = Object.fromEntries(["1", "2", "3", "4", "5"].map((day) => [day, [{ start: "10:00", end: "17:00" }]]));
 
@@ -57,6 +57,47 @@ test("Ausnahmezeit anfragen, freigeben und im Gespräch wiederfinden", async ({ 
   await expect(page.getByText("Der Termin ist gebucht.")).toBeVisible();
   await page.getByRole("link", { name: "Termin ansehen" }).click();
   await expect(page.getByRole("heading", { name: "Beratung" })).toBeVisible();
+});
+
+test("Muss jeder Termin freigegeben werden, steht das im Chat und es bleibt eine Anfrage", async ({ page, world }) => {
+  const [host] = world.hosts;
+  const type = await world.eventType({ negotiation: { ...RULES, approval: "always" } });
+  await page.goto(`/${world.org.slug}/${type.slug}?name=Erika%20Beispiel&email=${world.address("erika")}`);
+  await page.getByRole("button", { name: "Sagen Sie uns, wann es Ihnen passt" }).click();
+  const hint = page.getByText("Wird vom Gastgeber bestätigt. Sie bekommen eine E-Mail");
+  await expect(hint).toBeVisible();
+  await page.getByLabel("Wann passt es Ihnen?").fill("Nächste Woche vormittags");
+  await page.getByRole("button", { name: "Nachricht senden" }).click();
+  const chat = page.getByRole("log", { name: "Gespräch" });
+  await expect(chat.getByText("Diese Zeiten sind frei:")).toBeVisible();
+  await expect(hint).toBeVisible();
+  await chat.getByRole("button").first().click();
+  await expect(page.getByRole("heading", { name: "Die Anfrage ist gesendet" })).toBeVisible();
+  expect(await world.calendar(host)).toEqual([]);
+  expect((await db.booking.findFirstOrThrow({ where: { organizationId: world.org.id } })).status).toBe("PENDING");
+  await world.mails(host.email!);
+});
+
+test("Uhrzeiten mit Mittagspause und Freigabe einstellen", async ({ page, world }) => {
+  const type = await world.eventType({ negotiation: { enabled: true } });
+  await world.signIn(page);
+  await page.goto(`/dashboard/event-types/${type.id}`);
+  const hours = page.getByRole("group", { name: "Mögliche Uhrzeiten" });
+  await expect(page.getByRole("radio", { name: "Jeden Termin erst freigeben" })).toBeChecked();
+  await hours.getByLabel("Montag, Ende 1").fill("12:00");
+  await hours.getByRole("button", { name: "Montag, weitere Zeit" }).click();
+  await hours.getByLabel("Montag, Ende 2").fill("18:00");
+  await hours.getByRole("button", { name: "Auf Dienstag bis Freitag übertragen" }).click();
+  await hours.getByRole("checkbox", { name: "Freitag" }).uncheck();
+  await page.getByRole("radio", { name: "Nur zusätzliche Zeiten freigeben" }).check();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  const day = [{ start: "08:00", end: "12:00" }, { start: "13:00", end: "18:00" }];
+  await expect
+    .poll(async () => (await db.eventType.findUniqueOrThrow({ where: { id: type.id } })).negotiation)
+    .toMatchObject({ enabled: true, approval: "outside", hours: { "1": day, "2": day, "3": day, "4": day } });
+  await page.reload();
+  await expect(hours.getByLabel("Donnerstag, Beginn 2")).toHaveValue("13:00");
+  await expect(hours.getByRole("checkbox", { name: "Freitag" })).not.toBeChecked();
 });
 
 test("Fragen vor der Buchung stellt der Assistent im Chat", async ({ page, world }) => {

@@ -40,6 +40,21 @@ describe("Dauer zur Wahl", () => {
   });
 });
 
+describe("KI-Assistent", () => {
+  const on = (hours: unknown, more = {}) => ({ neg_enabled: "on", neg_hours: JSON.stringify(hours), ...more });
+
+  it("merkt sich mehrere Zeiten am Tag und was freigegeben werden muss", () => {
+    const hours = { "1": [{ start: "08:00", end: "12:00" }, { start: "13:00", end: "18:00" }] };
+    expect(parse(on({ ...hours, "2": [] }, { neg_approval: "outside" })).negotiation).toMatchObject({ enabled: true, hours, approval: "outside" });
+    expect(parse(on({})).negotiation).toMatchObject({ hours: {}, approval: "always" });
+  });
+
+  it("meldet Zeiten, die sich überschneiden oder verdreht sind", () => {
+    expect(error(on({ "1": [{ start: "08:00", end: "12:00" }, { start: "11:00", end: "18:00" }] }))).toBe("KI-Assistent, Montag: Die Zeiten überschneiden sich.");
+    expect(error(on({ "3": [{ start: "18:00", end: "12:00" }] }))).toContain("KI-Assistent, Mittwoch");
+  });
+});
+
 describe("Gruppen", () => {
   const group = { kind: "group", seats: "8", showSeats: "on" };
 
@@ -65,7 +80,7 @@ describe("Gruppen", () => {
     expect(parse(wishes)).toMatchObject({ requiresConfirmation: true, moreDurations: [60], negotiation: { enabled: true }, intake: { mode: "chat" } });
     expect(parse({ ...wishes, ...group })).toMatchObject({ requiresConfirmation: false, moreDurations: [], negotiation: { enabled: false, instructions: "Nur vormittags" }, intake: { mode: "form" } });
     // Auch ein halb ausgefülltes Feld aus einem ausgeblendeten Abschnitt hält niemanden auf
-    expect(parse({ ...group, chooseDuration: "on", neg_enabled: "on", neg_extendedStart: "20:00", neg_extendedEnd: "08:00" }).seats).toBe(8);
+    expect(parse({ ...group, chooseDuration: "on", neg_enabled: "on", neg_hours: '{"1":[{"start":"20:00","end":"08:00"}]}' }).seats).toBe(8);
   });
 
   it("lassen nur so viele mitbringen, wie Platz ist", () => {
