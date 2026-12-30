@@ -2,7 +2,7 @@ import type { Account } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY } from "@/lib/calendarAccounts";
-import { CalendarProblem } from "@/lib/calendarProblems";
+import { CalendarProblem, inDoubt } from "@/lib/calendarProblems";
 import type { CalendarInfo, CreatedEvent, EventChange, EventTime, NewEvent } from "@/lib/google";
 import { isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
@@ -176,6 +176,8 @@ export async function createMicrosoftEvent(account: Account, calendarId: string,
       }),
     });
   const created = await create(event.withMeet).catch((err) => {
+    // Bleibt die Antwort aus, legt Microsoft beim zweiten Versuch mit derselben `transactionId` nichts doppelt an
+    if (inDoubt(err)) return create(event.withMeet);
     // Private Microsoft-Konten können keine Teams-Besprechungen anlegen: dann ohne Online-Meeting
     if (!event.withMeet || statusOf(err) !== 400) throw err;
     return create(false);
@@ -219,6 +221,13 @@ export async function findMicrosoftEvent(account: Account, calendarId: string, e
     throw statusOf(err) === 404 ? new CalendarProblem("calendar", `Outlook-Kalender ${calendarId} gibt es nicht mehr`, { cause: err }) : err;
   }
   return null;
+}
+
+/** Sucht den Eintrag, zu dem beim Anlegen keine Antwort kam. Filtern lässt sich nach der `transactionId` nicht, deshalb über die Zeit. */
+export async function findLostMicrosoftEvent(account: Account, calendarId: string, requestId: string, start: Date, end: Date): Promise<string | null> {
+  const range = `startDateTime=${encodeURIComponent(start.toISOString())}&endDateTime=${encodeURIComponent(end.toISOString())}`;
+  const { value } = await graph<{ value: { id: string; transactionId?: string }[] }>(account, `${inCalendar(calendarId)}/calendarView?${range}&$select=id,transactionId&$top=200`);
+  return value.find((e) => e.transactionId === requestId)?.id ?? null;
 }
 
 export async function cancelMicrosoftEvent(account: Account, calendarId: string, eventId: string) {

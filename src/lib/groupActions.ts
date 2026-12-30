@@ -119,7 +119,8 @@ export async function moveGroup(booking: BookingDetails, start: Date, by: Actor)
     });
   } catch (err) {
     await db.booking.updateMany({ where: { ...everyone, startTime: start }, data: { startTime, endTime, calendarBusyUntil: null } });
-    if (inCalendar && place) await updateCalendarEvent(place, { time: { start: startTime, end: endTime, timeZone } }).catch((e) => console.error("[gruppe] Zeit im Kalender nicht zurückgesetzt", e));
+    // Auch wenn nur die Antwort ausblieb: Stünde dort die neue Zeit, übernähme sie der Abgleich nach ein paar Minuten
+    if (place && !entry) await updateCalendarEvent(place, { time: { start: startTime, end: endTime, timeZone } }).catch((e) => console.error("[gruppe] Zeit im Kalender nicht zurückgesetzt", e));
     if (entry) await enqueueAndRun(organizationId, cleanupJobs({ ...booking, ...entry, zoomMeetingId: null }));
     if (err instanceof CustomerError) throw err;
     console.error("[gruppe] Termin konnte nicht verschoben werden", err);

@@ -126,6 +126,28 @@ describe("Google Kalender", () => {
     expect(api.events.insert.mock.calls[0][0].requestBody.description).toBe("Maße: 3 < 4 & b<5\n< a href=//boese>Gewinn< /a>< !-- x -->< IMG src=x>");
   });
 
+  it("legt auch dann nur einen Eintrag an, wenn die Antwort verloren geht", async () => {
+    const create = () => createGoogleEvent(account, TEAM, { summary: "Beratung", start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: true, requestId: "0a1b2c" });
+    const lost = new Error("The operation was aborted due to timeout");
+    // Der erste Versuch kam an, nur die Antwort nicht
+    api.events.insert.mockRejectedValueOnce(lost).mockRejectedValueOnce(failure(409, "duplicate"));
+    api.events.get.mockResolvedValueOnce({ data: { id: "0a1b2c", iCalUID: "0a1b2c@google.com", hangoutLink: "https://meet.google.com/abc" } });
+    expect(await create()).toEqual({ eventId: "0a1b2c", uid: "0a1b2c@google.com", meetUrl: "https://meet.google.com/abc" });
+    expect(api.events.get.mock.calls[0][0]).toEqual({ calendarId: TEAM, eventId: "0a1b2c" });
+    // Beide Versuche haben dieselbe Kennung
+    expect(api.events.insert.mock.calls.map(([{ requestBody }]) => requestBody.id)).toEqual(["0a1b2c", "0a1b2c"]);
+
+    // Eine kurze Störung merkt der Kunde nicht
+    api.events.insert.mockRejectedValueOnce(failure(503, "backendError")).mockResolvedValueOnce({ data: { id: "0a1b2c" } });
+    expect((await create()).eventId).toBe("0a1b2c");
+    // Eine Ablehnung ist eindeutig, da hilft kein zweiter Versuch
+    api.events.insert.mockClear().mockRejectedValueOnce(failure(400, "invalid"));
+    await expect(create()).rejects.toThrow("invalid");
+    expect(api.events.insert).toHaveBeenCalledTimes(1);
+    api.events.insert.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+    await expect(create()).rejects.toBe(lost);
+  });
+
   it("findet heraus, wann ein Termin im Kalender steht", async () => {
     api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { dateTime: "2030-01-14T11:00:00+01:00" }, end: { dateTime: "2030-01-14T11:30:00+01:00" }, updated: at(8).toISOString() } });
     expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: at(10), end: at(10, 30), changedAt: at(8) });

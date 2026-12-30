@@ -132,6 +132,20 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect(calls.at(-1)?.url).toContain("/me/events/evt-ms-1/cancel");
   });
 
+  it("versucht es noch einmal, wenn die Antwort ausbleibt, und findet verlorene Einträge wieder", async () => {
+    const [start, end] = [new Date("2030-03-04T09:00:00Z"), new Date("2030-03-04T09:30:00Z")];
+    const event = { summary: "Beratung", start, end, timeZone: "UTC", attendees: [], withMeet: false, requestId: "r2" };
+    let tries = 0;
+    answer([["/me/events", () => (++tries === 1 ? new Response("", { status: 504 }) : Response.json({ id: "evt-ms-2" }))]]);
+    expect((await ms.createMicrosoftEvent(account, "primary", event)).eventId).toBe("evt-ms-2");
+    expect(calls.map(({ init }) => JSON.parse(String(init?.body)).transactionId)).toEqual(["r2", "r2"]);
+
+    answer([["/me/calendarView", events({ id: "anderer" }, { id: "evt-ms-2", transactionId: "r2" })]]);
+    expect(await ms.findLostMicrosoftEvent(account, "primary", "r2", start, end)).toBe("evt-ms-2");
+    expect(calls[0].url).toContain("startDateTime=2030-03-04T09%3A00%3A00.000Z&endDateTime=2030-03-04T09%3A30%3A00.000Z&$select=id,transactionId");
+    expect(await ms.findLostMicrosoftEvent(account, "primary", "r3", start, end)).toBeNull();
+  });
+
   it("findet heraus, ob und wann ein Termin im Kalender steht", async () => {
     const find = (calendarId = "fam=") => ms.findMicrosoftEvent(account, calendarId, "e/1");
     const kind = () => find().then((found) => (found ? "da" : "gelöscht"), (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));

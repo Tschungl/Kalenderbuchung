@@ -3,7 +3,7 @@ import type { Account } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY } from "@/lib/calendarAccounts";
-import { CalendarProblem } from "@/lib/calendarProblems";
+import { CalendarProblem, inDoubt } from "@/lib/calendarProblems";
 import { cutOut, isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
@@ -133,6 +133,7 @@ export type NewEvent = {
   attendees: { email: string; displayName?: string }[];
   withMeet: boolean;
   location?: string;
+  /** Eindeutige Kennung aus Ziffern und den Buchstaben a bis f. Geht die Antwort verloren, findet sich der Eintrag damit wieder. */
   requestId: string;
 };
 
@@ -141,30 +142,42 @@ const plain = (text?: string) => text?.replace(/<(?=[a-z/!?])/gi, "< ");
 
 export type CreatedEvent = { eventId: string | null; meetUrl: string | null; uid?: string | null };
 
-/** Legt den Termin im Kalender des Gastgebers an; Google verschickt die Einladungen. */
+/**
+ * Legt den Termin im Kalender des Gastgebers an; Google verschickt die Einladungen. Die Kennung des Eintrags kommt von uns:
+ * Bleibt die Antwort aus, darf ein zweiter Versuch deshalb nichts doppelt anlegen.
+ */
 export async function createGoogleEvent(account: Account, calendarId: string, event: NewEvent): Promise<CreatedEvent> {
   const client = clientFor(account);
-  const created = await request(() =>
-    client.events.insert(
-      {
-        calendarId,
-        sendUpdates: "all",
-        conferenceDataVersion: event.withMeet ? 1 : 0,
-        requestBody: {
-          summary: event.summary,
-          description: plain(event.description),
-          location: event.location,
-          start: { dateTime: event.start.toISOString(), timeZone: event.timeZone },
-          end: { dateTime: event.end.toISOString(), timeZone: event.timeZone },
-          attendees: event.attendees,
-          conferenceData: event.withMeet
-            ? { createRequest: { requestId: event.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } }
-            : undefined,
+  const id = event.requestId;
+  const insert = () =>
+    request(() =>
+      client.events.insert(
+        {
+          calendarId,
+          sendUpdates: "all",
+          conferenceDataVersion: event.withMeet ? 1 : 0,
+          requestBody: {
+            id,
+            summary: event.summary,
+            description: plain(event.description),
+            location: event.location,
+            start: { dateTime: event.start.toISOString(), timeZone: event.timeZone },
+            end: { dateTime: event.end.toISOString(), timeZone: event.timeZone },
+            attendees: event.attendees,
+            conferenceData: event.withMeet ? { createRequest: { requestId: id, conferenceSolutionKey: { type: "hangoutsMeet" } } } : undefined,
+          },
         },
-      },
-      { timeout: 20_000 },
-    ),
-  );
+        { timeout: 12_000 },
+      ),
+    );
+  const created = await insert().catch(async (err) => {
+    if (!inDoubt(err)) throw err;
+    return insert().catch((again) => {
+      // Der erste Versuch hatte doch geklappt
+      if (statusOf(again) === 409) return request(() => client.events.get({ calendarId, eventId: id }, TIMEOUT));
+      throw again;
+    });
+  });
   const meetUrl = created.hangoutLink ?? created.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? null;
   return { eventId: created.id ?? null, meetUrl, uid: created.iCalUID };
 }
