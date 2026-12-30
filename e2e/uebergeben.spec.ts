@@ -29,7 +29,7 @@ test("bei Krankheit übernimmt jemand anderes aus dem Team", async ({ page, worl
 
   // Der Eintrag wechselt den Kalender, und alle wissen Bescheid
   expect(await world.calendar(anna)).toEqual([]);
-  expect(await world.calendar(ben)).toEqual([expect.objectContaining({ summary: `Beratung: ${world.org.name} und Kim` })]);
+  expect(await world.calendar(ben)).toEqual([expect.objectContaining({ summary: `Beratung: ${world.org.name} und Kim (DE)` })]);
   const news = (await world.mails(email, 2))[1];
   expect(news).toContain(`${ben.name} übernimmt ihn für ${anna.name}`);
   expect(news).not.toContain("Akte");
