@@ -35,7 +35,7 @@ const DAY = 24 * HOUR;
 const INTERVALS = [
   { within: DAY, every: 10 * MIN },
   { within: 7 * DAY, every: HOUR },
-  { within: 1000 * DAY, every: 12 * HOUR },
+  { within: 1000 * DAY, every: 6 * HOUR },
 ];
 /** So lange bleibt Zeit, eine Änderung im Kalender zu korrigieren, bevor jemand davon erfährt */
 const SETTLE_MS = 5 * MIN;

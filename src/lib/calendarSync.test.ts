@@ -38,6 +38,8 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
   };
   const move = (id: string, start: Date, minutes = 30, changedAt = new Date(Date.now() - HOUR)) =>
     calendar.set(id, { start, end: new Date(start.getTime() + minutes * MIN), changedAt });
+  /** Was die Eingeladenen in ihren eigenen Kalendern geantwortet haben */
+  const answer = (id: string, ...declined: string[]) => calendar.set(id, { ...calendar.get(id)!, declined });
   /** Der Abgleich, so wie er nach dieser Zeit liefe */
   const later = (ms: number) => ({ organizationId: f.org.id, now: new Date(Date.now() + ms) });
   const syncIn = (ms: number) => syncCalendars(later(ms));
@@ -83,6 +85,14 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     // Der zweite wäre erst in einer guten Minute dran und kommt gleich mit
     expect(await lookedAt(59 * MIN)).toEqual([soon.googleEventId, week.googleEventId]);
     expect(await lookedAt(13 * HOUR)).toEqual([soon.googleEventId, week.googleEventId, far.googleEventId]);
+  });
+
+  it("sieht bei fernen Terminen alle sechs Stunden nach", async () => {
+    const far = await book(inDays(20, "10:00"));
+    answer(far.googleEventId!, "kundin@example.com");
+    expect(await syncIn(5.9 * HOUR)).toBe(0);
+    expect(google.findGoogleEvent).not.toHaveBeenCalled();
+    expect(await syncIn(6.1 * HOUR)).toBe(1);
   });
 
   it("übernimmt eine neue Zeit aus dem Kalender und sagt allen Bescheid", async () => {
@@ -253,9 +263,6 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     await cancelBooking(booking.manageToken);
     expect(google.cancelGoogleEvent).not.toHaveBeenCalled();
   });
-
-  /** Was die Eingeladenen in ihren eigenen Kalendern geantwortet haben */
-  const answer = (id: string, ...declined: string[]) => calendar.set(id, { ...calendar.get(id)!, declined });
 
   it("fragt nach, wenn der Kunde in seinem eigenen Kalender absagt, und sagt nichts von selbst ab", async () => {
     await db.organization.update({ where: { id: f.org.id }, data: { reminderOffsetsMin: [60] } });

@@ -247,7 +247,7 @@ Erinnerungen und Wiederholungen laufen im Minutentakt in der App selbst, auch be
 
 ## Änderungen im Kalender
 
-Gastgeber dürfen gebuchte Termine auch direkt in ihrem Kalender verschieben oder löschen. Die App sieht regelmäßig nach: am letzten Tag vor dem Termin alle zehn Minuten, in der Woche davor stündlich, sonst zweimal am Tag und immer kurz vor einer Erinnerung.
+Gastgeber dürfen gebuchte Termine auch direkt in ihrem Kalender verschieben oder löschen. Die App sieht regelmäßig nach: am letzten Tag vor dem Termin alle zehn Minuten, in der Woche davor stündlich, sonst alle sechs Stunden und immer kurz vor einer Erinnerung.
 
 - **Verschoben:** Hat sich fünf Minuten lang nichts mehr geändert, gilt die neue Zeit. Kunde, Gäste und Gastgeber bekommen eine Mail, und erinnert wird an die neue Zeit.
 - **Gelöscht:** Abgesagt wird nie von selbst, es kann ja ein Versehen gewesen sein. Der Gastgeber bekommt eine Mail und entscheidet im Dashboard: absagen, wieder eintragen oder ohne Eintrag stattfinden lassen. Bis dahin gehen keine Erinnerungen raus.
