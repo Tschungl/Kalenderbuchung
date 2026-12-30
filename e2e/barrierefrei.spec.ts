@@ -33,16 +33,46 @@ const atTheEdge = (page: Page) =>
     return found.slice(0, 5);
   });
 
+/**
+ * Leisten am unteren Rand verdecken je nach Höhe des Fensters einen Teil von etwas, das sich hervorscrollen lässt.
+ * Für axe wäre es dann zu klein. Deshalb stehen sie während der Prüfung dort, wo sie auf der Seite hingehören.
+ */
+const barsInFlow = (page: Page, yes: boolean) =>
+  page.evaluate((yes) => {
+    for (const bar of document.querySelectorAll<HTMLElement>(".tab-bar, .save-bar")) bar.style.position = yes ? "static" : "";
+  }, yes);
+
 /** Prüft die Seite nach WCAG 2.2 AA und darauf, dass nichts seitlich übersteht oder am Rand klebt. */
 async function check(page: Page, name: string, onlyColors = false) {
   await settled(page);
+  await barsInFlow(page, true);
   const axe = new AxeBuilder({ page });
   const { violations } = await (onlyColors ? axe.withRules(["color-contrast"]) : axe.withTags(ALL_RULES)).analyze();
+  await barsInFlow(page, false);
   const found = violations.map((v) => `${v.id}: ${v.help}\n    ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 160)).join("\n    ")}`);
   expect.soft(found, `${name}: Barrierefreiheit`).toEqual([]);
   const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect.soft(tooWide, `${name}: seitlich scrollbar`).toBeLessThanOrEqual(0);
   expect.soft(await atTheEdge(page), `${name}: klebt am Rand`).toEqual([]);
+}
+
+/** Was beim Durchgehen mit der Tabulatortaste ganz hinter einer Leiste verschwindet. axe prüft das nicht (WCAG 2.4.11). */
+async function hiddenFocus(page: Page) {
+  const hidden: string[] = [];
+  for (let stop = 1; stop < 300; stop++) {
+    await page.keyboard.press("Tab");
+    const found = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return "Ende";
+      const { left, top, width, height } = el.getBoundingClientRect();
+      if (!width || el.closest(".tab-bar, .save-bar")) return null;
+      const covered = [0.1, 0.5, 0.9].every((x) => [0.15, 0.5, 0.85].every((y) => document.elementFromPoint(left + width * x, top + height * y)?.closest(".tab-bar, .save-bar")));
+      return covered ? `${el.tagName} ${el.getAttribute("name") ?? el.textContent!.trim().slice(0, 40)}` : null;
+    });
+    if (found === "Ende") return { stops: stop, hidden };
+    if (found) hidden.push(found);
+  }
+  throw new Error("Die Tabulatortaste kommt auf dieser Seite nicht ans Ende.");
 }
 
 /** Alle Arten von Fragen */
@@ -232,3 +262,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("Mit der Tastatur bleibt jedes Feld sichtbar", async ({ page, world }) => {
+  const { type } = await fill(world);
+  await world.signIn(page);
+  for (const path of [`/event-types/${type.id}`, "/bookings/neu", "/availability", "/bookings", "/settings"]) {
+    await page.goto(`/dashboard${path}`);
+    if (path.endsWith("/neu")) await page.locator(".slot-btn").first().waitFor();
+    const { stops, hidden } = await hiddenFocus(page);
+    expect.soft(hidden, path).toEqual([]);
+    expect(stops, path).toBeGreaterThan(20);
+  }
+});

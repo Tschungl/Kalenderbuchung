@@ -425,6 +425,18 @@
 .tab-bar {
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+/* Wer mit der Tastatur durch die Felder geht, soll sie auch sehen. Sonst lägen sie hinter den Leisten am unteren Rand. */
+html:has(.save-bar) {
+  scroll-padding-bottom: 5rem;
+}
+@media (width < 64rem) {
+  html:has(.tab-bar) {
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+  html:has(.save-bar) {
+    scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
+  }
+}
 @media (display-mode: standalone) {
   .browser-only {
     display: none;
