@@ -14,9 +14,13 @@ export function useEmailQuestion(setEmail: (email: string) => void) {
   /** Danach wurde schon gefragt */
   const sure = useRef("");
 
-  function answer(form: HTMLFormElement, email: string) {
-    sure.current = email;
-    flushSync(() => setEmail(email));
+  /** Ohne `email` bleibt, was im Feld steht */
+  function answer(form: HTMLFormElement, email?: string) {
+    sure.current = email ?? doubt!.typed;
+    flushSync(() => {
+      setDoubt(null);
+      if (email) setEmail(email);
+    });
     form.requestSubmit();
   }
 
@@ -29,7 +33,7 @@ export function useEmailQuestion(setEmail: (email: string) => void) {
     },
     /** Der Kunde ändert die Adresse selbst */
     drop: () => setDoubt(null),
-    question: doubt && <Question meant={doubt.meant} onYes={(form) => answer(form, doubt.meant)} onNo={(form) => answer(form, doubt.typed)} />,
+    question: doubt && <Question meant={doubt.meant} onYes={(form) => answer(form, doubt.meant)} onNo={answer} />,
   };
 }
 
@@ -41,7 +45,7 @@ function Question({ meant, onYes, onNo }: { meant: string; onYes: (form: HTMLFor
   const id = useId();
   // type="button": Sonst nähme die Eingabetaste in einem Feld die erste Antwort
   return (
-    <div className="rounded-xl bg-warn-wash p-4" role="group" aria-labelledby={id} tabIndex={-1} ref={focus}>
+    <div className="max-w-md rounded-xl bg-warn-wash p-4" role="group" aria-labelledby={id} tabIndex={-1} ref={focus}>
       <p id={id}>
         {tx.didYouMean} <strong className="block break-all">{meant}</strong>
       </p>

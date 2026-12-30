@@ -6,7 +6,8 @@ import { useOptimistic, useState, useTransition } from "react";
 import { enterBookingFromDashboard } from "@/app/dashboard/actions";
 import { QuestionFields } from "@/components/booking/QuestionFields";
 import { VoiceProvider } from "@/components/booking/VoiceProvider";
-import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { ActionForm } from "@/components/ui/ActionForm";
+import { EmailSubmitButton } from "@/components/ui/EmailSubmitButton";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { Section } from "@/components/ui/Section";
 import { Select } from "@/components/ui/Select";
@@ -126,9 +127,9 @@ export function EntryForm({ types, choice, start = "", hosts, withWhom, contact,
         )}
       </Section>
       <SaveBar>
-        <SubmitButton busy={several ? "Werden eingetragen…" : "Wird eingetragen…"} disabled={loading || series.checking || !series.count}>
+        <EmailSubmitButton busy={several ? "Werden eingetragen…" : "Wird eingetragen…"} disabled={loading || series.checking || !series.count}>
           {several ? `${series.count} Termine eintragen` : "Termin eintragen"}
-        </SubmitButton>
+        </EmailSubmitButton>
       </SaveBar>
     </ActionForm>
   );
