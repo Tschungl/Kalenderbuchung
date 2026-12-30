@@ -13,16 +13,18 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 /** Antworten der Außenwelt, je Test angepasst */
 let world: Record<string, (init: RequestInit, url: URL) => Response | Promise<Response>>;
-/** Verschlüsselter Kalender-Zugang in der Datenbank */
+/** Was in der Datenbank steht. Nicht die echte, denn gleichzeitig laufende Tests legen dort Personen und Webhooks an, verschlüsselt mit einem anderen AUTH_SECRET. */
 let stored: string | null;
+let people: number;
 
 /** Prüft mit frisch geladener App, weil der Mailversand seine Einstellungen beim Laden liest. Liefert die Ergebnisse nach Namen. */
 async function check(testMail?: string) {
   vi.resetModules();
   const { db } = await import("./db");
   vi.spyOn(db.account, "findFirst").mockResolvedValue({ refresh_token: stored } as never);
-  // Gleichzeitig laufende Tests legen Webhooks an, verschlüsselt mit einem anderen AUTH_SECRET
+  vi.spyOn(db.zoomConnection, "findFirst").mockResolvedValue(null);
   vi.spyOn(db.webhook, "findFirst").mockResolvedValue(null);
+  vi.spyOn(db.user, "count").mockResolvedValue(people as never);
   const setup = await import("./setupCheck");
   vi.stubGlobal("fetch", async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -44,6 +46,7 @@ async function check(testMail?: string) {
 beforeEach(() => {
   for (const [name, value] of Object.entries(SETTINGS)) vi.stubEnv(name, value);
   stored = null;
+  people = 1;
   world = { "oauth2.googleapis.com": () => json({ error: "invalid_grant", error_description: "Malformed auth code." }, 400) };
 });
 afterEach(() => {
@@ -157,6 +160,13 @@ describe.skipIf(!process.env.DATABASE_URL)("Einrichtungsprüfung", () => {
     } finally {
       await rm(folder, { recursive: true });
     }
+  });
+
+  it("rät vor der ersten Anmeldung zu einem eigenen Schlüssel", async () => {
+    people = 0;
+    expect((await check()).Schlüssel).toMatchObject({ state: "hint", text: expect.stringContaining("ENCRYPTION_KEY") });
+    vi.stubEnv("ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    expect((await check()).Schlüssel).toMatchObject({ state: "ok" });
   });
 
   it("bemerkt einen gewechselten Schlüssel", async () => {
