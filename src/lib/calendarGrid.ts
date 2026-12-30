@@ -3,9 +3,17 @@ import { dateFormat } from "@/lib/format";
 import type { Locale } from "@/lib/texts/voice";
 import { dayInZone } from "@/lib/zone";
 
+const DAY_MS = 86_400_000;
 const utcNoon = (day: string) => new Date(`${day}T12:00:00Z`);
 
 export const monthOf = (day: string) => day.slice(0, 7);
+
+/** Gibt es diesen Kalendertag? */
+export function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = utcNoon(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
 
 export function addDays(day: string, count: number): string {
   const d = utcNoon(day);
@@ -32,8 +40,11 @@ export function monthGrid(month: string): (string | null)[] {
 
 /** Zeitpunkt, bis zu dem Daten für einen Monat in jeder Zeitzone reichen */
 export function endOfMonth(month: string): number {
-  return Date.parse(`${addMonths(month, 1)}-01T00:00:00Z`) + 86_400_000;
+  return Date.parse(`${addMonths(month, 1)}-01T00:00:00Z`) + DAY_MS;
 }
+
+/** Ab hier fragt eine Buchungsseite freie Zeiten ab: heute oder der erste buchbare Tag, mit einem Tag Rand für andere Zeitzonen */
+export const firstDayToLoad = (now: number, firstBookable = 0) => (Math.floor(Math.max(now, firstBookable) / DAY_MS) - 1) * DAY_MS;
 
 /** Startzeiten (Minuten seit 1970) nach Kalendertag in der Zeitzone gruppieren. */
 export function groupByDay(starts: number[], timeZone: string): Map<string, number[]> {
@@ -56,3 +67,7 @@ export const formatDay = (day: string, locale: Locale = "de-DE") => {
   const text = dateFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(utcNoon(day));
   return locale === "de-DE" ? text : text.replaceAll(",", "");
 };
+
+/** „12.–24. Januar“, über den Jahreswechsel mit Jahreszahlen */
+export const formatPeriod = (from: string, until: string) =>
+  dateFormat("de-DE", { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(utcNoon(from), utcNoon(until));

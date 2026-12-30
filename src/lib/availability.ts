@@ -34,6 +34,10 @@ export type SlotQuery = {
   hosts: HostAvailabilityInput[];
   mode: SchedulingMode;
   durationMin: number;
+  /** Längere Termine, die auch zur Wahl stehen, aufsteigend. Zu jeder Zeit zählt `longer`, wie viele davon passen. */
+  longerMin?: number[];
+  /** Wochenzeiten des Meeting-Typs. Gebucht wird nur, wo auch die Gastgeber Zeit haben. */
+  hours?: { timeZone: string; weekly: WeeklyHours };
   bufferBeforeMin?: number;
   bufferAfterMin?: number;
   minNoticeMin?: number;
@@ -45,6 +49,9 @@ export type SlotQuery = {
 };
 
 export type Slot = { start: Date; end: Date; hostIds: string[] };
+
+/** Rund um die Uhr */
+export const ALWAYS: WeeklyHours = Object.fromEntries(["1", "2", "3", "4", "5", "6", "7"].map((day) => [day, [{ start: "00:00", end: "23:59" }]]));
 
 export const DEFAULT_WEEKLY: WeeklyHours = {
   "1": [{ start: "09:00", end: "17:00" }],
@@ -208,8 +215,11 @@ function candidateStarts(windows: Span[], earliest: number, latestEnd: number, s
   return [...starts].sort((a, b) => a - b);
 }
 
-/** Buchbare Startzeiten (ms seit 1970) mit den Gastgebern, die dann frei sind. */
-export function computeStarts(q: SlotQuery): { start: number; hostIds: string[] }[] {
+/** Buchbare Startzeit (ms seit 1970) mit den Gastgebern, die dann frei sind, und wie viele der längeren Termine auch noch passen */
+export type Start = { start: number; hostIds: string[]; longer: number };
+
+/** Alle buchbaren Startzeiten im Zeitraum, aufsteigend */
+export function computeStarts(q: SlotQuery): Start[] {
   const now = q.now ?? new Date();
   const stepMs = Math.max(5, q.stepMin ?? 15) * MIN;
   const durationMs = q.durationMin * MIN;
@@ -218,8 +228,11 @@ export function computeStarts(q: SlotQuery): { start: number; hostIds: string[] 
   const latest = Math.min(q.rangeEnd.getTime(), now.getTime() + (q.maxDaysAhead ?? 60) * DAY);
   if (latest <= earliest || q.hosts.length === 0) return [];
 
+  // Angrenzende Fenster bleiben getrennt, weil mit jedem das Raster neu beginnt
+  const typeHours = q.hours && workingSpans(q.hours, earliest, latest);
   const hosts = (q.mode === "SINGLE" ? q.hosts.slice(0, 1) : q.hosts).map((h) => {
-    const windows = workingSpans(h, earliest, latest);
+    const own = workingSpans(h, earliest, latest);
+    const windows = typeHours ? intersectSpans(own, typeHours) : own;
     const hasTime = freeChecker(windows, h.busy, q);
     const isFull = fullChecker(h.full ?? []);
     const isFree = (start: number, end: number) => !isFull(start) && hasTime(start, end);
@@ -229,18 +242,25 @@ export function computeStarts(q: SlotQuery): { start: number; hostIds: string[] 
   const required = hosts.filter((h) => h.required).map((h) => h.windows);
   const windows = required.length ? required.reduce(intersectSpans) : hosts.flatMap((h) => h.windows);
 
-  const starts: { start: number; hostIds: string[] }[] = [];
-  for (const t of candidateStarts(windows, earliest, latest, stepMs, durationMs)) {
+  const longerMin = q.longerMin ?? [];
+  /** Wer Zeit hat. Fehlt jemand, der dabei sein muss, ist es niemand. */
+  const freeHosts = (start: number, end: number) => {
     const hostIds: string[] = [];
-    let blocked = false;
     for (const h of hosts) {
-      if (h.isFree(t, t + durationMs)) hostIds.push(h.id);
-      else if (h.required) {
-        blocked = true;
-        break;
-      }
+      if (h.isFree(start, end)) hostIds.push(h.id);
+      else if (h.required) return [];
     }
-    if (!blocked && hostIds.length > 0) starts.push({ start: t, hostIds });
+    return hostIds;
+  };
+
+  const starts: Start[] = [];
+  for (const start of candidateStarts(windows, earliest, latest, stepMs, durationMs)) {
+    const hostIds = freeHosts(start, start + durationMs);
+    if (!hostIds.length) continue;
+    // Passt eine Länge nicht, passt auch keine größere
+    let longer = 0;
+    while (longer < longerMin.length && start + longerMin[longer] * MIN <= latest && freeHosts(start, start + longerMin[longer] * MIN).length) longer++;
+    starts.push({ start, hostIds, longer });
   }
   return starts;
 }

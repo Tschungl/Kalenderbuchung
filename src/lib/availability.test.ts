@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collides, computeSlots, fullPeriods, rankRoundRobin, workingSpans, type RoundRobinHost, type WeeklyHours } from "./availability";
+import { ALWAYS, collides, computeSlots, computeStarts, fullPeriods, rankRoundRobin, workingSpans, type RoundRobinHost, type WeeklyHours } from "./availability";
 
 const weekly: WeeklyHours = { "1": [{ start: "09:00", end: "12:00" }] }; // nur Montag 9-12
 // Montag, 7. Dezember 2026 (Winterzeit, Berlin = UTC+1)
@@ -183,6 +183,64 @@ describe("Zeitraster", () => {
       ],
     });
     expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["08:30", "09:30"]);
+  });
+});
+
+describe("Eigene Zeiten eines Meeting-Typs", () => {
+  type Hosts = Parameters<typeof computeSlots>[0]["hosts"];
+  const host = (weekly: WeeklyHours, more: Partial<Hosts[number]> = {}) => ({ id: "a", timeZone: "Europe/Berlin", weekly, busy: [], ...more });
+  const starts = (hosts: Hosts, own: WeeklyHours, more: Partial<Parameters<typeof computeSlots>[0]> = {}) =>
+    computeSlots({
+      durationMin: 60, stepMin: 30, rangeStart: monday, rangeEnd: nextDay, now, mode: "SINGLE", hosts, hours: { timeZone: "Europe/Berlin", weekly: own }, ...more,
+    }).map((s) => s.start.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }));
+
+  it("schränken die Arbeitszeit ein, auch auf einzelne Wochentage", () => {
+    expect(starts([host(weekly)], { "1": [{ start: "10:00", end: "11:30" }] })).toEqual(["10:00", "10:30"]);
+    expect(starts([host(weekly)], { "2": [{ start: "10:00", end: "11:30" }] })).toEqual([]);
+    // Was über die Arbeitszeit hinausgeht, ist nicht buchbar
+    expect(starts([host(weekly)], { "1": [{ start: "07:00", end: "10:30" }] })).toEqual(["09:00", "09:30"]);
+  });
+
+  it("legen mit der Arbeitszeit fest, wo das Raster beginnt", () => {
+    const own = { "1": [{ start: "09:00", end: "10:00" }, { start: "10:20", end: "12:00" }] };
+    expect(starts([host({ "1": [{ start: "09:10", end: "12:00" }] })], own, { durationMin: 30 })).toEqual(["09:10", "10:20", "10:50", "11:20"]);
+  });
+
+  it("gelten in der Zeitzone des Meeting-Typs", () => {
+    // 9 bis 12 Uhr in London ist 10 bis 13 Uhr in Berlin
+    expect(starts([host(weekly, { timeZone: "Europe/London" })], { "1": [{ start: "09:00", end: "11:30" }] })).toEqual(["10:00", "10:30"]);
+  });
+
+  it("gelten im Team für jeden, Urlaub zählt auch rund um die Uhr", () => {
+    const own = { "1": [{ start: "18:00", end: "20:00" }] };
+    const away = [{ date: "2026-12-07", intervals: [] }];
+    const team = [host(ALWAYS), host(ALWAYS, { id: "b", busy: [{ start: new Date("2026-12-07T17:00:00Z"), end: new Date("2026-12-07T18:00:00Z") }] })];
+    expect(starts(team, own, { mode: "COLLECTIVE" })).toEqual(["19:00"]);
+    expect(starts(team, own, { mode: "ROUND_ROBIN" })).toEqual(["18:00", "18:30", "19:00"]);
+    expect(starts([host(ALWAYS, { overrides: away })], own)).toEqual([]);
+  });
+});
+
+describe("Mehrere Längen", () => {
+  const at = (time: string) => new Date(`2026-12-07T${time}:00Z`);
+  /** Zu jeder Startzeit (Weltzeit), wie viele der längeren Termine auch noch passen */
+  const longer = (hosts: Parameters<typeof computeStarts>[0]["hosts"], more: Partial<Parameters<typeof computeStarts>[0]> = {}) =>
+    computeStarts({ durationMin: 30, longerMin: [60, 90], stepMin: 30, rangeStart: monday, rangeEnd: nextDay, now, mode: "SINGLE", hosts, ...more }).map(
+      ({ start, longer }) => `${new Date(start).toISOString().slice(11, 16)} ${longer}`,
+    );
+  const host = (busy: [string, string][], id = "a") => ({ id, timeZone: "UTC", weekly: { "1": [{ start: "08:00", end: "10:30" }] }, busy: busy.map(([start, end]) => ({ start: at(start), end: at(end) })) });
+
+  it("zählt bis zum Ende der Arbeitszeit und bis zum nächsten Termin", () => {
+    expect(longer([host([])])).toEqual(["08:00 2", "08:30 2", "09:00 2", "09:30 1", "10:00 0"]);
+    expect(longer([host([["09:00", "09:30"]])])).toEqual(["08:00 1", "08:30 0", "09:30 1", "10:00 0"]);
+    // Pufferzeiten gelten für jede Länge
+    expect(longer([host([["09:00", "09:30"]])], { bufferAfterMin: 15 })).toEqual(["08:00 0", "09:30 1", "10:00 0"]);
+  });
+
+  it("zählt im Team nur, wenn eine Person die ganze Zeit frei ist", () => {
+    const team = [host([["08:30", "10:30"]], "a"), host([["08:00", "08:30"]], "b")];
+    expect(longer(team, { mode: "ROUND_ROBIN" })).toEqual(["08:00 0", "08:30 2", "09:00 2", "09:30 1", "10:00 0"]);
+    expect(longer([host([["09:30", "10:30"]], "a"), host([["08:00", "08:30"]], "b")], { mode: "COLLECTIVE" })).toEqual(["08:30 1", "09:00 0"]);
   });
 });
 

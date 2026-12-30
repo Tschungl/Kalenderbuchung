@@ -1,4 +1,5 @@
 import type { Language } from "@prisma/client";
+import { minutesOf } from "@/lib/bookable";
 import { langTag } from "@/lib/texts/voice";
 
 /** Adresse der App ohne Schrägstrich am Ende. Ein vergessenes https:// ergänzt sie selbst, leere Einträge aus .env zählen nicht. */
@@ -22,10 +23,19 @@ export function bookingPageUrl(org: Org, eventSlug?: string) {
   return eventSlug ? `${base}/${eventSlug}` : base;
 }
 
-type Booked = { language: Language; eventType: { slug: string; language: Language | null }; organization: Org & { language: Language | null } };
+type Booked = {
+  startTime: Date;
+  endTime: Date;
+  language: Language;
+  eventType: { slug: string; language: Language | null; durationMin: number };
+  organization: Org & { language: Language | null };
+};
 
-/** Noch einmal buchen, in derselben Sprache wie beim letzten Mal */
-export function bookAgainUrl({ language, eventType, organization }: Booked) {
-  const usual = eventType.language ?? organization.language;
-  return `${bookingPageUrl(organization, eventType.slug)}${language === usual ? "" : `?lang=${langTag(language)}`}`;
+/** Noch einmal buchen, in derselben Sprache und Länge wie beim letzten Mal */
+export function bookAgainUrl({ language, eventType, organization, ...booking }: Booked) {
+  const minutes = minutesOf(booking);
+  const query = new URLSearchParams();
+  if (language !== (eventType.language ?? organization.language)) query.set("lang", langTag(language));
+  if (minutes !== eventType.durationMin) query.set("duration", String(minutes));
+  return `${bookingPageUrl(organization, eventType.slug)}${query.size ? `?${query}` : ""}`;
 }

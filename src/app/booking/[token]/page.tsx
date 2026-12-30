@@ -6,6 +6,7 @@ import { CancelBookingButton } from "@/components/CancelBookingButton";
 import { BrandedPage, OrgMark } from "@/components/BrandedPage";
 import { CalendarLinks } from "@/components/booking/CalendarLinks";
 import { bookAgainUrl } from "@/lib/appUrl";
+import { minutesOf } from "@/lib/bookable";
 import { BOOKING_DETAILS } from "@/lib/bookingEffects";
 import { calendarLinks } from "@/lib/calendarLinks";
 import { publicPlace } from "@/lib/conference";
@@ -67,7 +68,7 @@ export default async function ManageBookingPage({ params }: Props) {
           <div>
             <h1 className="text-3xl font-bold tracking-tight">{et.title}</h1>
             <p className="mt-2 text-lg font-semibold">{at(booking.startTime)}</p>
-            <p className="mt-1 text-sm">{tx.minutesWith(et.durationMin, host.name ?? host.email ?? org.name)}</p>
+            <p className="mt-1 text-sm">{tx.minutesWith(minutesOf(booking), host.name ?? host.email ?? org.name)}</p>
             {place && open && <p className="mt-1 text-sm [overflow-wrap:anywhere]">{place}</p>}
           </div>
         </div>

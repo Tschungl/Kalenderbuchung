@@ -1,6 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { inDays } from "@/test/fixtures";
+import { ALWAYS, inDays } from "@/test/fixtures";
 import { db } from "@/lib/db";
 import { QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
 import { chooseDay, chooseTime, expect, fillContact, test, type World } from "./support/world";
@@ -33,9 +33,11 @@ const QUESTIONS = Object.keys(QUESTION_KINDS).map((kind, i) => ({
 async function fill(world: World) {
   const type = await world.eventType({
     title: "Beratung", description: "Wir besprechen Ihr Anliegen.", maxGuests: 2, changeNoticeMin: 1440, maxPerDay: 20,
+    moreDurations: [15, 60], hours: { enabled: true, beyond: true, weekly: ALWAYS }, bookableFrom: "2026-01-01", bookableUntil: "2099-12-31",
     intake: { enabled: true, mode: "form", questions: QUESTIONS },
   });
   await world.eventType({ title: "Teamgespräch", mode: "COLLECTIVE" });
+  await world.eventType({ title: "Herbstaktion", bookableFrom: "2026-10-01", bookableUntil: "2026-11-30" });
   const booking = await db.booking.create({
     data: {
       organizationId: world.org.id,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { durationsOf } from "@/lib/bookable";
 import { limited } from "@/lib/security/http";
 import { CustomerError } from "@/lib/texts/errors";
 import { authenticateApiKey } from "./apiKeys";
@@ -28,3 +29,7 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
     }
   };
 }
+
+/** Antwort, wenn ein Meeting-Typ die gewünschte Länge nicht anbietet */
+export const noSuchDuration = (et: Parameters<typeof durationsOf>[0]) =>
+  NextResponse.json({ error: `Diese Länge gibt es bei diesem Meeting-Typ nicht. Möglich sind: ${durationsOf(et).join(", ")}` }, { status: 400 });

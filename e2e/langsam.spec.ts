@@ -29,8 +29,8 @@ test("früh ausgefüllte Felder eines Meeting-Typs werden gespeichert", async ({
   await page.getByLabel("Titel").fill("Früh getippt");
   await page.getByText("Telefon", { exact: true }).click();
   await page.getByRole("radio", { name: second.name! }).check();
-  await page.getByLabel("Frühestens buchbar", { exact: true }).fill("3");
-  await page.getByLabel("Frühestens buchbar, Einheit").selectOption("1440");
+  await page.getByLabel("Mindestvorlauf", { exact: true }).fill("3");
+  await page.getByLabel("Mindestvorlauf, Einheit").selectOption("1440");
   await finish();
   // Erst eine weitere Änderung zeichnet das ganze Formular neu
   await page.getByText("45 Min.", { exact: true }).click();

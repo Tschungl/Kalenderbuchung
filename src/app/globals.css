@@ -295,6 +295,43 @@
   .choice :focus-visible {
     outline: none;
   }
+  /* Kurze Auswahl in einer Zeile, z.B. „30 Min.“: Label mit Radio-Knopf oder Kästchen, das unsichtbar darin liegt */
+  .pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    border: 1px solid var(--color-field);
+    border-radius: var(--radius-control);
+    padding: 0.25rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      border-color 0.12s,
+      background-color 0.12s;
+  }
+  .pill > input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    cursor: inherit;
+    outline-offset: 2px;
+  }
+  .pill:hover {
+    border-color: var(--color-muted);
+  }
+  .pill:has(:checked) {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .pill:has(:disabled) {
+    cursor: default;
+  }
   .page-title {
     font-size: 1.75rem;
     line-height: 1.2;

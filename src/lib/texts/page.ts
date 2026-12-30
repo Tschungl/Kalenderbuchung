@@ -21,6 +21,7 @@ const DE = {
 
   // Eckdaten eines Meeting-Typs
   minutes: (n: number) => `${n} Minuten`,
+  duration: "Dauer",
   minutesWith: (n: number, host: string) => `${n} Minuten mit ${host}`,
   location: {
     GOOGLE_MEET: "Videokonferenz",
@@ -53,6 +54,8 @@ const DE = {
   timesLoading: "Freie Zeiten werden geladen",
   timesFailed: "Die freien Zeiten konnten nicht geladen werden.",
   monthFull: "In diesem Monat ist nichts mehr frei.",
+  monthFullFor: (minutes: number) => `Für ${minutes} Minuten ist in diesem Monat nichts mehr frei.`,
+  lastDayWas: (day: string) => `Der letzte buchbare Tag war ${day}.`,
   nextFree: (day: string) => `Nächster freier Tag: ${day}`,
   nothingSuits: "Keine passende Zeit dabei?",
 
@@ -206,6 +209,7 @@ const EN: PageTexts = {
   privacy: "Privacy",
 
   minutes: (n) => `${n} minutes`,
+  duration: "Duration",
   minutesWith: (n, host) => `${n} minutes with ${host}`,
   location: {
     GOOGLE_MEET: "Video call",
@@ -237,6 +241,8 @@ const EN: PageTexts = {
   timesLoading: "Loading available times",
   timesFailed: "The available times could not be loaded.",
   monthFull: "Nothing is available this month.",
+  monthFullFor: (minutes) => `There is no time left for ${minutes} minutes this month.`,
+  lastDayWas: (day) => `The last day to book was ${day}.`,
   nextFree: (day) => `Next available day: ${day}`,
   nothingSuits: "No suitable time?",
 

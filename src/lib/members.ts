@@ -6,10 +6,10 @@ import { db } from "@/lib/db";
 export async function loadMembers(organizationId: string) {
   const users = await db.user.findMany({
     where: { memberships: { some: { organizationId } } },
-    select: { id: true, name: true, email: true, ...CONNECTION },
+    select: { id: true, name: true, email: true, timeZone: true, schedule: { select: { timeZone: true } }, ...CONNECTION },
     orderBy: { name: "asc" },
   });
-  return users.map((u) => ({ id: u.id, name: u.name ?? u.email ?? "Ohne Namen", calendar: connectionOf(u).state === "ok" }));
+  return users.map((u) => ({ id: u.id, name: u.name ?? u.email ?? "Ohne Namen", calendar: connectionOf(u).state === "ok", timeZone: u.schedule?.timeZone ?? u.timeZone }));
 }
 
 /** Änderungen an den Mitgliedern einer Organisation laufen nacheinander, damit immer mindestens ein Inhaber bleibt. */

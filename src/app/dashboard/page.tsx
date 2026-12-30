@@ -9,9 +9,10 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
+import { durationRange } from "@/lib/bookable";
 import { ROW_DETAILS, openRequests, visibleBookings } from "@/lib/bookingFilter";
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
-import { addDays } from "@/lib/calendarGrid";
+import { addDays, formatPeriod } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { failedJobs } from "@/lib/jobs";
 import { formatDateTime, mailEnabled } from "@/lib/mail";
@@ -145,14 +146,19 @@ export default async function OverviewPage() {
           {eventTypes.map((et) => (
             <li key={et.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4">
               <span className={`grid h-12 w-12 shrink-0 place-content-center rounded-xl text-center ${et.active ? "bg-accent-wash text-accent-text" : "bg-raised text-muted"}`}>
-                <span className="font-bold leading-none tabular-nums">{et.durationMin}</span>
+                <span className={`font-bold leading-none tabular-nums ${et.moreDurations.length ? "text-xs" : ""}`}>{durationRange(et)}</span>
                 <span className="text-[0.6875rem] font-medium">Min.</span>
               </span>
               <div className="min-w-48 flex-1">
-                <p className="font-semibold">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
                   {manager ? <WarmLink href={`/dashboard/event-types/${et.id}`} className="hover:underline">{et.title}</WarmLink> : et.title}
-                  {!et.active ? <span className="badge ml-2 bg-raised text-soft">pausiert</span> : !et.listed && <span className="badge ml-2 bg-raised text-soft">nur mit Link</span>}
-                  {et.requiresConfirmation && <span className="badge ml-2 bg-raised text-soft">mit Bestätigung</span>}
+                  {!et.active ? <span className="badge bg-raised text-soft">pausiert</span> : !et.listed && <span className="badge bg-raised text-soft">nur mit Link</span>}
+                  {et.requiresConfirmation && <span className="badge bg-raised text-soft">mit Bestätigung</span>}
+                  {et.bookableFrom && et.bookableUntil && (
+                    et.bookableUntil < today
+                      ? <span className="badge bg-warn-wash text-warn">Zeitraum vorbei</span>
+                      : <span className="badge bg-raised text-soft">{formatPeriod(et.bookableFrom, et.bookableUntil)}</span>
+                  )}
                 </p>
                 <p className="text-sm text-muted">
                   {MODE_LABEL[et.mode]} · {et.hosts.map((h) => h.user.name ?? h.user.email).join(", ")}

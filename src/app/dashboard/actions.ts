@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { z } from "zod";
 import { db } from "@/lib/db";
+import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
 import { UserError, formAction } from "@/lib/formAction";
 import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
@@ -11,93 +11,9 @@ import { BOOKING_DETAILS } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
 import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
-import { slugify } from "@/lib/slug";
 import { mayEdit, requireManager, requireMember } from "@/lib/session";
-import { MAX_BUFFER_MIN, MAX_DURATION_MIN, type DateOverride, type WeeklyHours } from "@/lib/availability";
+import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
-import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
-import { IntakeConfigSchema, IntakeQuestionSchema, type IntakeQuestion } from "@/lib/intake";
-import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
-
-const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
-/** Leeres Feld = kein Limit */
-const optionalInt = (min: number, max: number) =>
-  z
-    .string()
-    .default("")
-    .transform((value) => (value.trim() ? Number(value) : null))
-    .pipe(z.number().int().min(min).max(max).nullable());
-
-const checkbox = z.literal("on").optional().transform((value) => value === "on");
-
-const EventTypeForm = z.object({
-  title: z.string().trim().min(1).max(120),
-  slug: z.string().trim().max(60).optional(),
-  description: z.string().max(5000).optional(),
-  durationMin: int(5, MAX_DURATION_MIN),
-  bufferBeforeMin: int(0, MAX_BUFFER_MIN),
-  bufferAfterMin: int(0, MAX_BUFFER_MIN),
-  minNoticeMin: int(0, 60 * 24 * 30),
-  maxDaysAhead: int(1, 365),
-  slotStepMin: int(5, 120),
-  maxPerDay: optionalInt(1, 100),
-  maxPerWeek: optionalInt(1, 500),
-  changeNoticeMin: int(0, 60 * 24 * 30),
-  requiresConfirmation: checkbox,
-  mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
-  locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
-  locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
-  maxGuests: int(0, 20),
-  /** Leer = wie in der Gestaltung */
-  language: z.enum(["", "DE", "EN"]).default("").transform((value) => value || null),
-  visibility: z.enum(["public", "link", "off"]),
-});
-
-function parseQuestions(value: FormDataEntryValue | null): IntakeQuestion[] {
-  const questions = z.array(IntakeQuestionSchema).max(MAX_QUESTIONS).safeParse(parseJson(value) ?? []);
-  if (!questions.success) throw new UserError("Bitte prüfe deine Fragen im Buchungsformular. Eine davon ist zu lang oder unvollständig.");
-  const incomplete = questions.data.find((q) => hasOptions(q.kind) && q.options.length < 2);
-  if (incomplete) throw new UserError(`Gib bei „${incomplete.text}“ mindestens zwei Möglichkeiten zur Auswahl an.`);
-  return questions.data;
-}
-
-function parseEventTypeForm(formData: FormData) {
-  const { visibility, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
-  // Pausiert bleibt gespeichert, ob der Meeting-Typ vorher auf der Buchungsseite stand
-  const data = { ...fields, active: visibility !== "off", listed: visibility === "off" ? undefined : visibility === "public" };
-  if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue ?? "")) {
-    throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
-  }
-  const picked = formData.getAll("hostIds").map(String);
-  const hosts = (data.mode === "SINGLE" ? picked.slice(0, 1) : picked).map((userId) => ({
-    userId,
-    required: formData.get(`optional_${userId}`) !== "on",
-    weight: Math.min(10, Math.max(1, Math.round(Number(formData.get(`weight_${userId}`))) || 1)),
-  }));
-  if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.");
-  if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
-  const negotiation = NegotiationRulesSchema.parse({
-    enabled: formData.get("neg_enabled") === "on",
-    extendedStart: formData.get("neg_extendedStart") || undefined,
-    extendedEnd: formData.get("neg_extendedEnd") || undefined,
-    allowWeekends: formData.get("neg_allowWeekends") === "on",
-    minNoticeMin: Number(formData.get("neg_minNoticeMin") ?? 120),
-    autoBookExtended: formData.get("neg_autoBook") === "on",
-    maxTurns: Number(formData.get("neg_maxTurns") ?? 12),
-    instructions: String(formData.get("neg_instructions") ?? "").slice(0, 2000),
-  });
-  if (negotiation.enabled && negotiation.extendedStart >= negotiation.extendedEnd) {
-    throw new UserError("Beim Aushandeln muss das späteste Ende nach dem frühesten Beginn liegen.");
-  }
-  const intake = IntakeConfigSchema.parse({
-    enabled: formData.get("intake_enabled") === "on",
-    mode: formData.get("intake_mode") === "chat" ? "chat" : "form",
-    intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
-    questions: parseQuestions(formData.get("intake_questions")),
-  });
-  if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.");
-  return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hosts };
-}
 
 /** Lehnt Personen ab, die nicht (mehr) zur Organisation gehören */
 async function checkHosts(orgId: string, hosts: { userId: string }[]) {
@@ -162,6 +78,7 @@ export const duplicateEventType = formAction(async (id: string, _formData: FormD
       title: `${original.title.slice(0, 110)} (Kopie)`,
       slug,
       active: false,
+      hours: original.hours ?? undefined,
       negotiation: original.negotiation ?? undefined,
       intake: original.intake ?? undefined,
       hosts: { create: original.hosts },
@@ -184,14 +101,6 @@ export const deleteEventType = formAction(async (id: string, _formData: FormData
   revalidatePath("/dashboard");
   redirect("/dashboard");
 });
-
-function parseJson(value: FormDataEntryValue | null): unknown {
-  try {
-    return JSON.parse(String(value ?? "null"));
-  } catch {
-    return null;
-  }
-}
 
 export const saveSchedule = formAction(async (formData: FormData) => {
   const { user } = await requireMember();

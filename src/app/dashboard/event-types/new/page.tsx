@@ -1,5 +1,6 @@
 import { EventTypeForm, type EventTypeValues } from "@/components/eventType/EventTypeForm";
 import { bookingPageUrl } from "@/lib/appUrl";
+import { DEFAULT_HOURS } from "@/lib/bookable";
 import { loadMembers } from "@/lib/members";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { DEFAULT_INTAKE } from "@/lib/intake";
@@ -14,10 +15,14 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   slug: "",
   description: null,
   durationMin: 30,
+  moreDurations: [],
   bufferBeforeMin: 0,
   bufferAfterMin: 0,
   minNoticeMin: 240,
   maxDaysAhead: 60,
+  bookableFrom: null,
+  bookableUntil: null,
+  hours: DEFAULT_HOURS,
   slotStepMin: 15,
   maxPerDay: null,
   maxPerWeek: null,

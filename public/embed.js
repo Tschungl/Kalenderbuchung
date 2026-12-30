@@ -7,6 +7,7 @@
  * Popup-Variante: <a href="https://<app>/organisation/meeting-typ" data-kalender-popup>Termin buchen</a>
  * Name und E-Mail vorausfüllen: data-kalender-name="Kim Muster" data-kalender-email="kim@firma.de"
  * Sprache festlegen, z.B. auf der englischen Fassung einer Webseite: data-kalender-lang="en" (oder "de")
+ * Dauer vorauswählen, wenn Kunden zwischen mehreren wählen: data-kalender-duration="60"
  * Nach einer Buchung wird auf window das Ereignis "kalender:booked" ausgelöst (detail: { start, event, pending }).
  * pending ist true, wenn der Gastgeber den Termin noch bestätigen muss.
  */
@@ -28,7 +29,7 @@
   function makeFrame(el, path) {
     var iframe = document.createElement("iframe");
     var url = new URL(base + "/embed/" + path.replace(/^\/+/, ""));
-    ["name", "email", "lang"].forEach(function (field) {
+    ["name", "email", "lang", "duration"].forEach(function (field) {
       var value = el.getAttribute("data-kalender-" + field);
       if (value) url.searchParams.set(field, value);
     });

@@ -19,6 +19,8 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 
 **Meeting-Typen und Teams**
 - Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort, Gäste und höchstens so viele Termine pro Tag und Woche
+- **Kunden wählen die Dauer:** auf Wunsch stehen bis zu acht Längen zur Wahl. Zu jeder erscheinen sofort die passenden Zeiten, ein Link kann eine davon vorauswählen.
+- **Nur zu bestimmten Zeiten:** eigene Wochentage und Uhrzeiten pro Meeting-Typ, auf Wunsch auch außerhalb der Arbeitszeit der Gastgeber. Laufend buchbar oder nur in einem festen Zeitraum, zum Beispiel für eine Messe.
 - Öffentlich, nur über den Link erreichbar oder pausiert
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
@@ -220,6 +222,8 @@ Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht g
 
 Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
 
+Können Kunden die Dauer wählen, stellt `?duration=60` oder `data-kalender-duration="60"` sie schon ein.
+
 Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-lang="en"` (oder `de`). Das geht vor allen Einstellungen, und auch die Mails kommen dann in dieser Sprache.
 
 ## REST-API
@@ -228,10 +232,10 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern und eigenen Fragen (`questions`) |
-| GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) |
+| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern, eigenen Fragen (`questions`), wählbaren Längen (`durations`) und festem Zeitraum (`bookableFrom`, `bookableUntil`) |
+| GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) für die übliche Dauer, mit `durationMin=60` für eine andere wählbare |
 | GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
-| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`) |
+| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `durationMin`, `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
 | POST | `/api/v1/bookings/:id/confirm` | Anfrage bestätigen |
@@ -260,6 +264,8 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `prisma/schema.prisma` | Datenmodell |
 | `src/lib/availability.ts` | Verfügbarkeits-Engine (reine Funktionen) |
 | `src/lib/slots.ts` | Lädt Arbeitszeiten und Belegt-Zeiten, berechnet Slots |
+| `src/lib/bookable.ts` | Wählbare Längen, eigene Zeiten und fester Zeitraum eines Meeting-Typs |
+| `src/lib/eventTypeForm.ts` | Prüft das Formular eines Meeting-Typs |
 | `src/lib/busyCache.ts` | Belegt-Zeiten kurz zwischenspeichern (nur für die Anzeige, 30 Sekunden frisch, höchstens 3 Minuten alt) |
 | `src/lib/jobs.ts` | Nacharbeiten: Mails, Webhooks, Aufräumen im Kalender, mit Wiederholung |
 | `src/lib/loop.ts` | Minutentakt für Erinnerungen und Wiederholungen, tägliches Aufräumen (startet in `src/instrumentation.ts`) |

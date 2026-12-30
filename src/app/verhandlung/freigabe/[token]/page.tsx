@@ -60,7 +60,7 @@ export default async function ApprovalPage({
         <h1 className="text-xl font-semibold">Ausnahmezeit freigeben?</h1>
         <p>
           <strong>{neg.customerName}</strong> ({neg.customerEmail}) möchte <strong>{neg.eventType.title}</strong> am{" "}
-          <strong>{formatDateTime(neg.pendingStart, hostTz)}</strong> buchen.
+          <strong>{formatDateTime(neg.pendingStart, hostTz)}</strong> für {neg.durationMin ?? neg.eventType.durationMin} Minuten buchen.
         </p>
         {neg.pendingReason && <p className="text-sm text-soft">Begründung: {neg.pendingReason}</p>}
         <div className="flex gap-3">

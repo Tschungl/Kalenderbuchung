@@ -104,6 +104,21 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     expect((await get(from, new Date(day.getTime() + 90 * 86400_000).toISOString())).status).toBe(400);
   });
 
+  it("bucht die gewählte Länge und lehnt andere ab", async () => {
+    await db.eventType.create({ data: { organizationId: orgId, slug: "wahl", title: "Wahl", durationMin: 30, moreDurations: [60], minNoticeMin: 0, hosts: { create: { userId } } } });
+    const at = (hours: number) => new Date(day.getTime() + (7 * 24 + hours) * 3600_000).toISOString();
+    const send = (hours: number, duration?: unknown) => post({ ...booking, event: "wahl", start: at(hours), duration });
+    const minutes = async (res: Response) => {
+      const { startTime, endTime } = await db.booking.findUniqueOrThrow({ where: { manageToken: (await res.json()).manageToken } });
+      return (endTime.getTime() - startTime.getTime()) / 60_000;
+    };
+    expect(await minutes(await send(0, 60))).toBe(60);
+    expect(await minutes(await send(1))).toBe(30);
+    const gone = await send(3, 45);
+    expect([gone.status, (await gone.json()).error]).toEqual([400, expect.stringContaining("Dauer")]);
+    for (const duration of ["60", 0, 1e9, null]) expect((await send(3, duration)).status).toBe(400);
+  });
+
   it("schützt den Erinnerungs-Aufruf und meldet den Zustand der App", async () => {
     vi.stubEnv("CRON_SECRET", "richtig-richtig-richtig");
     const call = (secret?: string) =>

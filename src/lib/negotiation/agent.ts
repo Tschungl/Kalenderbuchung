@@ -2,13 +2,14 @@
  * KI-Verhandlungs-Agent.
  *
  * Läuft als Werkzeug-Schleife über die Claude Messages API. Der Agent kann
- * nur über vier Werkzeuge handeln; jedes prüft serverseitig gegen die Regeln
+ * nur über Werkzeuge handeln; jedes prüft serverseitig gegen die Regeln
  * des Meeting-Typs. Kundentexte können die Regeln deshalb nicht aushebeln.
  */
 import { randomUUID } from "crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Language, Prisma } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
+import { durationsOf, withDuration } from "@/lib/bookable";
 import { bookedResult, type Booked } from "@/lib/bookedResult";
 import { createBooking } from "@/lib/booking";
 import { db } from "@/lib/db";
@@ -62,6 +63,7 @@ export type TranscriptEntry = {
 
 type Ctx = {
   negotiationId: string;
+  /** `durationMin` ist die Länge, die der Kunde gewählt hat */
   et: LoadedEventType;
   rules: NegotiationRules;
   customer: { name: string; email: string; timeZone: string; language: Language };
@@ -112,6 +114,21 @@ const INTAKE_TOOLS: Anthropic.Beta.BetaTool[] = [
     },
   },
 ];
+
+/** Nur bei Meeting-Typen mit wählbarer Länge */
+const DURATION_TOOL: Anthropic.Beta.BetaTool = {
+  name: "set_duration",
+  description:
+    "Stellt ein, wie lang der Termin werden soll, wenn der Kunde eine andere als die geltende Länge möchte. " +
+    "Danach gelten andere freie Zeiten: Frage sie mit check_availability neu ab.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: { minutes: { type: "integer", description: "Eine der möglichen Längen aus dem Systemprompt" } },
+    required: ["minutes"],
+    additionalProperties: false,
+  },
+};
 
 function missingError(ctx: Ctx) {
   const missing = missingIntake(ctx.intake, ctx.answers, ctx.participants);
@@ -281,6 +298,15 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       }
     }
 
+    case "set_duration": {
+      const minutes = Number(input.minutes);
+      const et = minutes ? withDuration(ctx.et, minutes) : null;
+      if (!et) return JSON.stringify({ error: `Möglich sind nur ${listOf(durationsOf(ctx.et))} Minuten.` });
+      ctx.et = et;
+      ctx.proposals = [];
+      return JSON.stringify({ minutes: et.durationMin });
+    }
+
     case "request_host_approval": {
       const reason = String(input.reason ?? "").slice(0, 500);
       const slot = await checkStart(ctx, input.start);
@@ -307,6 +333,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
                 paragraphs: [`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`],
                 facts: [
                   { label: "Wann", value: formatDateTime(start, user.timeZone) },
+                  { label: "Dauer", value: `${ctx.et.durationMin} Minuten` },
                   { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
                   { label: "Begründung", value: reason || "keine angegeben" },
                   ...(answers.length ? [{ label: "Antworten", value: answers.join("\n") }] : []),
@@ -324,6 +351,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
           data: {
             status: "AWAITING_APPROVAL",
             pendingStart: start,
+            durationMin: ctx.et.durationMin,
             pendingReason: reason,
             approvalToken,
             intakeAnswers: ctx.answers as unknown as Prisma.InputJsonValue,
@@ -372,6 +400,9 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
 
 // ---------- Prompt ----------
 
+/** „15, 30 oder 60“ */
+const listOf = (items: number[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} oder ${items[items.length - 1]}` : String(items[0]));
+
 /** Wie der Assistent eine Frage behandeln soll */
 function questionLine(q: IntakeQuestion) {
   const how = {
@@ -412,9 +443,11 @@ function systemPrompt(ctx: Ctx) {
   const preferred = ctx.preferredStart
     ? `\nDer Kunde hat schon eine Zeit gewählt: ${writeStart(ctx.preferredStart, timeZone)} (${label(ctx.preferredStart, ctx.customer)}). Buche sie nach den Vorabfragen, außer der Kunde möchte eine andere.`
     : "";
+  const durations = durationsOf(et);
+  const details = `(${listOf(durations)} Minuten${hosts ? `, mit ${hosts}` : ""})`;
   const purpose = intake
-    ? `einen Termin für "${et.title}" (${et.durationMin} Minuten${hosts ? `, mit ${hosts}` : ""}) zu buchen. Vorher klärst du die Vorabfragen des Gastgebers.`
-    : `einen Termin für "${et.title}" (${et.durationMin} Minuten${hosts ? `, mit ${hosts}` : ""}) zu finden, nachdem die angebotenen Zeiten nicht gepasst haben.`;
+    ? `einen Termin für "${et.title}" ${details} zu buchen. Vorher klärst du die Vorabfragen des Gastgebers.`
+    : `einen Termin für "${et.title}" ${details} zu finden, nachdem die angebotenen Zeiten nicht gepasst haben.`;
   return [
     `Du bist der Terminassistent von "${et.organization.name}". Du hilfst einem Kunden, ${purpose}`,
     ``,
@@ -425,6 +458,10 @@ function systemPrompt(ctx: Ctx) {
     `- Schlage 2 bis 3 passende Zeiten mit propose_times vor. Bevorzuge Zeiten der Art "regular", dann "auto", dann "approval".`,
     `- Bei "approval"-Zeiten sag dem Kunden, dass der Gastgeber zustimmen muss und er per E-Mail Bescheid bekommt.`,
     `- Buche erst, wenn der Kunde eine konkrete Zeit ausdrücklich bestätigt hat (z.B. durch Klick auf einen Vorschlag).`,
+    ...(durations.length > 1
+      ? [`- Zur Wahl stehen ${listOf(durations)} Minuten. Welche Länge gerade gilt, steht in der Zeile in eckigen Klammern. Möchte der Kunde eine andere, stelle sie mit set_duration ein.`]
+      : []),
+    ...(et.bookableFrom && et.bookableUntil ? [`- Termine gibt es nur vom ${dayText(et.bookableFrom)} bis zum ${dayText(et.bookableUntil)}. Liegt ein Wunsch außerhalb davon, sag das offen.`] : []),
     ...(et.requiresConfirmation
       ? [`- Jede Buchung ist hier zuerst eine Anfrage: Der Gastgeber muss sie noch bestätigen, dann bekommt der Kunde eine E-Mail. Sag ihm das, bevor du buchst.`]
       : []),
@@ -440,10 +477,18 @@ function systemPrompt(ctx: Ctx) {
   ].join("\n");
 }
 
+/** „11. Januar 2027“ */
+const dayText = (day: string) => dateFormat("de-DE", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+
 /** Stellt der Nachricht des Kunden voran, was der Assistent gerade wissen muss */
 function withNotes(ctx: Ctx, text: string, { first, declined }: { first: boolean; declined: boolean }) {
   const now = dateFormat("de-DE", { timeZone: ctx.customer.timeZone, dateStyle: "full", timeStyle: "short" }).format(new Date());
-  const notes = [first && `Der Kunde heißt ${ctx.customer.name}.`, `Jetzt ist ${now}.`, declined && "Der Gastgeber hat die zuletzt angefragte Zeit abgelehnt."];
+  const notes = [
+    first && `Der Kunde heißt ${ctx.customer.name}.`,
+    `Jetzt ist ${now}.`,
+    durationsOf(ctx.et).length > 1 && `Der Termin soll ${ctx.et.durationMin} Minuten dauern.`,
+    declined && "Der Gastgeber hat die zuletzt angefragte Zeit abgelehnt.",
+  ];
   return `[${notes.filter(Boolean).join(" ")}]\n${text}`;
 }
 
@@ -482,8 +527,10 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
   if (!neg) throw new CustomerError((tx) => tx.chatNotFound, 404);
   if (neg.status === "BOOKED" || neg.status === "CLOSED") throw new CustomerError((tx) => tx.chatClosed);
   if (neg.status === "AWAITING_APPROVAL") throw new CustomerError((tx) => tx.chatWaiting);
-  const et = await loadEventTypeById(neg.eventTypeId);
-  if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);
+  const found = await loadEventTypeById(neg.eventTypeId);
+  if (!found) throw new CustomerError((tx) => tx.eventTypeGone, 404);
+  // Bietet der Gastgeber die gewählte Länge nicht mehr an, gilt die übliche
+  const et = withDuration(found, neg.durationMin) ?? found;
   const rules = parseRules(et.negotiation);
   const intake = parseIntake(et.intake);
   if (!rules.enabled && !intakeActive(intake)) throw new CustomerError((tx) => tx.assistantOff);
@@ -512,6 +559,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
   const voice = voiceOf(neg.language, et.organization.salutation);
   const tx = assistantTexts(voice);
   const system = systemPrompt(ctx);
+  const tools = [...TOOLS, ...(durationsOf(et).length > 1 ? [DURATION_TOOL] : []), ...(intakeActive(intake) ? INTAKE_TOOLS : [])];
   let replyText = "";
   let discarded = 0;
   for (let round = 0; round < MAX_TOOL_ROUNDS && !replyText; round++) {
@@ -525,7 +573,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
       thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
       cache_control: { type: "ephemeral" },
       system,
-      tools: intakeActive(intake) ? [...TOOLS, ...INTAKE_TOOLS] : TOOLS,
+      tools,
       messages,
     });
     let response: Awaited<typeof answer>;
@@ -586,6 +634,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
       transcript: transcript as unknown as Prisma.InputJsonValue,
       intakeAnswers: ctx.answers as unknown as Prisma.InputJsonValue,
       participants: ctx.participants as unknown as Prisma.InputJsonValue,
+      durationMin: ctx.et.durationMin,
       turnCount: { increment: opts.hidden ? 0 : 1 },
       // AWAITING_APPROVAL wurde bereits im Werkzeug gesetzt
       ...(ctx.status === "AWAITING_APPROVAL" ? {} : { status: ctx.status }),

@@ -4,9 +4,9 @@ import type { LoadedEventType } from "@/lib/slots";
 import type { Visitor } from "@/lib/visitor";
 
 /** Buchungsseite eines Meeting-Typs, unter der Adresse der App oder unter eigener Domain */
-export function EventPage({ et, visitor: { voice, canSwitch, query }, homePath }: { et: LoadedEventType; visitor: Visitor; /** Übersicht der Organisation */ homePath: string }) {
+export function EventPage({ et, visitor: { voice, otherLanguage, query }, homePath }: { et: LoadedEventType; visitor: Visitor; /** Übersicht der Organisation */ homePath: string }) {
   return (
-    <BrandedPage org={et.organization} voice={voice} canSwitch={canSwitch}>
+    <BrandedPage org={et.organization} voice={voice} otherLanguage={otherLanguage}>
       <EventBookingView et={et} homeHref={`${homePath}${query}`} />
     </BrandedPage>
   );

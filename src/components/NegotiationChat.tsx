@@ -17,7 +17,7 @@ type Entry = {
 type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
 type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
-type Start = { org: string; event: string; onBack: () => void; onBooked: (result: Booked) => void };
+type Start = { org: string; event: string; duration: number; onBack: () => void; onBooked: (result: Booked) => void };
 type Props = { privacyUrl?: string | null } & (
   /** Keine freie Zeit passt */
   | ({ mode: "new" } & Start)
@@ -62,6 +62,7 @@ export function NegotiationChat(props: Props) {
         : await postJson<Turn>("/api/negotiations", {
             org: props.org,
             event: props.event,
+            duration: props.duration,
             ...contact,
             timeZone,
             message: text || undefined,

@@ -1,10 +1,10 @@
 import type { DateOverride, TimeRange, WeeklyHours } from "@/lib/availability";
+import { addDays, isDay } from "@/lib/calendarGrid";
 
 /** Reine Funktionen für die Verfügbarkeits-Seite: Eingaben prüfen, Ausnahmen zusammenfassen. */
 export const WEEKDAY_KEYS = ["1", "2", "3", "4", "5", "6", "7"] as const;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_OVERRIDES = 400;
 
 export class ScheduleError extends Error {}
@@ -38,24 +38,14 @@ export function checkWeekly(input: unknown): WeeklyHours {
 
 export type Exception = { from: string; to: string; intervals: TimeRange[] };
 
-const nextDay = (date: string) => {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
-
-function isDate(value: unknown): value is string {
-  return typeof value === "string" && DATE.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
-}
-
 /** Zeiträume in einzelne Tage auflösen (so speichert sie die Datenbank). Spätere Einträge gewinnen. */
 export function expandExceptions(input: unknown): DateOverride[] {
   const days = new Map<string, TimeRange[]>();
   for (const e of Array.isArray(input) ? (input as Partial<Exception>[]) : []) {
-    if (!isDate(e?.from) || !isDate(e?.to)) throw new ScheduleError("Ausnahmen: Bitte ein Datum angeben.");
+    if (!isDay(e?.from) || !isDay(e?.to)) throw new ScheduleError("Ausnahmen: Bitte ein Datum angeben.");
     if (e.to < e.from) throw new ScheduleError("Ausnahmen: Das Enddatum liegt vor dem Anfang.");
     const intervals = checkRanges(e.intervals, "Ausnahmen");
-    for (let d = e.from; d <= e.to; d = nextDay(d)) {
+    for (let d = e.from; d <= e.to; d = addDays(d, 1)) {
       days.set(d, intervals);
       if (days.size > MAX_OVERRIDES) throw new ScheduleError("Ausnahmen: Das sind zu viele Tage auf einmal.");
     }
@@ -69,7 +59,7 @@ export function groupOverrides(overrides: DateOverride[], today: string): Except
   for (const o of [...overrides].sort((a, b) => a.date.localeCompare(b.date))) {
     if (o.date < today) continue;
     const last = result[result.length - 1];
-    if (last && nextDay(last.to) === o.date && JSON.stringify(last.intervals) === JSON.stringify(o.intervals)) last.to = o.date;
+    if (last && addDays(last.to, 1) === o.date && JSON.stringify(last.intervals) === JSON.stringify(o.intervals)) last.to = o.date;
     else result.push({ from: o.date, to: o.date, intervals: o.intervals });
   }
   return result;

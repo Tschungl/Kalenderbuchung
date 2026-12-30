@@ -9,26 +9,27 @@ import { SaveBar } from "@/components/ui/SaveBar";
 import { Section } from "@/components/ui/Section";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
-import { MAX_DURATION_MIN } from "@/lib/availability";
+import type { OwnHours } from "@/lib/bookable";
 import type { ActionState } from "@/lib/formAction";
 import type { IntakeConfig } from "@/lib/intake";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { slugify } from "@/lib/slug";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { AssistantFields } from "./AssistantFields";
+import { DurationFields } from "./DurationFields";
 import { HostPicker, type Host, type Member } from "./HostPicker";
 import { newQuestion } from "./IntakeEditor";
 import { IntakeFields } from "./IntakeFields";
 import { LocationField } from "./LocationField";
+import { HoursFields, PeriodFields } from "./TimeFields";
 
 export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
-  | "requiresConfirmation" | "language"
-> & { hosts: Host[]; intake: IntakeConfig; negotiation: NegotiationRules };
+  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil"
+> & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules };
 
-const DURATIONS = [15, 30, 45, 60, 90];
 const BREAKS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const GUESTS = [0, 1, 2, 3, 5, 10, 20];
@@ -59,7 +60,6 @@ export function EventTypeForm({
   assistantReady: boolean;
 }) {
   const [title, setTitle] = useState(et.title);
-  const [duration, setDuration] = useState(String(et.durationMin));
   const [asks, setAsks] = useState({ enabled: et.intake.enabled, questions: et.intake.questions });
   const asksPhone = asks.enabled && asks.questions.some((q) => q.kind === "phone");
   const askPhone = () =>
@@ -78,26 +78,7 @@ export function EventTypeForm({
           <label className="label" htmlFor="description">Beschreibung <span className="font-normal text-muted">(optional)</span></label>
           <textarea className="input" id="description" name="description" rows={3} maxLength={5000} defaultValue={et.description ?? ""} placeholder="Worum geht es, und was sollte man mitbringen?" />
         </div>
-        <fieldset>
-          <legend className="label">Dauer</legend>
-          <div className="flex flex-wrap items-center gap-2">
-            {DURATIONS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={duration === String(n)}
-                onClick={() => setDuration(String(n))}
-                className={`min-h-10 rounded-lg border px-3 text-sm font-semibold tabular-nums ${duration === String(n) ? "border-accent bg-accent text-on-accent" : "border-line-strong hover:border-muted"}`}
-              >
-                {n} Min.
-              </button>
-            ))}
-            <label className="flex items-center gap-2 text-sm text-soft">
-              <input className="input w-20" type="number" name="durationMin" min={5} max={MAX_DURATION_MIN} required value={duration} onChange={(e) => setDuration(e.target.value)} aria-label="Dauer in Minuten" />
-              Minuten
-            </label>
-          </div>
-        </fieldset>
+        <DurationFields durationMin={et.durationMin} moreDurations={et.moreDurations} />
         <div>
           <label className="label" htmlFor="slug">Adresse</label>
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2 text-sm text-muted">
@@ -155,16 +136,11 @@ export function EventTypeForm({
         </div>
       </Section>
 
-      <Section title="Buchbare Zeiten" text="Grenzen zusätzlich zu den Arbeitszeiten der Gastgeber.">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <DurationField name="minNoticeMin" label="Frühestens buchbar" value={et.minNoticeMin} max={60 * 24 * 30} suffix="vorher" />
-          <div>
-            <label className="label" htmlFor="maxDaysAhead">Spätestens buchbar</label>
-            <div className="flex items-center gap-2 text-sm text-soft">
-              <input className="input w-20" type="number" id="maxDaysAhead" name="maxDaysAhead" min={1} max={365} required defaultValue={et.maxDaysAhead} />
-              Tage im Voraus
-            </div>
-          </div>
+      <Section title="Buchbare Zeiten" text="Was hier steht, gilt zusätzlich zu den Kalendern der Gastgeber.">
+        <HoursFields hours={et.hours} mixedZones={new Set(members.map((m) => m.timeZone)).size > 1} />
+        <PeriodFields maxDaysAhead={et.maxDaysAhead} bookableFrom={et.bookableFrom} bookableUntil={et.bookableUntil} />
+        <div className="grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
+          <DurationField name="minNoticeMin" label="Mindestvorlauf" value={et.minNoticeMin} max={60 * 24 * 30} hint="So lange vor dem Beginn müssen Kunden spätestens buchen." />
           <div>
             <label className="label" htmlFor="bufferBeforeMin">Pause davor</label>
             <Select id="bufferBeforeMin" name="bufferBeforeMin" defaultValue={et.bufferBeforeMin}>

@@ -173,6 +173,52 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(error.text(errorTexts("EN"))).toContain("can’t be reached");
   });
 
+  it("lässt Kunden im Gespräch die Dauer ändern, ohne den Anfang des Gesprächs zu verändern", async () => {
+    const et = await db.eventType.create({
+      data: {
+        organizationId: orgId, slug: "wahl", title: "Wahl", durationMin: 30, moreDurations: [60, 120], slotStepMin: 60, minNoticeMin: 0,
+        bookableFrom: monday, bookableUntil: monday, negotiation: { enabled: true, extendedStart: "09:00", extendedEnd: "17:00" }, hosts: { create: { userId } },
+      },
+    });
+    const { id } = await db.negotiation.create({
+      data: { organizationId: orgId, eventTypeId: et.id, customerName: "Kim", customerEmail: `wahl-${suffix}@example.com`, timeZone: "Europe/Berlin", durationMin: 60 },
+    });
+    type Sent = { system: string; tools: { name: string }[]; messages: { content: string }[] };
+    const requests: Sent[] = [];
+    const results: unknown[] = [];
+    const answer = (reply: unknown, result = false) => async (request: Sent & Parameters<typeof lastResult>[0]) => {
+      requests.push(structuredClone({ system: request.system, tools: request.tools, messages: request.messages }));
+      if (result) results.push(lastResult(request.messages as never));
+      return reply;
+    };
+    create
+      .mockImplementationOnce(answer(toolUse("d1", "set_duration", { minutes: 45 })))
+      .mockImplementationOnce(answer(toolUse("d2", "set_duration", { minutes: 120 }), true))
+      .mockImplementationOnce(answer(toolUse("d3", "check_availability", { from_date: monday, to_date: monday }), true))
+      .mockImplementationOnce(answer(text("Zwei Stunden gehen um neun."), true))
+      .mockImplementationOnce(answer(toolUse("d4", "book_time", { start: `${monday} 13:00` })))
+      .mockImplementationOnce(answer(text("Ist gebucht."), true));
+    await runNegotiationTurn(id, "Können wir auch zwei Stunden machen?");
+    expect(results.slice(0, 2)).toEqual([{ error: "Möglich sind nur 30, 60 oder 120 Minuten." }, { minutes: 120 }]);
+    // Zwei Stunden passen nur bis 15 Uhr
+    expect(results[2]).toMatchObject({ days: [{ date: monday, regular: ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"] }] });
+    const { booked } = await runNegotiationTurn(id, "Dann um 13 Uhr.");
+    expect(booked).toBeTruthy();
+    const { bookingId } = await db.negotiation.findUniqueOrThrow({ where: { id } });
+    const booking = await db.booking.findUniqueOrThrow({ where: { id: bookingId! } });
+    expect(booking.endTime.getTime() - booking.startTime.getTime()).toBe(120 * 60_000);
+
+    const [first, later] = [requests[0], requests[4]];
+    expect(first.system).toContain("30, 60 oder 120 Minuten");
+    expect(first.system).toMatch(/Termine gibt es nur vom \d+\. \S+ \d{4} bis zum/);
+    expect(first.tools.map((t) => t.name)).toContain("set_duration");
+    expect([later.system, later.tools]).toEqual([first.system, first.tools]);
+    expect(first.messages[0].content).toContain("Der Termin soll 60 Minuten dauern.");
+    expect(later.messages.at(-1)!.content).toContain("Der Termin soll 120 Minuten dauern.");
+    expect(later.messages[0]).toEqual(first.messages[0]);
+    await db.booking.delete({ where: { id: booking.id } });
+  });
+
   it("beantwortet immer nur eine Nachricht auf einmal", async () => {
     create.mockClear();
     let release = () => {};
