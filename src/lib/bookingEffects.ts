@@ -4,7 +4,7 @@ import { appUrl } from "@/lib/appUrl";
 import { rankRoundRobin } from "@/lib/availability";
 import { bookingMails, type Actor, type BookingEvent, type GroupMail } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
-import { createCalendarEvent, placeOf } from "@/lib/calendar";
+import { LostEntry, createCalendarEvent, placeOf } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { OLDEST_FIRST, groupTitle, groupUrl, othersIn, sharing, takenIn } from "@/lib/group";
@@ -39,6 +39,13 @@ export async function findAppointment(organizationId: string, id: string): Promi
 /** Alle festen Buchungen mit demselben Kalendereintrag, die älteste zuerst. Ohne Gruppe ist es nur eine. */
 export const bookingsSharing = (booking: { id: string; groupId: string | null }, client: Prisma.TransactionClient = db) =>
   client.booking.findMany({ where: { ...sharing(booking), status: "CONFIRMED" }, include: BOOKING_DETAILS, orderBy: OLDEST_FIRST });
+
+/**
+ * Trifft einen festen Termin nur, solange er noch so ist wie gelesen. Hat ihn inzwischen jemand übernommen, verschoben oder
+ * gerade erst in den Kalender eingetragen, bliebe sonst der neue Eintrag dort für immer stehen.
+ */
+export const unchanged = ({ id, hostId, startTime, googleEventId }: Pick<BookingDetails, "id" | "hostId" | "startTime" | "googleEventId">) =>
+  ({ id, status: "CONFIRMED", hostId, startTime, googleEventId }) satisfies Prisma.BookingWhereInput;
 
 /** Alle Gastgeber einer Buchung, der Organisator zuerst */
 export async function hostsOf(booking: BookingDetails, client: Prisma.TransactionClient = db) {
@@ -228,7 +235,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       attendees: content.people.flatMap(({ email, name }) => (email ? { email, displayName: name === email ? undefined : (name ?? undefined) } : [])),
       withMeet: conference.withMeet,
       location: conference.location,
-      requestId: randomUUID(),
+      requestId: randomUUID().replaceAll("-", ""),
     });
     return {
       googleEventId: event.eventId,
@@ -242,6 +249,8 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
     };
   } catch (err) {
     console.error("[booking] Termin konnte nicht eingetragen werden", err);
+    // Sollte der Eintrag doch entstanden sein, nimmt ihn der Minutentakt wieder heraus. Sofort wäre zu früh, vielleicht kommt er erst noch.
+    if (err instanceof LostEntry) await enqueue(db, booking.organizationId, [{ kind: "calendar", payload: err.place }]);
     if (conference?.zoomMeetingId && !zoom) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, googleEventId: null, zoomMeetingId: conference.zoomMeetingId }));
     throw new CustomerError((tx) => tx.calendarFailed, 502);
   }

@@ -189,6 +189,29 @@ describe.skipIf(!hasDb)("Anfragen, die ein Gastgeber bestätigt", async () => {
     expect(mailTo("kundin@example.com")).toHaveLength(1);
   });
 
+  it("macht aus einem Termin nie zwei, wenn zwei neue Zeiten im Spiel sind", async () => {
+    const et = await type();
+    const fixed = await confirmRequest(await createBooking(et, { ...customer, start: inDays(8, "12:00") }));
+    const first = await rescheduleBooking(fixed.manageToken, inDays(8, "13:00"));
+    // Während die Kundin noch eine andere Zeit anfragt, sagt der Gastgeber der ersten zu
+    google.getGoogleBusy.mockImplementationOnce(async () => {
+      await confirmRequest(first);
+      return [];
+    });
+    await expect(rescheduleBooking(fixed.manageToken, inDays(8, "14:00"))).rejects.toThrow("inzwischen abgesagt oder verschoben");
+    expect(await db.booking.count({ where: { eventTypeId: et.id, status: { in: ["CONFIRMED", "PENDING"] } } })).toBe(1);
+
+    // Während das Team den Termin verschiebt, sagt jemand der Anfrage der Kundin zu
+    const second = await rescheduleBooking(first.manageToken, inDays(8, "15:00"));
+    google.createGoogleEvent.mockImplementationOnce(async () => {
+      await expect(confirmRequest(second)).rejects.toThrow("inzwischen beantwortet");
+      return { eventId: "evt-team", meetUrl: null };
+    });
+    const moved = await rescheduleBooking(first.manageToken, inDays(8, "16:00"), { byTeam: true });
+    expect(await db.booking.findMany({ where: { eventTypeId: et.id, status: { in: ["CONFIRMED", "PENDING"] } }, select: { id: true } })).toEqual([{ id: moved.id }]);
+    expect((await stored(second.id)).status).toBe("DECLINED");
+  });
+
   it("erinnert einmal und schließt die Anfrage nach Ablauf der Frist", async () => {
     const request = await createBooking(await type(), { ...customer, start: inDays(9, "09:00") });
     const settle = (now: Date) => settleRequests({ organizationId: f.org.id, now });

@@ -16,6 +16,12 @@ export class CalendarProblem extends Error {
   }
 }
 
+/** Ohne Antwort oder bei einer Störung (5xx) ist offen, ob eine Änderung angekommen ist. Eine Ablehnung ist dagegen eindeutig. */
+export function inDoubt(err: unknown) {
+  const { status } = (err ?? {}) as { status?: number };
+  return !(err instanceof CalendarProblem) && !(status && status < 500);
+}
+
 const TEXT: Record<ProblemKind, string> = {
   access: "Die App darf diesen Kalender nicht lesen. Verbinde das Konto neu und erlaube dabei den Zugriff auf den Kalender.",
   calendar: "Mindestens ein ausgewählter Kalender ist nicht mehr da. Prüfe die Auswahl und speichere sie neu.",

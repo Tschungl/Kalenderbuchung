@@ -77,6 +77,12 @@ Getestet wird mit `npm test`. Steht `DATABASE_URL` in der Umgebung, laufen auch 
 DATABASE_URL=postgresql://kalender:kalender@localhost:5432/kalender npm test
 ```
 
+Eine Belastungsprobe (`src/lib/stress.test.ts`) lässt Kunden und Team zufällig und gleichzeitig buchen, verschieben, übergeben und absagen, mit einem Kalender, der ab und zu nicht antwortet. Danach darf niemand doppelt belegt und kein Kurs überfüllt sein, und in den Kalendern muss genau das stehen, was gebucht ist. Sie läuft kurz bei jedem Testlauf mit. Länger und mit anderen Zufallszahlen:
+
+```bash
+STRESS_STEPS=3000 STRESS_SEED=7 npx vitest run --silent=false src/lib/stress.test.ts
+```
+
 Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft, der KI-Assistent und der Mailserver sind dabei simuliert, die Datenbank ist echt:
 
 ```bash

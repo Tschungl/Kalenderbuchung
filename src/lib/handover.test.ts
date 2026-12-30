@@ -230,6 +230,20 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
     await db.membership.create({ data: membership });
   });
 
+  it("verschiebt nichts, was im selben Moment jemand anderes übernimmt", async () => {
+    const booking = await book();
+    // Ben übernimmt, während für die neue Zeit der Kundin noch die Kalender gefragt werden
+    google.getGoogleBusy.mockImplementationOnce(async () => {
+      await handOver(booking, ben.id, by(anna));
+      return [];
+    });
+    await expect(rescheduleBooking(booking.manageToken, inDays(3, "15:00"))).rejects.toThrow("inzwischen abgesagt oder verschoben");
+    expect(await load(booking.id)).toMatchObject({ status: "CONFIRMED", hostId: ben.id, startTime: start });
+    // Sonst bliebe bei Ben ein Eintrag stehen, den niemand mehr kennt
+    expect(google.createGoogleEvent.mock.calls.map(([account]) => account.userId)).toEqual([ben.id]);
+    expect(google.cancelGoogleEvent.mock.calls.map((c) => c[2])).toEqual([booking.googleEventId]);
+  });
+
   it("klärt auch einen Termin, den jemand im Kalender gelöscht hat", async () => {
     const booking = await book();
     await db.booking.update({ where: { id: booking.id }, data: { calendarGoneAt: new Date(), calendarGoneMailedAt: new Date() } });

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EventPlace } from "./calendar";
 import { connectionOf, countedCalendars, targetOf } from "./calendarAccounts";
 import { CalendarProblem } from "./calendarProblems";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({ getGoogleBusy: vi.fn(), listGoogleCalendars: vi.fn(), cancelGoogleEvent: vi.fn(), createGoogleEvent: vi.fn(), revokeGoogleAccess: vi.fn() }));
-const microsoft = vi.hoisted(() => ({ getMicrosoftBusy: vi.fn(), listMicrosoftCalendars: vi.fn(), createMicrosoftEvent: vi.fn(), cancelMicrosoftEvent: vi.fn() }));
+const microsoft = vi.hoisted(() => ({ getMicrosoftBusy: vi.fn(), listMicrosoftCalendars: vi.fn(), createMicrosoftEvent: vi.fn(), cancelMicrosoftEvent: vi.fn(), findLostMicrosoftEvent: vi.fn() }));
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._args: string[]) => true) }));
 vi.mock("@/lib/google", () => google);
 vi.mock("@/lib/microsoft", () => microsoft);
@@ -155,6 +156,34 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     google.createGoogleEvent.mockResolvedValue({ eventId: "e1", meetUrl: null });
     const event = { summary: "Test", start: from, end: to, timeZone: "UTC", attendees: [], withMeet: false, requestId: "r" };
     expect(await createCalendarEvent(userId, event)).toMatchObject({ eventId: "e1", accountId: first, calendarId: "kunden", provider: "google" });
+  });
+
+  it("weiß, wo ein Eintrag stehen könnte, zu dem keine Antwort kam", async () => {
+    const event = { summary: "Test", start: from, end: to, timeZone: "UTC", attendees: [], withMeet: false, requestId: "0a1b" };
+    const failed = () => createCalendarEvent(userId, event).then(() => null, (err: { place?: EventPlace }) => err.place ?? null);
+    google.createGoogleEvent.mockRejectedValueOnce(new Error("Zeitüberschreitung"));
+    const place = (await failed())!;
+    expect(place).toMatchObject({ userId, eventId: "0a1b", provider: "google", accountId: first, calendarId: "primary" });
+    await cancelCalendarEvent(place);
+    expect(google.cancelGoogleEvent.mock.calls.at(-1)?.slice(1)).toEqual(["primary", "0a1b"]);
+    // Bei einer klaren Ablehnung gibt es keinen
+    google.createGoogleEvent.mockRejectedValueOnce(Object.assign(new Error("invalid"), { status: 400 }));
+    expect(await failed()).toBeNull();
+    google.createGoogleEvent.mockRejectedValueOnce(new CalendarProblem("access", "entzogen"));
+    expect(await failed()).toBeNull();
+
+    // Outlook vergibt die Kennung selbst, dort muss man danach suchen
+    await connect({ provider: "microsoft-entra-id" });
+    await db.user.update({ where: { id: userId }, data: { targetAccountId: second(), targetCalendarId: "primary" } });
+    microsoft.createMicrosoftEvent.mockRejectedValueOnce(new Error("Zeitüberschreitung"));
+    const outlook = (await failed())!;
+    expect(outlook).toMatchObject({ eventId: "0a1b", provider: "microsoft", accountId: second(), lost: { from: from.toISOString(), to: to.toISOString() } });
+    microsoft.findLostMicrosoftEvent.mockResolvedValueOnce(null).mockResolvedValueOnce("AAMk=");
+    await cancelCalendarEvent(outlook);
+    expect(microsoft.cancelMicrosoftEvent).not.toHaveBeenCalled();
+    await cancelCalendarEvent(outlook);
+    expect(microsoft.cancelMicrosoftEvent.mock.calls.at(-1)?.slice(1)).toEqual(["primary", "AAMk="]);
+    expect(microsoft.findLostMicrosoftEvent.mock.calls.at(-1)?.slice(1)).toEqual(["primary", "0a1b", from, to]);
   });
 
   it("kommt damit zurecht, wenn bei einem Konto der Kalender nicht erlaubt wurde", async () => {

@@ -1,5 +1,5 @@
 import type { ClosedBy, Prisma } from "@prisma/client";
-import { BOOKING_DETAILS, closeRequest, complete, hostsOf, leaveTurn, mailJobs, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, closeRequest, complete, hostsOf, leaveTurn, mailJobs, unchanged, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { getBusyCached } from "@/lib/busyCache";
 import { db } from "@/lib/db";
@@ -30,15 +30,17 @@ export async function confirmRequest(request: BookingDetails, by?: Partial<Actor
   if (request.status !== "PENDING") throw changed();
   if (request.startTime <= new Date()) throw new CustomerError((tx) => tx.timeOver, 409);
   const replaces = (await originalOf(request)) ?? undefined;
+  // Den bisherigen Termin verschiebt in diesem Moment jemand anderes, oder er wird abgesagt. Damit erledigt sich die Anfrage.
+  if (request.rescheduledFromId && !replaces) throw changed();
   await db.$transaction(async (tx) => {
     if (replaces?.groupId) await lock(tx, replaces.eventTypeId);
+    // Wie beim Absagen: erst der bisherige Termin, dann die Anfrage. Andersherum könnten beide aufeinander warten.
+    const moved = replaces && (await tx.booking.updateMany({ where: unchanged(replaces), data: { status: "CANCELLED", cancelledAt: new Date() } }));
+    if (moved?.count === 0) throw changed();
     // Die Zeit gehört zur Bedingung: Bestätigt wird nur, was der Gastgeber gesehen hat
     const { count } = await tx.booking.updateMany({ where: { id: request.id, status: "PENDING", startTime: request.startTime }, data: { status: "CONFIRMED" } });
     if (!count) throw changed();
-    if (!replaces) return;
-    const moved = await tx.booking.updateMany({ where: { id: replaces.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    if (!moved.count) throw changed();
-    if (replaces.hostId !== request.hostId) await leaveTurn(tx, replaces);
+    if (replaces && replaces.hostId !== request.hostId) await leaveTurn(tx, replaces);
   });
   return complete({ ...request, status: "CONFIRMED" }, {
     replaces,

@@ -41,6 +41,31 @@ test("Buchungsseite läuft eingebettet und als Fenster in einer fremden Webseite
   await expect(page.getByRole("link", { name: "Termin im Fenster" })).toBeFocused();
 });
 
+test("Wer außen herum schon weiterschreibt, behält dort die Tastatur", async ({ page, world, baseURL }) => {
+  const { slug } = await world.eventType();
+  html = `<!doctype html><title>Praxis</title><label>Suche <input></label><div data-kalender="${world.org.slug}/${slug}"></div><script src="${baseURL}/embed.js" async></script>`;
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/api\/bookings\b/, async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await page.goto(siteUrl());
+  const frame = page.frameLocator("iframe").first();
+  await chooseDay(frame);
+  await chooseTime(frame);
+  await fillContact(frame, "Erika Beispiel", world.address("erika"));
+  await frame.getByRole("button", { name: "Termin buchen" }).click();
+  const search = page.getByLabel("Suche");
+  await search.focus();
+  await page.keyboard.type("Öffnungs");
+  answer();
+  await expect(frame.getByRole("heading", { name: "Der Termin steht" })).toBeVisible();
+  await frame.locator("html").evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.type("zeiten");
+  await expect(search).toHaveValue("Öffnungszeiten");
+});
+
 test("Auf der englischen Fassung einer Webseite spricht die Buchungsseite Englisch", async ({ page, world, baseURL }) => {
   const { slug } = await world.eventType({ title: "Consulting" });
   const path = `${world.org.slug}/${slug}`;

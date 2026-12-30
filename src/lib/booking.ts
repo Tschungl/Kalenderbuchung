@@ -10,6 +10,7 @@ import {
   leaveTurn,
   mailJobs,
   settle,
+  unchanged,
   type BookingDetails,
 } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
@@ -23,6 +24,7 @@ import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
 import { lock } from "@/lib/lock";
 import { formatDateTime } from "@/lib/mail";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
+import { inTurn } from "@/lib/parallel";
 import { phoneKey } from "@/lib/phone";
 import { declineRequest, originalOf } from "@/lib/requests";
 import { isGroup, seatsLeft } from "@/lib/seats";
@@ -117,6 +119,9 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   const slots = tooMany ? [] : await getSlotsForEventType(asked, req.start, end, { rules: opts.rules, moved: replaces && (await movedBooking(replaces)) });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
   if (!slot) {
+    // Bei einem Ansturm steht im Kalender vielleicht schon die Gruppe, die gerade jemand anderes eröffnet hat
+    const late = group && (await join(et, request, opts));
+    if (late && late !== "full") return late;
     // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
     for (const h of et.hosts) forgetBusy(h.userId);
     throw new CustomerError((tx) => (guests.length && (tooMany || joined === "full") ? tx.notEnoughSeats : tx.taken), 409);
@@ -189,6 +194,9 @@ async function sessionWithRoom(tx: Prisma.TransactionClient, et: LoadedEventType
   return allowed.find((s) => seatsLeft(et.seats, s.taken) > req.guests.length) ?? (allowed.length ? "full" : null);
 }
 
+/** Wollen viele im selben Moment dasselbe, kommen sie der Reihe nach dran, ohne den anderen die Verbindungen zur Datenbank wegzunehmen. */
+const transactionInTurn = <T>(key: string, work: (tx: Prisma.TransactionClient) => Promise<T>) => inTurn(key, () => db.$transaction(work));
+
 /** So lange wird höchstens gewartet, bis der Kalendereintrag steht, den gerade jemand anderes anlegt */
 const JOIN_WAIT_MS = 12_000;
 const JOIN_RETRY_MS = 250;
@@ -203,7 +211,7 @@ async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { r
   const { earliest, latest } = joinWindow(et);
   if (req.start.getTime() < earliest || req.start.getTime() >= latest) return null;
   for (;;) {
-    const result = await db.$transaction(async (tx) => {
+    const result = await transactionInTurn(et.id, async (tx) => {
       await lock(tx, et.id);
       const session = await sessionWithRoom(tx, et, req, onlyHosts);
       if (!session || session === "full") return session;
@@ -229,7 +237,7 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
   const { replaces, asRequest, group } = opts;
   const [hostId, ...coHostIds] = hostIds;
   const time = { startTime: req.start, endTime: req.end, hostId, coHostIds };
-  return db.$transaction(async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
+  return transactionInTurn(group ? et.id : hostId, async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
     // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ
     await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds);
     if (group) {
@@ -280,12 +288,15 @@ async function makeWay(
     const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { startTime, endTime, hostId, coHostIds, createdAt: new Date(), requestRemindedAt: null } });
     if (!count) throw new CustomerError((tx) => tx.requestChanged, 409);
   } else if (asRequest) {
-    // Der feste Termin gilt weiter, bis ein Gastgeber der neuen Zeit zustimmt
+    // Der feste Termin gilt weiter, bis ein Gastgeber der neuen Zeit zustimmt. Hat er eben schon einer anderen zugestimmt,
+    // gibt es ihn nicht mehr, und aus einem Termin würden zwei.
+    const still = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Booking" WHERE "id" = ${old.id} AND "status" = 'CONFIRMED' FOR UPDATE`;
+    if (!still.length) throw new CustomerError((tx) => tx.bookingChanged, 409);
     const open = await tx.booking.count({ where: { rescheduledFromId: old.id, status: "PENDING" } });
     if (open) throw new CustomerError((tx) => tx.requestPending, 409);
     return;
   } else {
-    const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+    const { count } = await tx.booking.updateMany({ where: unchanged(old), data: { status: "CANCELLED", cancelledAt: new Date() } });
     if (!count) throw new CustomerError((tx) => tx.bookingChanged, 409);
   }
   if (joins || old.hostId !== hostId) await leaveTurn(tx, old);

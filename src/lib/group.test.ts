@@ -193,6 +193,32 @@ describe.skipIf(!hasDb)("Gruppentermine buchen", async () => {
     expect(await seatsAt(et)).toBe(3);
   });
 
+  it("gibt bei einem Ansturm genau die freien Plätze her, auch wenn der Kalender langsam ist", async () => {
+    const et = await course({ seats: 20 });
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    // Wie bei Google: Was jemand anderes gerade eingetragen hat, zählt sofort als belegt. Jede zweite Abfrage dauert länger,
+    // in der Zwischenzeit eröffnet ein anderer Kunde den Kurs.
+    let asked = 0;
+    google.getGoogleBusy.mockImplementation(async () => {
+      await pause(asked++ % 2 ? 120 : 20);
+      return calendar.size ? [{ start, end }] : [];
+    });
+    google.createGoogleEvent.mockImplementation(async (_account, _calendar, { summary }: Entry) => {
+      calendar.set("kurs", summary);
+      await pause(150);
+      return { eventId: "kurs", uid: "kurs", meetUrl: null };
+    });
+    const results = await Promise.allSettled(Array.from({ length: 24 }, (_, i) => book(et, `Kunde${i}`)));
+    const failed = results.flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : []));
+    expect(failed).toHaveLength(4);
+    for (const message of failed) expect(message).toMatch(/nicht mehr frei|gerade vergeben/);
+    expect(google.createGoogleEvent).toHaveBeenCalledTimes(1);
+    expect([...calendar.values()]).toEqual(["Yoga (20 von 20)"]);
+    // Die Anzahl wird nicht für jeden Kunden einzeln geschrieben
+    expect(google.updateGoogleEvent.mock.calls.length).toBeLessThan(20);
+    expect(await db.job.count({ where: { organizationId: f.org.id } })).toBe(0);
+  });
+
   it("nimmt die Buchung zurück, wenn der Kalender den Termin nicht annimmt", async () => {
     const et = await course();
     google.createGoogleEvent.mockRejectedValue(new Error("Google ist weg"));

@@ -7,6 +7,7 @@ import { groupTitle, takenIn } from "@/lib/group";
 import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/integrations/webhooks";
 import { sendMail } from "@/lib/mail";
 import type { AddressedMail } from "@/lib/mailLayout";
+import { inTurn } from "@/lib/parallel";
 import { deleteZoomMeeting } from "@/lib/zoom";
 
 /**
@@ -58,14 +59,18 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> }
     await deleteZoomMeeting(userId, meetingId);
   },
   async seats({ groupId }) {
-    for (let written: number | undefined, tries = 0; tries < 5; tries++) {
-      const booking = await db.booking.findFirst({ where: { groupId, status: "CONFIRMED", googleEventId: { not: null }, calendarGoneAt: null }, include: { eventType: true } });
-      const taken = await takenIn(db, { groupId });
-      // Kommt währenddessen jemand dazu, stünde sonst vielleicht die ältere Zahl im Kalender
-      if (!booking || !taken || taken === written) return;
-      await updateCalendarEvent(placeOf(booking)!, { summary: groupTitle(booking.eventType, taken) });
-      written = taken;
-    }
+    // Kommen viele auf einmal dazu, stimmt die Zahl meistens schon, wenn der Nächste dran ist
+    await inTurn<number | undefined>(`seats ${groupId}`, async (written) => {
+      for (let tries = 0; tries < 5; tries++) {
+        const booking = await db.booking.findFirst({ where: { groupId, status: "CONFIRMED", googleEventId: { not: null }, calendarGoneAt: null }, include: { eventType: true } });
+        const taken = await takenIn(db, { groupId });
+        // Kommt währenddessen jemand dazu, stünde sonst vielleicht die ältere Zahl im Kalender
+        if (!booking || !taken || taken === written) break;
+        await updateCalendarEvent(placeOf(booking)!, { summary: groupTitle(booking.eventType, taken) });
+        written = taken;
+      }
+      return written;
+    });
   },
 };
 

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY, byAge, countedCalendars, demoCalendar, mayReadCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
 import { problemSolved, watch } from "@/lib/calendarHealth";
-import { CalendarProblem } from "@/lib/calendarProblems";
+import { CalendarProblem, inDoubt } from "@/lib/calendarProblems";
 import {
   cancelGoogleEvent,
   createGoogleEvent,
@@ -17,7 +17,7 @@ import {
   type NewEvent,
 } from "@/lib/google";
 import type { IgnoredEvent } from "@/lib/ignoredEvent";
-import { cancelMicrosoftEvent, createMicrosoftEvent, findMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars, updateMicrosoftEvent } from "@/lib/microsoft";
+import { cancelMicrosoftEvent, createMicrosoftEvent, findLostMicrosoftEvent, findMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars, updateMicrosoftEvent } from "@/lib/microsoft";
 
 /**
  * Einheitliche Kalender-Schicht. Eine Person kann mehrere Konten verbinden, bei Google und bei Microsoft 365.
@@ -73,6 +73,13 @@ export async function getBusy(userId: string, from: Date, to: Date, ignore?: Ign
   return busy.flat();
 }
 
+/** Der Kalender hat nicht geantwortet. Vielleicht steht der Eintrag trotzdem dort, mit Einladungen an alle Beteiligten. */
+export class LostEntry extends Error {
+  constructor(readonly place: EventPlace, cause: unknown) {
+    super("Keine Antwort vom Kalender", { cause });
+  }
+}
+
 /** Trägt einen Termin in den Kalender ein, den die Person für neue Termine ausgewählt hat. */
 export async function createCalendarEvent(userId: string, event: NewEvent) {
   if (demoCalendar()) {
@@ -85,12 +92,28 @@ export async function createCalendarEvent(userId: string, event: NewEvent) {
   if (!target) throw new Error(`Kein Kalender für User ${userId} verbunden`);
   const { account, calendarId } = target;
   const provider = providerOf(account);
-  const created = await (provider === "microsoft" ? createMicrosoftEvent : createGoogleEvent)(account, calendarId, event);
-  return { ...created, provider, accountId: account.providerAccountId, calendarId };
+  const place = { provider, accountId: account.providerAccountId, calendarId };
+  try {
+    const created = await (provider === "microsoft" ? createMicrosoftEvent : createGoogleEvent)(account, calendarId, event);
+    return { ...created, ...place };
+  } catch (err) {
+    if (!inDoubt(err)) throw err;
+    // Bei Google ist unsere Kennung auch die des Eintrags, bei Microsoft muss man danach suchen
+    const lost = provider === "microsoft" ? { from: event.start.toISOString(), to: event.end.toISOString() } : undefined;
+    throw new LostEntry({ ...place, userId, eventId: event.requestId, lost }, err);
+  }
 }
 
 /** Wo ein Termin steht. Ohne Konto (Altbestand) ist es das zuerst verbundene des Anbieters. */
-export type EventPlace = { userId: string; eventId: string; provider: string; accountId?: string | null; calendarId?: string };
+export type EventPlace = {
+  userId: string;
+  eventId: string;
+  provider: string;
+  accountId?: string | null;
+  calendarId?: string;
+  /** `eventId` ist nur unsere eigene Kennung. In diesem Zeitraum steht der Eintrag, falls es ihn gibt. */
+  lost?: { from: string; to: string };
+};
 
 /** Wo der Eintrag einer Buchung steht. null = sie hat keinen */
 export const placeOf = (b: Pick<Booking, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId">): EventPlace | null =>
@@ -102,11 +125,13 @@ async function accountWith({ userId, provider, accountId }: EventPlace) {
 }
 
 export async function cancelCalendarEvent(place: EventPlace) {
-  const { eventId, provider, calendarId = PRIMARY } = place;
+  const { eventId, provider, calendarId = PRIMARY, lost } = place;
   if (demoCalendar() || eventId.startsWith("demo-")) return;
   const account = await accountWith(place);
   if (!account) throw new Error("Das Konto mit diesem Kalender ist nicht mehr verbunden. Bitte den Termin dort von Hand löschen.");
-  await (provider === "microsoft" ? cancelMicrosoftEvent : cancelGoogleEvent)(account, calendarId, eventId);
+  if (provider !== "microsoft") return cancelGoogleEvent(account, calendarId, eventId);
+  const id = lost ? await findLostMicrosoftEvent(account, calendarId, eventId, new Date(lost.from), new Date(lost.to)) : eventId;
+  if (id) await cancelMicrosoftEvent(account, calendarId, id);
 }
 
 /** Ändert Titel oder Zeit eines Eintrags. false = Er wurde im Kalender gelöscht. */
