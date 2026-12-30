@@ -42,7 +42,7 @@ export default async function OnboardingPage() {
             await signOut({ redirectTo: "/login" });
           }}
         >
-          <button className="btn-secondary btn-sm">Anderes Konto verwenden</button>
+          <button className="btn-secondary">Anderes Konto verwenden</button>
         </form>
         <DeleteAccount user={{ id: session.user.id, email: user.email }} />
       </div>
