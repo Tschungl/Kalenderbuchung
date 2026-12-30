@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { withDuration } from "@/lib/bookable";
 import { db } from "@/lib/db";
 import { createBookingWithAnswers } from "@/lib/booking";
+import { bookOnce } from "@/lib/bookOnce";
 import { askedQuestions } from "@/lib/intake";
 import { loadEventTypeById } from "@/lib/slots";
-import { noSuchDuration, noSuchHost, withApiKey } from "@/lib/integrations/api";
+import { noSuchDuration, noSuchHost, readIdempotencyKey, withApiKey } from "@/lib/integrations/api";
 import { BookingsQuery, CreateBody } from "@/lib/integrations/apiShapes";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { readJson } from "@/lib/security/http";
@@ -51,9 +52,11 @@ export const GET = withApiKey(async (req, org) => {
  * POST /api/v1/bookings  ->  bucht wie die Buchungsseite (mit allen Prüfungen, auch der Pflichtfragen).
  * `durationMin` ist nur nötig, wenn der Termin nicht die übliche Länge haben soll, `hostId`, wenn er bei einer bestimmten
  * Person aus dem Team sein soll. `language` ist die Sprache der Mails an den Kunden, ohne Angabe die übliche des
- * Meeting-Typs. Verlangt der eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING).
+ * Meeting-Typs. Verlangt der eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING). Mit der Kopfzeile
+ * `Idempotency-Key` darf dieselbe Buchung mehrmals ankommen, es bleibt bei einem Termin.
  */
 export const POST = withApiKey(async (req, org) => {
+  const key = readIdempotencyKey(req);
   const parsed = CreateBody.safeParse(await readJson(req));
   if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });
   const { eventTypeId, durationMin, hostId, answers, language, ...data } = parsed.data;
@@ -68,7 +71,9 @@ export const POST = withApiKey(async (req, org) => {
   const known = new Set(askedQuestions(et.intake).map((q) => q.id));
   const unknown = Object.keys(answers).filter((id) => !known.has(id));
   if (unknown.length) return NextResponse.json({ error: `Diese Fragen gibt es nicht: ${unknown.join(", ")}` }, { status: 400 });
-  const booking = await createBookingWithAnswers(et, { ...data, language: readLanguage(language) ?? undefined }, answers, wish);
+  const booking = await bookOnce(key, [org.id, parsed.data], (requestKey) =>
+    createBookingWithAnswers(et, { ...data, language: readLanguage(language) ?? undefined }, answers, { ...wish, requestKey }),
+  );
   const full = await db.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { attendees: true } });
   return NextResponse.json({ data: bookingPayload(full) }, { status: 201 });
 });

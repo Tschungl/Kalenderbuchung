@@ -92,16 +92,28 @@ export async function createCalendarEvent(userId: string, event: NewEvent) {
   if (!target) throw new Error(`Kein Kalender für User ${userId} verbunden`);
   const { account, calendarId } = target;
   const provider = providerOf(account);
-  const place = { provider, accountId: account.providerAccountId, calendarId };
   try {
     const created = await (provider === "microsoft" ? createMicrosoftEvent : createGoogleEvent)(account, calendarId, event);
-    return { ...created, ...place };
+    return { ...created, provider, accountId: account.providerAccountId, calendarId };
   } catch (err) {
     if (!inDoubt(err)) throw err;
-    // Bei Google ist unsere Kennung auch die des Eintrags, bei Microsoft muss man danach suchen
-    const lost = provider === "microsoft" ? { from: event.start.toISOString(), to: event.end.toISOString() } : undefined;
-    throw new LostEntry({ ...place, userId, eventId: event.requestId, lost }, err);
+    throw new LostEntry(placeIn(userId, target, event), err);
   }
+}
+
+/** Dort steht ein neuer Eintrag, falls es ihn gibt. Bei Google ist unsere Kennung auch die des Eintrags, bei Microsoft muss man danach suchen. */
+function placeIn(userId: string, { account, calendarId }: NonNullable<ReturnType<typeof targetOf>>, { requestId, start, end }: Pick<NewEvent, "requestId" | "start" | "end">): EventPlace {
+  const provider = providerOf(account);
+  const lost = provider === "microsoft" ? { from: start.toISOString(), to: end.toISOString() } : undefined;
+  return { provider, accountId: account.providerAccountId, calendarId, userId, eventId: requestId, lost };
+}
+
+/** Wo der Eintrag eines abgebrochenen Vorgangs stehen könnte. null = Die Person hat keinen Kalender mehr */
+export async function possiblePlace(userId: string, event: Pick<NewEvent, "requestId" | "start" | "end">): Promise<EventPlace | null> {
+  if (demoCalendar()) return null;
+  const setup = await loadSetup(userId);
+  const target = targetOf(setup, setup.accounts);
+  return target ? placeIn(userId, target, event) : null;
 }
 
 /** Wo ein Termin steht. Ohne Konto (Altbestand) ist es das zuerst verbundene des Anbieters. */

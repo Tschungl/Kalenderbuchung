@@ -70,6 +70,9 @@ export default async function ApiPage() {
             <Box key={op.id} title={op.title} note={<><span className={`badge ${METHOD[op.method]}`}>{op.method}</span> <code className="[overflow-wrap:anywhere]">{op.path}</code></>}>
               <p><Text>{op.text}</Text></p>
               {(op.query ?? op.body) && <Fields fields={fieldsOf(jsonSchema((op.query ?? op.body)!))} />}
+              {Object.entries(op.headers ?? {}).map(([name, text]) => (
+                <p key={name}>Kopfzeile <code className="font-semibold">{name}</code>: <span className="text-soft"><Text>{text}</Text></span></p>
+              ))}
               <Code value={curl(op, base, samples)} label="Befehl kopieren" />
             </Box>
           ))}

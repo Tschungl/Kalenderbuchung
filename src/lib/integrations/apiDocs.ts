@@ -22,6 +22,8 @@ export type Operation = {
   text: string;
   query?: z.ZodObject;
   body?: z.ZodObject;
+  /** Zusätzliche Kopfzeilen, die ein Aufruf haben darf, mit Erklärung */
+  headers?: Record<string, string>;
   /** Beispiel für `query` oder `body` */
   sample?: (s: Samples) => Record<string, unknown>;
   created?: true;
@@ -46,6 +48,7 @@ export const OPERATIONS: Record<string, Operation[]> = {
     {
       id: "createBooking", method: "POST", path: "/bookings", title: "Termin buchen", text: "Bucht wie die Buchungsseite, mit allen Prüfungen und Mails. Verlangt der Meeting-Typ eine Bestätigung, ist das Ergebnis eine Anfrage.",
       body: CreateBody, sample: ({ eventTypeId, day }) => ({ eventTypeId, start: `${day}T09:00:00Z`, name: "Kim Muster", email: "kim@example.com" }), created: true, answer: BookingShape,
+      headers: { "Idempotency-Key": "Damit darfst du es gefahrlos noch einmal versuchen, wenn keine Antwort kam: Steht der Termin schon, kommt er zurück, und es entsteht kein zweiter. Nimm für jede Buchung eine eigene Kennung, in n8n zum Beispiel `{{ $execution.id }}`." },
     },
     { id: "getBooking", method: "GET", path: "/bookings/{id}", title: "Eine Buchung lesen", text: "Mit dem aktuellen Stand.", answer: BookingShape },
     {
@@ -136,6 +139,7 @@ function describe(op: Operation, tag: string) {
     parameters: [
       ...(op.path.includes("{id}") ? [{ name: "id", in: "path", required: true, description: "Kennung der Buchung", schema: { type: "string" } }] : []),
       ...Object.entries(query?.properties ?? {}).map(([name, { description, ...schema }]) => ({ name, in: "query", required: !!query!.required?.includes(name), description, schema })),
+      ...Object.entries(op.headers ?? {}).map(([name, description]) => ({ name, in: "header", required: false, description, schema: { type: "string", maxLength: 255 } })),
     ],
     ...(op.body && { requestBody: { required: !!jsonSchema(op.body).required?.length, ...json(jsonSchema(op.body)) } }),
     responses: {

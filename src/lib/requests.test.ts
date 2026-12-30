@@ -122,6 +122,10 @@ describe.skipIf(!hasDb)("Anfragen, die ein Gastgeber bestätigt", async () => {
     expect(await isFree(et, inDays(5, "09:00"))).toBe(false);
     expect(await isFree(et, inDays(5, "15:00"))).toBe(false);
     await expect(rescheduleBooking(fixed.manageToken, inDays(5, "17:00"))).rejects.toThrow("schon eine neue Zeit angefragt");
+    // Ging nur die Antwort verloren, kommt derselbe Wunsch noch einmal
+    expect(await rescheduleBooking(fixed.manageToken, inDays(5, "15:00"))).toMatchObject({ id: request.id, status: "PENDING" });
+    // Das Team bekommt dagegen nie eine offene Anfrage als verschobenen Termin zurück
+    await expect(rescheduleBooking(fixed.manageToken, inDays(5, "15:00"), { byTeam: true })).rejects.toThrow("nicht mehr frei");
 
     // Abgelehnt: Es bleibt beim alten Termin
     mail.sendMail.mockClear();

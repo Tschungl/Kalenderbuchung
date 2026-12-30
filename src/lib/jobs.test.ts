@@ -48,6 +48,10 @@ describe.skipIf(!hasDb)("Nacharbeiten", async () => {
     await runDueJobs(f.org.id);
     expect(calls()).toHaveLength(3);
     expect(await jobs()).toHaveLength(0);
+    // Kam eine davon doch schon an, erkennen Postfächer die Wiederholung an Kennung und Zeit
+    const identities = (mail.sendMail.mock.calls as unknown as unknown[][]).map((call) => call[4]);
+    expect(identities[0]).toMatchObject({ id: expect.stringMatching(/^[\w-]{36}$/), createdAt: expect.any(String) });
+    expect(identities).toEqual([identities[0], identities[0], identities[0]]);
   });
 
   it("gibt bei einer unbekannten Adresse sofort auf und zeigt es im Dashboard", async () => {

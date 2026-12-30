@@ -1,7 +1,10 @@
+import { randomUUID } from "crypto";
 import { Prisma, type BookingStatus } from "@prisma/client";
 import { runAfterResponse } from "@/lib/background";
 import { forgetBusy } from "@/lib/busyCache";
 import { cancelCalendarEvent, placeOf, updateCalendarEvent, type EventPlace } from "@/lib/calendar";
+import type { Unfinished } from "@/lib/bookingEffects";
+import type { Actor } from "@/lib/bookingMails";
 import { db } from "@/lib/db";
 import { groupTitle, takenIn } from "@/lib/group";
 import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/integrations/webhooks";
@@ -19,14 +22,19 @@ import { deleteZoomMeeting } from "@/lib/zoom";
  */
 type Work = {
   /** `onlyIf`: nur schicken, solange die Buchung noch diesen Stand hat. Eine verspätete Bestätigung für einen abgesagten Termin verwirrt. */
-  mail: AddressedMail & { onlyIf?: { bookingId: string; status: BookingStatus } };
+  mail: AddressedMail & { onlyIf?: { bookingId: string; status: BookingStatus }; id?: string; createdAt?: string };
   webhook: { webhookId: string; event: WebhookEvent; createdAt: string; data: unknown };
   calendar: EventPlace;
   zoom: { userId: string; meetingId: string };
   seats: { groupId: string };
+  /** Nur nach einem Absturz: ein Termin, der reserviert, aber noch nicht fertig ist (siehe src/lib/unfinished.ts) */
+  finish: Unfinished;
+  /** Nur nach einem Absturz: die eine Mail zu einer Serie, die gerade eingetragen wurde (siehe src/lib/series.ts) */
+  series: { seriesId: string; by: Actor };
 };
 type Kind = keyof Work;
-export type NewJob = { [K in Kind]: { kind: K; payload: Work[K]; expiresAt?: Date } }[Kind];
+/** `delayMs`: frühestens nach dieser Zeit, sonst direkt nach der Anfrage */
+export type NewJob = { [K in Kind]: { kind: K; payload: Work[K]; expiresAt?: Date; delayMs?: number } }[Kind];
 type JobRow = { id: number; kind: Kind; payload: unknown; attempts: number; expiresAt: Date | null };
 
 /** So lange gehört ein neuer Eintrag dem Versuch direkt nach der Anfrage, erst danach dem Minutentakt */
@@ -37,13 +45,13 @@ const LEASE_MS = 5 * 60_000;
 const RETRY_AFTER_MIN = [1, 5, 20, 60, 180, 480, 720];
 const BATCH = 100;
 
-const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> } = {
-  async mail({ to, onlyIf, subject, text, html, replyTo, calendarFile }) {
+const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number, attempts: number) => Promise<void> } = {
+  async mail({ to, onlyIf, subject, text, html, ...more }) {
     if (onlyIf) {
       const booking = await db.booking.findUnique({ where: { id: onlyIf.bookingId }, select: { status: true } });
       if (booking?.status !== onlyIf.status) return;
     }
-    await sendMail(to, subject, text, html, { replyTo, calendarFile });
+    await sendMail(to, subject, text, html, more);
   },
   async webhook({ webhookId, event, createdAt, data }, jobId) {
     const hook = await db.webhook.findFirst({ where: { id: webhookId, active: true } });
@@ -72,14 +80,24 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number) => Promise<void> }
       return written;
     });
   },
+  // Beide legen selbst Nacharbeiten an, deshalb werden sie erst hier geladen
+  async finish(work, jobId, attempts) {
+    await (await import("@/lib/unfinished")).finishBooking(work, jobId, attempts);
+  },
+  async series({ seriesId, by }, jobId) {
+    await (await import("@/lib/series")).tellSeries(seriesId, by, jobId);
+  },
 };
 
 /** Legt Nacharbeiten ab, am besten in derselben Transaktion wie die Änderung, zu der sie gehören. */
 export async function enqueue(client: Prisma.TransactionClient, organizationId: string, jobs: NewJob[]): Promise<number[]> {
   if (!jobs.length) return [];
-  const runAt = new Date(Date.now() + FIRST_TRY_MS);
+  const now = Date.now();
+  const identity = () => ({ id: randomUUID(), createdAt: new Date(now).toISOString() });
   const rows = await client.job.createManyAndReturn({
-    data: jobs.map(({ kind, payload, expiresAt }) => ({ organizationId, kind, payload: payload as Prisma.InputJsonValue, expiresAt, runAt })),
+    data: jobs.map(({ kind, payload, expiresAt, delayMs = FIRST_TRY_MS }) => ({
+      organizationId, kind, payload: (kind === "mail" ? { ...payload, ...identity() } : payload) as Prisma.InputJsonValue, expiresAt, runAt: new Date(now + delayMs),
+    })),
     select: { id: true },
   });
   return rows.map((r) => r.id);
@@ -139,6 +157,8 @@ function describe(kind: Kind, payload: unknown): string {
   }
   if (kind === "webhook") return `Webhook „${WEBHOOK_EVENT_LABEL[(payload as Work["webhook"]).event]}“`;
   if (kind === "seats") return "Anzahl der Teilnehmer im Kalender ändern";
+  if (kind === "finish") return "Unterbrochene Buchung in den Kalender eintragen";
+  if (kind === "series") return "E-Mail zu einer Serie von Terminen";
   return kind === "zoom" ? "Zoom-Meeting eines abgesagten Termins löschen" : "Abgesagten Termin aus dem Kalender löschen";
 }
 
@@ -179,8 +199,8 @@ async function work(jobs: JobRow[]) {
 async function attempt(job: JobRow) {
   try {
     if (!job.expiresAt || job.expiresAt > new Date()) {
-      const handler = HANDLERS[job.kind] as (work: unknown, jobId: number) => Promise<void>;
-      await handler(job.payload, job.id);
+      const handler = HANDLERS[job.kind] as (work: unknown, jobId: number, attempts: number) => Promise<void>;
+      await handler(job.payload, job.id, job.attempts);
     }
     await db.job.deleteMany({ where: { id: job.id } });
   } catch (err) {

@@ -371,6 +371,9 @@ model Booking {
   requestRemindedAt DateTime?
   // Geheimer Token für Absage/Verschiebung per Link
   manageToken    String        @unique @default(nanoid(32))
+  // Fingerabdruck der Anfrage, aus der die Buchung entstand. Kommt dieselbe noch einmal, weil die Antwort verloren ging,
+  // entsteht kein zweiter Termin (siehe src/lib/bookOnce.ts)
+  requestKey     String?       @unique
   notes          String?       @db.Text
   // In dieser Sprache wurde gebucht, in ihr kommen auch die Mails
   language       Language      @default(DE)

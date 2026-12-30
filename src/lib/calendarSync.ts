@@ -1,7 +1,7 @@
 import type { Booking, Prisma } from "@prisma/client";
 import { IN_CALENDAR, at, note } from "@/lib/activity";
 import { appUrl } from "@/lib/appUrl";
-import { bookingsSharing, cleanupJobs, complete, movedJobs, type BookingDetails } from "@/lib/bookingEffects";
+import { begin, bookingsSharing, cleanupJobs, complete, movedJobs, type BookingDetails } from "@/lib/bookingEffects";
 import { forgetBusy } from "@/lib/busyCache";
 import { findCalendarEvent, placeOf } from "@/lib/calendar";
 import { demoCalendar } from "@/lib/calendarAccounts";
@@ -230,14 +230,19 @@ const settled = () => new UserError("Dieser Termin wurde inzwischen geändert. L
 /** Legt den Eintrag im Kalender noch einmal an. Kunde und Gäste erfahren, dass der Termin stattfindet. */
 export async function putBack(booking: BookingDetails) {
   if (booking.startTime <= new Date()) throw new UserError("Dieser Termin hat schon begonnen.");
-  const { calendarGoneAt, googleEventId } = booking;
-  const { count } = await db.booking.updateMany({
-    where: { ...sharing(booking), status: "CONFIRMED", googleEventId, calendarGoneAt: { not: null } },
-    data: { googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: booking.groupId ? calendarBusyUntil() : null },
+  const { calendarGoneAt, calendarGoneMailedAt, googleEventId, zoomMeetingId, meetingUrl } = booking;
+  const started = await db.$transaction(async (tx) => {
+    const { count } = await tx.booking.updateMany({
+      where: { ...sharing(booking), status: "CONFIRMED", googleEventId, calendarGoneAt: { not: null } },
+      data: { googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: booking.groupId ? calendarBusyUntil() : null },
+    });
+    if (!count) throw settled();
+    return begin(tx, booking, {
+      again: { googleEventId, calendarGoneAt: calendarGoneAt?.toISOString() ?? null, calendarGoneMailedAt: calendarGoneMailedAt?.toISOString() ?? null },
+      zoom: zoomMeetingId && meetingUrl ? { meetingId: zoomMeetingId, joinUrl: meetingUrl } : undefined,
+    });
   });
-  if (!count) throw settled();
-  const before = { googleEventId, calendarGoneAt, calendarGoneMailedAt: booking.calendarGoneMailedAt, calendarBusyUntil: null };
-  const restored = await complete({ ...booking }, { again: true, undo: () => db.booking.updateMany({ where: { ...sharing(booking), status: "CONFIRMED" }, data: before }) });
+  const restored = await complete({ ...booking }, started);
   // Der Meeting-Typ findet inzwischen woanders statt als bei Zoom
   if (booking.zoomMeetingId && restored.zoomMeetingId !== booking.zoomMeetingId) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, googleEventId: null }));
   return restored;

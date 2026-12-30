@@ -31,6 +31,13 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
   };
 }
 
+/** Kennung für Wiederholungen, siehe src/lib/bookOnce.ts. Der Entwurf des Standards setzt sie in Anführungszeichen, viele Programme lassen sie weg. */
+export function readIdempotencyKey(req: Request): string | null {
+  const key = req.headers.get("idempotency-key")?.trim().replace(/^"(.*)"$/, "$1");
+  if (key && key.length > 255) throw new CustomerError(() => "Der Idempotency-Key darf höchstens 255 Zeichen lang sein", 400);
+  return key || null;
+}
+
 export const noSuchBooking = () => NextResponse.json({ error: "Buchung nicht gefunden" }, { status: 404 });
 
 /** Antwort, wenn der Termin nicht bei dieser Person sein kann */

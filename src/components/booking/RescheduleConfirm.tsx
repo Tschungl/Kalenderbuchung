@@ -42,7 +42,7 @@ export function RescheduleConfirm({
   async function submit() {
     setBusy(true);
     setError(null);
-    const res = await postJson<Booked>(`/api/bookings/${token}/reschedule`, { start: new Date(start).toISOString(), host }, tx.movingFailed);
+    const res = await postJson<Booked>(`/api/bookings/${token}/reschedule`, { start: new Date(start).toISOString(), host }, tx.movingFailed, true);
     setBusy(false);
     if (res.ok) onDone(res.data);
     else setError({ text: res.error, taken: res.status === 409 });

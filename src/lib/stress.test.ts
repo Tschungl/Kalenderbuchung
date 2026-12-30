@@ -1,11 +1,13 @@
+import { AsyncLocalStorage } from "async_hooks";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CreatedEvent, EventChange, EventTime, NewEvent } from "./google";
 import type { IgnoredEvent } from "./ignoredEvent";
 
 /**
  * Belastungsprobe: Viele Kunden und Gastgeber buchen, verschieben, übergeben, bestätigen und sagen ab, alles zur selben
- * Zeit und auf wenigen Uhrzeiten. Der Kalender ist langsam und fällt ab und zu aus. Am Ende darf niemand doppelt belegt
- * und kein Kurs überfüllt sein, und in den Kalendern steht genau das, was gebucht ist.
+ * Zeit und auf wenigen Uhrzeiten. Der Kalender ist langsam und fällt ab und zu aus, und manche Buchung bricht mittendrin
+ * ab, als wäre die App abgestürzt. Am Ende darf niemand doppelt belegt und kein Kurs überfüllt sein, und in den Kalendern
+ * steht genau das, was gebucht ist.
  *
  * Länger und mit anderen Zufallszahlen: STRESS_STEPS=3000 STRESS_SEED=7 npx vitest run src/lib/stress.test.ts
  */
@@ -22,6 +24,8 @@ type Entry = { owner: string; people: string[]; summary: string; start: Date; en
 const calendar = new Map<string, Entry>();
 /** So oft schlägt ein Aufruf beim Kalender fehl. Bei der Hälfte davon kam er an, nur die Antwort ging verloren. */
 let failures = 0.06;
+/** Vorgänge, bei denen die App abstürzt, während sie auf den Kalender wartet: Sie enden nie */
+const doomed = new AsyncLocalStorage<boolean>();
 async function answer<T>(work: () => T): Promise<T> {
   // Meistens schnell, manchmal zäh: So kommt dem einen Vorgang alles Mögliche dazwischen
   await new Promise((resolve) => setTimeout(resolve, random() * (random() < 0.1 ? 90 : 10)));
@@ -40,12 +44,15 @@ google.getGoogleBusy.mockImplementation(({ userId }: Account, _ids: string[], fr
     ),
   ),
 );
-google.createGoogleEvent.mockImplementation(({ userId }: Account, _id: string, { summary, start, end, attendees, requestId: id }: NewEvent) =>
-  answer((): CreatedEvent => {
+google.createGoogleEvent.mockImplementation(async ({ userId }: Account, _id: string, { summary, start, end, attendees, requestId: id }: NewEvent) => {
+  const created = answer((): CreatedEvent => {
     calendar.set(id, { owner: userId, people: attendees.map((a) => a.email), summary, start, end, changedAt: new Date() });
     return { eventId: id, uid: `uid-${id}`, meetUrl: `https://meet.example/${id}` };
-  }),
-);
+  });
+  if (!doomed.getStore()) return created;
+  await created.catch(() => {});
+  return new Promise<never>(() => {});
+});
 google.updateGoogleEvent.mockImplementation((_account: Account, _id: string, eventId: string, { summary, time }: EventChange) =>
   answer(() => {
     const entry = calendar.get(eventId);
@@ -126,6 +133,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Belastungsprobe", async () => {
     // Der Abgleich tut so, als wären zehn Minuten vergangen: Er darf nichts ändern, was die App gerade selbst tut
     "Abgleich": [4, () => syncCalendars({ organizationId: f.org.id, now: new Date(Date.now() + 10 * 60_000) })],
   };
+  /** So oft stürzt dabei die App ab. Verschieben gehört nicht dazu, denn darauf wartet hier im selben Prozess noch jemand. */
+  const CRASHES = 0.08;
+  const crashing = ["Kunde bucht", "Team trägt ein", "Zusage"];
   const lots = Object.keys(ACTIONS).flatMap((name) => Array<string>(ACTIONS[name][0]).fill(name));
 
   beforeAll(async () => {
@@ -154,6 +164,11 @@ describe.skipIf(!process.env.DATABASE_URL)("Belastungsprobe", async () => {
     const lane = async () => {
       while (left-- > 0) {
         const name = pick(lots);
+        if (crashing.includes(name) && random() < CRASHES) {
+          doomed.run(true, () => void ACTIONS[name][1]().catch(() => {}));
+          count["Absturz"] = (count["Absturz"] ?? 0) + 1;
+          continue;
+        }
         try {
           await ACTIONS[name][1]();
           count[name] = (count[name] ?? 0) + 1;
@@ -176,7 +191,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Belastungsprobe", async () => {
 
     const bookings = await db.booking.findMany({ where: { organizationId: f.org.id }, include: { attendees: true, eventType: true }, orderBy: [{ startTime: "asc" }, { id: "asc" }] });
     const open = bookings.filter((b) => b.status === "CONFIRMED" || b.status === "PENDING");
-    expect(open.length).toBeGreaterThan(5);
+    expect(open.length).toBeGreaterThan(2);
     const title = (b: (typeof open)[number]) => `${b.eventType.title} ${b.id} ${b.status} ${b.startTime.toISOString()} bei ${b.hostId}`;
 
     // Niemand ist doppelt belegt. Nur die Anfrage, einen Termin zu verschieben, darf mit ihm selbst zusammenfallen.

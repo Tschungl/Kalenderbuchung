@@ -167,6 +167,17 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     expect(await confirmed(et.id)).toHaveLength(1);
   });
 
+  it("liefert denselben Termin, wenn derselbe Wunsch zum Verschieben noch einmal ankommt", async () => {
+    const et = await load((await f.eventType()).id);
+    const old = await createBooking(et, { ...customer, start: inDays(8, "14:00") });
+    mail.sendMail.mockClear();
+    const again = () => rescheduleBooking(old.manageToken, inDays(8, "15:00"));
+    const moved = [...(await Promise.all([again(), again()])), await again()];
+    expect(new Set(moved.map((b) => b.id)).size).toBe(1);
+    expect((await confirmed(et.id)).map((b) => b.id)).toEqual([moved[0].id]);
+    expect(mail.sendMail).toHaveBeenCalledTimes(2);
+  });
+
   it("behält den alten Termin, wenn der neue nicht in den Kalender kommt", async () => {
     const et = await load((await f.eventType()).id);
     const old = await createBooking(et, { ...customer, start: inDays(9, "09:00") });

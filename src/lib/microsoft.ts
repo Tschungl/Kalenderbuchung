@@ -175,7 +175,12 @@ export async function createMicrosoftEvent(account: Account, calendarId: string,
         transactionId: event.requestId,
       }),
     });
-  const created = await create(event.withMeet).catch((err) => {
+  const existing = async () => {
+    const id = await findLostMicrosoftEvent(account, calendarId, event.requestId, event.start, event.end);
+    return id && graph<GraphEvent>(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(id)}?$select=id,iCalUId,onlineMeeting`);
+  };
+  const before = event.resumed && (await existing());
+  const created = before || await create(event.withMeet).catch(async (err) => {
     // Bleibt die Antwort aus, legt Microsoft beim zweiten Versuch mit derselben `transactionId` nichts doppelt an
     if (inDoubt(err)) return create(event.withMeet);
     // Private Microsoft-Konten können keine Teams-Besprechungen anlegen: dann ohne Online-Meeting

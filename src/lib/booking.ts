@@ -4,6 +4,7 @@ import { at, noteBooking } from "@/lib/activity";
 import { collides, isFull, rankRoundRobin } from "@/lib/availability";
 import {
   BOOKING_DETAILS,
+  begin,
   closeMoveRequests,
   complete,
   hostsOf,
@@ -13,6 +14,7 @@ import {
   settle,
   unchanged,
   type BookingDetails,
+  type Started,
 } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
@@ -32,6 +34,7 @@ import { isGroup, seatsLeft } from "@/lib/seats";
 import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, onlyAt, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
+import { finishNow } from "@/lib/unfinished";
 import { wishAfterMove, type Wish } from "@/lib/wish";
 
 export type BookingRequest = {
@@ -82,6 +85,8 @@ type CreateOptions = Pick<Wish, "hostWished"> & {
   movedBy?: Actor;
   /** Serie, mit der er entsteht. Mails dazu gehen erst raus, wenn alle Termine feststehen (siehe src/lib/series.ts). */
   seriesId?: string;
+  /** Fingerabdruck der Anfrage, siehe src/lib/bookOnce.ts */
+  requestKey?: string;
 };
 
 export async function createBooking(et: LoadedEventType, req: BookingRequest, opts: CreateOptions = {}) {
@@ -89,12 +94,12 @@ export async function createBooking(et: LoadedEventType, req: BookingRequest, op
 }
 
 /** Bucht mit den Antworten auf die Fragen des Gastgebers, so wie sie aus Formular und REST-API kommen. */
-export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, wish: Wish = {}) {
+export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, opts: Wish & Pick<CreateOptions, "requestKey"> = {}) {
   const intake = parseIntake(et.intake);
-  if (!intakeActive(intake)) return book(et, req, wish);
+  if (!intakeActive(intake)) return book(et, req, opts);
   const { answers, participants } = collectAnswers(intake, input);
   // Wer auf eine Frage hin genannt wird, zählt nicht zu den Gästen, die Kunden von sich aus mitbringen dürfen
-  return book(et, { ...req, guests: [...req.guests, ...participants] }, { ...wish, answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
+  return book(et, { ...req, guests: [...req.guests, ...participants] }, { ...opts, answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
 }
 
 /**
@@ -140,19 +145,8 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
       if (late && late !== "full") return late;
       continue;
     }
-    const { booking, jobIds } = reserved;
-    if (!asRequest) {
-      return complete(booking, {
-        replaces,
-        by: opts.enteredBy ?? opts.movedBy,
-        inSeries: !!opts.seriesId,
-        undo: () =>
-          db.$transaction([
-            db.booking.delete({ where: { id: booking.id } }),
-            ...(replaces ? [db.booking.update({ where: { id: replaces.id }, data: { status: "CONFIRMED", cancelledAt: null } })] : []),
-          ]),
-      });
-    }
+    const { booking, started, jobIds = [] } = reserved;
+    if (started) return complete(booking, started, { replaces });
     await runSoon(jobIds);
     return booking;
   }
@@ -174,7 +168,7 @@ type Request = Omit<BookingRequest, "guests"> & { guests: Guest[]; end: Date };
 type ReserveOptions = CreateOptions & { replaces?: BookingDetails; asRequest: boolean; /** Eröffnet einen Gruppentermin */ group: boolean };
 
 /** Was an einer neuen Buchung vom Kunden kommt, unabhängig von Zeit und Gastgeber */
-const contents = (et: LoadedEventType, req: Request, { replaces, answers, enteredBy, seriesId }: Pick<ReserveOptions, "replaces" | "answers" | "enteredBy" | "seriesId">) =>
+const contents = (et: LoadedEventType, req: Request, { replaces, answers, enteredBy, seriesId, requestKey }: Pick<ReserveOptions, "replaces" | "answers" | "enteredBy" | "seriesId" | "requestKey">) =>
   ({
     organizationId: et.organizationId,
     eventTypeId: et.id,
@@ -183,6 +177,7 @@ const contents = (et: LoadedEventType, req: Request, { replaces, answers, entere
     rescheduledFromId: replaces?.id,
     enteredById: enteredBy?.userId ?? replaces?.enteredById,
     seriesId: seriesId ?? replaces?.seriesId,
+    requestKey,
     intakeAnswers: answers,
     followUpAllowed: req.followUpAllowed,
     attendees: {
@@ -238,12 +233,15 @@ async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { r
   }
 }
 
+/** Eine feste Buchung muss danach noch in den Kalender (`started`), bei einer Anfrage gehen nur die Mails raus. */
+type Reserved = { booking: BookingDetails; started?: Started; jobIds?: number[] };
+
 /** Trägt die Buchung ein, wenn die Zeit bei allen Gastgebern noch frei ist. Liefert sonst null. */
 async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, opts: ReserveOptions) {
   const { replaces, asRequest, group } = opts;
   const [hostId, ...coHostIds] = hostIds;
   const time = { startTime: req.start, endTime: req.end, hostId, coHostIds, hostWished: !!opts.hostWished };
-  return transactionInTurn(group ? et.id : hostId, async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
+  return transactionInTurn(group ? et.id : hostId, async (tx): Promise<Reserved | null> => {
     // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ
     await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds);
     if (group) {
@@ -268,7 +266,7 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
           },
           include: BOOKING_DETAILS,
         });
-    if (!asRequest) return { booking, jobIds: [] };
+    if (!asRequest) return { booking, started: await begin(tx, booking, { replacesId: replaces?.id, by: opts.enteredBy ?? opts.movedBy, inSeries: !!opts.seriesId || undefined }) };
     const current = await originalOf(booking, tx);
     const jobs = [
       ...mailJobs(booking, await hostsOf(booking, tx), { type: "requested", previousStart: current?.startTime }),
@@ -384,14 +382,29 @@ type MoveOptions = {
 
 /**
  * Verschiebt eine Buchung: Die neue ersetzt die alte in einem Schritt, mit allen Prüfungen.
- * Klappt das nicht, bleibt die alte bestehen.
+ * Klappt das nicht, bleibt die alte bestehen. Kommt derselbe Wunsch noch einmal, weil die Antwort verloren ging, wartet
+ * er auf den ersten und liefert dasselbe Ergebnis.
  */
-export async function rescheduleBooking(manageToken: string, newStart: Date, { by, byTeam = !!by, anyTime = false, host }: MoveOptions = {}) {
+export function rescheduleBooking(manageToken: string, newStart: Date, options: MoveOptions = {}) {
+  return inTurn(`verschieben ${manageToken}`, () => move(manageToken, newStart, options));
+}
+
+/** Schon auf diese Zeit verschoben, oder Kunden haben das schon angefragt */
+const movedTo = (old: BookingDetails, start: Date, byTeam: boolean) =>
+  db.booking.findFirst({ where: { rescheduledFromId: old.id, startTime: start, status: { in: byTeam ? ["CONFIRMED"] : ["CONFIRMED", "PENDING"] } }, include: BOOKING_DETAILS });
+
+async function move(manageToken: string, newStart: Date, { by, byTeam = !!by, anyTime = false, host }: MoveOptions) {
   const old = await findByToken(manageToken);
   if (!old) throw new CustomerError((tx) => tx.bookingNotFound, 404);
+  const before = await movedTo(old, newStart, byTeam);
+  if (before) return finishNow(before);
   if (isOver(old)) throw new CustomerError((tx) => tx.bookingCancelled, 409);
   if (old.startTime < new Date()) throw new CustomerError((tx) => tx.bookingOver);
-  if (old.startTime.getTime() === newStart.getTime()) throw new CustomerError((tx) => tx.sameTime);
+  if (old.startTime.getTime() === newStart.getTime()) {
+    // Eine offene Anfrage behält beim Ändern ihren Link, hier kommt also derselbe Wunsch noch einmal an
+    if (old.status === "PENDING" && !byTeam) return old;
+    throw new CustomerError((tx) => tx.sameTime);
+  }
   if (!byTeam && old.status === "CONFIRMED") checkDeadline(old);
   const et = await loadEventTypeOf(old, { forTeam: anyTime });
   if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);

@@ -109,7 +109,7 @@ export async function moveGroup(booking: BookingDetails, start: Date, by: Actor)
     if (place && !inCalendar) {
       // Den Eintrag hat jemand gelöscht. Das Zoom-Meeting gibt es noch, es gilt auch zur neuen Zeit.
       const zoom = booking.zoomMeetingId && booking.meetingUrl ? { meetingId: booking.zoomMeetingId, joinUrl: booking.meetingUrl } : undefined;
-      entry = await enterInCalendar({ ...booking, startTime: start, endTime: end }, zoom);
+      entry = await enterInCalendar({ ...booking, startTime: start, endTime: end }, { zoom });
     }
     jobIds = await db.$transaction(async (tx) => {
       await lock(tx, eventTypeId);

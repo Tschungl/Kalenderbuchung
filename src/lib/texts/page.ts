@@ -12,6 +12,7 @@ const DE = {
   email: "E-Mail",
   tryAgain: "Erneut versuchen",
   noConnection: "Keine Verbindung. Bitte Internetverbindung prüfen und erneut versuchen.",
+  nothingTwice: "Doppelt gebucht wird dabei nichts.",
   notWorked: "Das hat nicht geklappt. Bitte erneut versuchen.",
 
   // Übersicht und Fußzeile
@@ -223,6 +224,7 @@ const EN: PageTexts = {
   email: "Email",
   tryAgain: "Try again",
   noConnection: "No connection. Please check your internet connection and try again.",
+  nothingTwice: "You won’t be booked twice.",
   notWorked: "That didn’t work. Please try again.",
 
   bookWith: (org) => `Book an appointment with ${org}`,

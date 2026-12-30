@@ -57,6 +57,17 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     expect((await post(booking)).status).toBe(409);
   });
 
+  it("bucht nur einmal, wenn dasselbe Formular mehrmals ankommt", async () => {
+    const form = { ...booking, start: new Date(day.getTime() + 86400_000).toISOString(), key: "0123456789abcdef0123456789abcdef" };
+    const tokens = await Promise.all([post(form), post(form), post(form, "198.51.100.2")].map(async (res) => (await (await res).json()).manageToken));
+    expect(tokens[0]).toMatch(/^[\w-]{24,}$/);
+    expect(tokens).toEqual([tokens[0], tokens[0], tokens[0]]);
+    // Jemand anderes oder ein neues Formular: Die Zeit ist vergeben
+    expect((await post({ ...form, email: `lea-${suffix}@example.com` })).status).toBe(409);
+    expect((await post({ ...form, key: "fedcba9876543210fedcba9876543210" })).status).toBe(409);
+    expect((await post({ ...form, key: "kurz" })).status).toBe(400);
+  });
+
   it("antwortet und schreibt in der Sprache, die der Kunde gerade sieht", async () => {
     const cancel = await import("./bookings/[token]/cancel/route");
     const send = (query: string, change: object, headers = {}) =>
