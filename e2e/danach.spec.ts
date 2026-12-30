@@ -1,5 +1,6 @@
 import { NO_FOLLOW_UP } from "@/lib/followUp";
 import { db } from "@/lib/db";
+import { inDays } from "@/test/fixtures";
 import { chooseDay, chooseTime, expect, fillContact, test } from "./support/world";
 
 const NOTE = "Der Eingang ist im Hof, Türcode 4711.\nAnfahrt: https://www.firma.example/anfahrt";
@@ -68,7 +69,7 @@ test("Kunden sehen Hinweise nach der Buchung und bekommen nur mit Zustimmung ein
   await expect(page.getByText(`Nach dem Termin bekommen Sie einmal eine E-Mail von ${world.org.name}.`)).toBeVisible();
 
   // Max stimmt nicht zu
-  await world.book(page, type.slug, "max", new Date(Date.now() + 40 * 86_400_000 - (Date.now() % 86_400_000) + 9 * 3_600_000));
+  await world.book(page, type.slug, "max", inDays(40, "09:00"));
   await db.booking.updateMany({ where: { organizationId: world.org.id }, data: { startTime: minutesAgo(100), endTime: minutesAgo(70) } });
   await world.runBackground();
   await world.runBackground();
@@ -119,7 +120,7 @@ test("Nach der Buchung geht es auf der Seite des Gastgebers weiter, auch nach ei
 
 test("Wer nicht erschienen ist, lässt sich vermerken und wieder zurücknehmen", async ({ page, world }) => {
   const type = await world.eventType();
-  const { booking, email } = await world.book(page, type.slug, "erika", new Date(Date.now() + 40 * 86_400_000 - (Date.now() % 86_400_000) + 9 * 3_600_000));
+  const { booking, email } = await world.book(page, type.slug, "erika", inDays(40, "09:00"));
   await world.signIn(page);
   const menu = page.getByRole("button", { name: /Weitere Aktionen: Beratung mit erika/ });
   await page.goto("/dashboard/bookings");
