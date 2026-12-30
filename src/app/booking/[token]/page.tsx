@@ -8,6 +8,7 @@ import { OrgMark } from "@/components/OrgMark";
 import { CalendarLinks } from "@/components/booking/CalendarLinks";
 import { FollowUpStop } from "@/components/booking/FollowUpStop";
 import { HostNote } from "@/components/booking/HostNote";
+import { VideoLink } from "@/components/booking/VideoLink";
 import { bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
 import { BOOKING_DETAILS } from "@/lib/bookingEffects";
@@ -21,6 +22,7 @@ import { formatDateTime } from "@/lib/mail";
 import { privateMetadata } from "@/lib/orgPage";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { lacksLink } from "@/lib/videoLink";
 
 type Props = { params: Promise<{ token: string }> };
 
@@ -116,12 +118,7 @@ export default async function ManageBookingPage({ params }: Props) {
               <p className="mt-1 text-sm text-soft">{tx.validUntilConfirmed} {linkTo(tx.viewRequest)}</p>
             </div>
           )}
-          {booking.meetingUrl && confirmed && (
-            <p>
-              <span className="block text-sm font-semibold">{tx.videoLink}</span>
-              <a href={booking.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{booking.meetingUrl}</a>
-            </p>
-          )}
+          {confirmed && <VideoLink url={booking.meetingUrl} from={upcoming && lacksLink(booking) ? host.name ?? org.name : null} />}
           {confirmed && upcoming && et.customerNote && <HostNote>{et.customerNote}</HostNote>}
           {confirmed && upcoming && <CalendarLinks links={calendarLinks(booking)} />}
           {answers.length > 0 && open && (

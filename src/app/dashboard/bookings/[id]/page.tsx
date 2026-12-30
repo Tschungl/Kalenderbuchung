@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/mail";
 import { storable } from "@/lib/security/input";
 import { seriesOf } from "@/lib/series";
 import { accessOf, mayEdit, requireMember } from "@/lib/session";
+import { lacksLink } from "@/lib/videoLink";
 import { dayInZone, formatTime } from "@/lib/zone";
 
 export const metadata = { title: "Termin" };
@@ -100,6 +101,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
         <dl className="grid gap-x-8 gap-y-4 border-t border-line pt-5 [overflow-wrap:anywhere] sm:grid-cols-2">
           {after && <Detail label={after.status === "PENDING" ? "Andere Zeit angefragt" : "Verschoben auf"}>{other(after)}</Detail>}
           {before && <Detail label={pending ? "Gilt bis zur Zusage" : "Verschoben, vorher"}>{other(before)}</Detail>}
+          {upcoming && !pending && lacksLink(booking) && <Detail label="Videokonferenz">Es gibt noch keinen Link. Bitte schick ihn selbst.</Detail>}
           <CustomerFacts booking={booking} info={info} />
           <Detail label="Gebucht am">{formatDateTime(booking.createdAt, timeZone)}</Detail>
         </dl>
