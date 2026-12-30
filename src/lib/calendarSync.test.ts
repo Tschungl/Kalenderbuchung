@@ -102,6 +102,8 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     expect(mailTo("kundin@example.com")[0][1]).toContain("Verschoben");
     expect(mailTo("gast@example.com")[0][2]).not.toContain("separaten Mail");
     expect(mailTo(f.hosts[0].email)[0][2]).toContain("im Kalender verschoben");
+    const { readActivity } = await import("@/lib/activity");
+    expect(await readActivity({ bookingId: booking.id }, 10, "UTC")).toMatchObject([{ userId: null, who: "Im Kalender", text: expect.stringMatching(/^wurde der Termin vom .+ um 10:00 Uhr auf den .+ um 15:00 Uhr verschoben$/) }]);
     expect(await hooks()).toEqual([
       expect.objectContaining({ event: "booking.rescheduled", data: { from: { id: booking.id, start: booking.startTime.toISOString() }, to: { id: booking.id, start: inDays(1, "15:00").toISOString() } } }),
     ]);

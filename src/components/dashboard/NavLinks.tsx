@@ -28,7 +28,7 @@ const MORE: Item[] = [
 const OPERATOR: Item = { href: "/dashboard/betrieb", label: "Betrieb", icon: "server" };
 
 /** Seiten, die zu einem Menüpunkt gehören, obwohl ihre Adresse anders beginnt */
-const ALSO: Record<string, string> = { "/dashboard": "/dashboard/event-types", "/dashboard/availability": "/dashboard/abwesenheit" };
+const ALSO: Record<string, string> = { "/dashboard": "/dashboard/event-types", "/dashboard/availability": "/dashboard/abwesenheit", "/dashboard/settings": "/dashboard/protokoll" };
 const isActive = (pathname: string, href: string) =>
   (href === "/dashboard" ? pathname === href : pathname.startsWith(href)) || (href in ALSO && pathname.startsWith(ALSO[href]));
 

@@ -3,6 +3,7 @@ import { Fact, Facts } from "@/components/Facts";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
+import { editorOf } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 
 const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
@@ -48,11 +49,14 @@ export default async function ApprovalPage({
       </main>
     );
   }
-  const hostTz = neg.eventType.hosts[0]?.user.timeZone ?? "Europe/Berlin";
+  const { organizationId, eventType: { hosts } } = neg;
+  const [hostId, ...coHostIds] = hosts.map((h) => h.userId);
+  const hostTz = hosts[0]?.user.timeZone ?? "Europe/Berlin";
 
   async function decide(approve: boolean) {
     "use server";
-    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve)}`);
+    const by = await editorOf({ organizationId, hostId, coHostIds });
+    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve, by ?? undefined)}`);
   }
 
   return (

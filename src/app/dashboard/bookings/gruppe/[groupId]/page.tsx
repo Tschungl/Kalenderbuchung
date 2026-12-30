@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { History } from "@/components/dashboard/ActivityList";
 import { BookingMenu } from "@/components/dashboard/BookingMenu";
 import { BookingRow, groupLinks } from "@/components/dashboard/BookingRow";
 import { Changed, Done } from "@/components/dashboard/Changed";
@@ -6,7 +7,8 @@ import { GoneEntry } from "@/components/dashboard/GoneEntry";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { ROW_DETAILS } from "@/lib/bookingFilter";
+import { readActivity } from "@/lib/activity";
+import { MAX_ROWS, ROW_DETAILS } from "@/lib/bookingFilter";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
@@ -52,7 +54,10 @@ export default async function GroupPage({ params, searchParams }: Props) {
   const { eventType, startTime, endTime } = session;
   const { eingetragen, verschoben } = await searchParams;
   const changed = coming.find((b) => b.id === (eingetragen ?? verschoben));
-  const coHosts = session.coHostIds.length ? await db.user.findMany({ where: { id: { in: session.coHostIds } }, select: { name: true, email: true }, orderBy: { id: "asc" } }) : [];
+  const [history, coHosts] = await Promise.all([
+    readActivity({ bookingId: groupId }, MAX_ROWS, user.timeZone),
+    session.coHostIds.length ? db.user.findMany({ where: { id: { in: session.coHostIds } }, select: { name: true, email: true }, orderBy: { id: "asc" } }) : [],
+  ]);
   const hosts = [session.host, ...coHosts].map((h) => h.name ?? h.email).join(", ");
   const rest = bookings.filter((b) => b.status !== "CONFIRMED");
   const taken = coming.reduce((sum, b) => sum + seatsOf(b), 0);
@@ -141,6 +146,7 @@ export default async function GroupPage({ params, searchParams }: Props) {
           <div className="card mt-2 divide-y divide-line p-0">{rest.map(row)}</div>
         </details>
       )}
+      <History entries={history} timeZone={user.timeZone} />
     </div>
   );
 }

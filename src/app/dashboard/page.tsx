@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { BookingRow, groupBookingsByDay } from "@/components/dashboard/BookingRow";
+import { BookingRow } from "@/components/dashboard/BookingRow";
 import { EventTypeMenu } from "@/components/dashboard/EventTypeMenu";
 import { FirstSteps } from "@/components/dashboard/FirstSteps";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
@@ -15,7 +15,7 @@ import { earliestStart } from "@/lib/availability";
 import { durationRange } from "@/lib/bookable";
 import { ROW_DETAILS, openRequests, visibleBookings } from "@/lib/bookingFilter";
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
-import { addDays, formatPeriod } from "@/lib/calendarGrid";
+import { addDays, daysOf, formatPeriod } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { countAppointments } from "@/lib/group";
 import { failedJobs } from "@/lib/jobs";
@@ -230,10 +230,10 @@ function OpenSection({ title, bookings, more, ...rows }: Bookings & { title: str
 
 /** Eigene Termine nach Tagen, in einer gemeinsamen Karte */
 function DayGroups({ bookings, timeZone, ...options }: Bookings & { details?: boolean }) {
-  return groupBookingsByDay(bookings, timeZone).map((g) => (
-    <div key={g.day} className="border-line [&+&]:border-t">
-      <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>
-      {g.bookings.map((b) => <BookingRow key={b.id} booking={b} timeZone={timeZone} {...options} editable />)}
+  return daysOf(bookings, (b) => b.startTime, timeZone).map(({ day, label, items }) => (
+    <div key={day} className="border-line [&+&]:border-t">
+      <p className="px-5 pt-4 text-sm font-semibold text-muted">{label}</p>
+      {items.map((b) => <BookingRow key={b.id} booking={b} timeZone={timeZone} {...options} editable />)}
     </div>
   ));
 }

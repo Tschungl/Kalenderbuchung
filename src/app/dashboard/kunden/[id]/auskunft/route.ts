@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { note } from "@/lib/activity";
 import { customerReport } from "@/lib/customerReport";
 import { findCustomer } from "@/lib/customers";
 import { downloadBlocked, fileResponse } from "@/lib/download";
@@ -15,5 +16,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { timeZone } = ctx.user;
   // Die Kennung am Anfang zeigt älteren Windows-Programmen, dass Umlaute als UTF-8 folgen
   const report = `\uFEFF${await customerReport(ctx.org, customer, timeZone)}`;
+  await note(ctx.org.id, ctx.user, { area: "kunden", text: "hat die Auskunft über einen Kunden heruntergeladen" });
   return fileResponse(report, { name: `auskunft-${dayInZone(Date.now(), timeZone)}.txt`, type: "text/plain" });
 }

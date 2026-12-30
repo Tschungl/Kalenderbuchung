@@ -1,7 +1,5 @@
-"use client";
-
+import { AutoSelect } from "@/components/ui/AutoSelect";
 import { SearchField } from "@/components/ui/SearchField";
-import { Select } from "@/components/ui/Select";
 
 type Props = {
   /** Was sonst in der Adresse steht und beim Filtern so bleibt */
@@ -19,10 +17,10 @@ export function BookingFilter({ keep, host, hosts, everyone = "Alle Gastgeber", 
     <form className="flex min-w-0 flex-1 basis-72 gap-2 sm:justify-end" action="/dashboard/bookings">
       {Object.entries(keep).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       {hosts.length > 0 && (
-        <Select name="host" defaultValue={host} aria-label="Gastgeber" className="w-40 shrink-0" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+        <AutoSelect name="host" defaultValue={host} aria-label="Gastgeber" className="w-40 shrink-0">
           <option value="">{everyone}</option>
           {hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-        </Select>
+        </AutoSelect>
       )}
       {query !== undefined && <SearchField defaultValue={query} className="flex-1 sm:max-w-56" />}
     </form>

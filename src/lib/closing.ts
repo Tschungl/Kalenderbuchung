@@ -1,3 +1,4 @@
+import { forgetAddress } from "@/lib/activity";
 import { hostedBy } from "@/lib/bookingFilter";
 import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
@@ -58,6 +59,8 @@ export async function deleteAccount(userId: string) {
     }
     await tx.eventTypeHost.deleteMany({ where: { userId } });
     await tx.membership.deleteMany({ where: { userId, organizationId: { in: shared.map((o) => o.id) } } });
+    const { email } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+    if (email) await forgetAddress(tx, email);
   });
   for (const org of alone) await deleteOrganization(org.id);
   // Zugriffe bei Google und Zoom zurückgeben. Klappt das nicht, sind die Zugangsdaten hier trotzdem weg.

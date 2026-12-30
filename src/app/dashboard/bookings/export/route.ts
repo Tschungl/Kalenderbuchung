@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { note } from "@/lib/activity";
 import { bookingTable } from "@/lib/bookingExport";
 import { bookingsWhere, readBookingFilter } from "@/lib/bookingFilter";
 import { downloadBlocked, fileResponse } from "@/lib/download";
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
       await rows.return();
     },
   });
+  await note(org.id, user, { area: "kunden", text: "hat Buchungen als Tabelle heruntergeladen" });
   const name = `buchungen-${filter.view}-${dayInZone(Date.now(), user.timeZone)}.csv`;
   return fileResponse(body, { name, type: "text/csv" });
 }

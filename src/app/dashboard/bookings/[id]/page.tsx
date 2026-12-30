@@ -1,10 +1,12 @@
 import { notFound, redirect } from "next/navigation";
+import { History } from "@/components/dashboard/ActivityList";
 import { BookingActions, CustomerFacts, Detail, StatusBadges, readBooking } from "@/components/dashboard/BookingRow";
 import { GoneEntry } from "@/components/dashboard/GoneEntry";
 import { SeriesCard } from "@/components/dashboard/SeriesCard";
 import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { historyOf } from "@/lib/activity";
 import { ROW_DETAILS, visibleBookings } from "@/lib/bookingFilter";
 import { bookingPath } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
@@ -22,6 +24,7 @@ export const metadata = { title: "Termin" };
 export default async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMember();
   const { user, membership, loneHost } = ctx;
+  const { timeZone } = user;
   const id = storable((await params).id);
   const booking = await db.booking.findFirst({ where: { AND: [visibleBookings(accessOf(ctx)), { OR: [{ id }, { groupId: id }] }] }, include: ROW_DETAILS });
   if (!booking) notFound();
@@ -29,13 +32,13 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
   const { startTime, endTime, eventType, coHostIds, rescheduledFromId, seriesId } = booking;
   const neighbour = { select: { id: true, startTime: true, status: true } } as const;
-  const [series, coHosts, before, after] = await Promise.all([
+  const [history, series, coHosts, before, after] = await Promise.all([
+    historyOf(id, timeZone),
     seriesId ? seriesOf(accessOf(ctx), seriesId) : [],
     coHostIds.length ? db.user.findMany({ where: { id: { in: coHostIds } }, select: { name: true, email: true }, orderBy: { id: "asc" } }) : [],
     rescheduledFromId ? db.booking.findUnique({ where: { id: rescheduledFromId }, ...neighbour }) : null,
     db.booking.findFirst({ where: { rescheduledFromId: id, status: { not: "DECLINED" } }, orderBy: { createdAt: "desc" }, ...neighbour }),
   ]);
-  const { timeZone } = user;
   const editable = mayEdit(booking, user.id, membership.role);
   const info = readBooking(booking, { timeZone, editable });
   const { customer, name, pending, over, upcoming, changeable, gone, label, customerPath } = info;
@@ -103,6 +106,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
         {customer && <p className="text-sm"><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></p>}
       </div>
       {series.length > 1 && <SeriesCard bookings={series} current={id} title={`Serie mit ${series.length} Terminen`} label={`${eventType.title} mit ${name}`} timeZone={timeZone} editable={editable} />}
+      <History entries={history} timeZone={timeZone} />
     </div>
   );
 }

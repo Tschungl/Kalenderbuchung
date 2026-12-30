@@ -323,6 +323,26 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     const after = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
     expect(after.status).toBe("BOOKED");
     expect(await db.booking.count({ where: { hostId: userId, status: "CONFIRMED" } })).toBe(1);
+    const { readActivity } = await import("@/lib/activity");
+    const entries = await readActivity({ bookingId: after.bookingId }, 10, "UTC");
+    expect(entries).toMatchObject([{ who: "Jemand mit dem Link aus der E-Mail", text: expect.stringMatching(/^hat die Ausnahmezeit am .+ freigegeben$/) }]);
+  });
+
+  it("lehnt eine Ausnahmezeit ab und hält fest, wer es war", async () => {
+    const { decideApproval } = await import("./approval");
+    const { readActivity } = await import("@/lib/activity");
+    const { sendMail } = await import("@/lib/mail");
+    const { eventTypeId } = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
+    const approvalToken = `nein-${suffix}`;
+    const customer = { customerName: "Kim", customerEmail: `kim3-${suffix}@example.com`, timeZone: "Europe/Berlin" };
+    await db.negotiation.create({ data: { organizationId: orgId, eventTypeId, ...customer, status: "AWAITING_APPROVAL", approvalToken, pendingStart: new Date(`${monday}T20:00:00Z`) } });
+    vi.mocked(sendMail).mockClear();
+    expect(await decideApproval(approvalToken, false, { userId, name: "Mia" })).toBe("abgelehnt");
+    expect(await decideApproval(approvalToken, false, { userId, name: "Mia" })).toBe("erledigt");
+    expect(vi.mocked(sendMail).mock.calls.map(([to]) => to)).toEqual([customer.customerEmail]);
+    const [entry, before] = await readActivity({ organizationId: orgId, text: { contains: "Ausnahmezeit" } }, 10, "UTC");
+    expect(entry).toMatchObject({ userId, text: expect.stringMatching(/ um 20:00 Uhr abgelehnt$/), bookingId: null });
+    expect(before.text).toContain("freigegeben");
   });
 
   it("stellt nur eine Anfrage, wenn der Gastgeber jeden Termin bestätigen möchte", async () => {

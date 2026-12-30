@@ -137,6 +137,13 @@ async function fill(world: World) {
     data: { ...customer, status: "AWAITING_APPROVAL", approvalToken: `freigabe-${world.org.slug}`, pendingStart: inDays(6, "19:00"), pendingReason: "Arbeitet tagsüber", transcript: talk },
   });
   await db.negotiation.create({ data: { ...customer, status: "BOOKED", bookingId: booking.id, transcript: talk.slice(0, 3) } });
+  const [organizationId, userId] = [world.org.id, world.hosts[0].id];
+  await db.activity.createMany({
+    data: [
+      { organizationId, userId, area: "termine", text: `hat den Termin am {${inDays(3, "10:00").toISOString()}} von {0} an {0} übergeben`, people: [userId], bookingId: booking.id },
+      { organizationId, actor: "Ein anderes Programm", area: "termine", text: "hat den Termin für alle verschoben", bookingId: groupId },
+    ],
+  });
   return { type, booking, request, course, groupId, waiting };
 }
 
@@ -210,7 +217,7 @@ test.describe("Adresse ohne Seite", () => {
 });
 
 const DAY = inDays(3, "10:00").toISOString().slice(0, 10);
-const DASHBOARD = ["", "/bookings", `/bookings?zeit=woche&ab=${DAY}`, `/bookings?zeit=woche&ab=${DAY}&host=ich`, "/bookings/…", `/abwesenheit?von=${DAY}&bis=2027-03-31`, "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/integrationen/schnittstelle", "/settings", "/betrieb", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
+const DASHBOARD = ["", "/bookings", `/bookings?zeit=woche&ab=${DAY}`, `/bookings?zeit=woche&ab=${DAY}&host=ich`, "/bookings/…", `/abwesenheit?von=${DAY}&bis=2027-03-31`, "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/integrationen/schnittstelle", "/settings", "/protokoll", "/betrieb", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben

@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { absentPerson, blockDays, mayBlock, readChoices, releaseDays, settle, todayOf } from "@/lib/absence";
-import { readDays, report } from "@/lib/absencePlan";
+import { periodText, readDays, report } from "@/lib/absencePlan";
+import { TYPE_FIELDS, at, changes, note, noteBooking } from "@/lib/activity";
 import { renamed } from "@/lib/addresses";
+import { readHours } from "@/lib/bookable";
 import { db } from "@/lib/db";
 import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
 import { UserError, formAction } from "@/lib/formAction";
@@ -13,10 +15,13 @@ import { cancelBooking } from "@/lib/booking";
 import { enterBooking, moveBooking } from "@/lib/entry";
 import { findAppointment } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
+import { readFollowUp } from "@/lib/followUp";
 import { groupPath } from "@/lib/group";
 import { cancelGroup } from "@/lib/groupActions";
 import { handOver } from "@/lib/handover";
+import { parseIntake } from "@/lib/intake";
 import { retryJob } from "@/lib/jobs";
+import { parseRules } from "@/lib/negotiation/rules";
 import { setNoShow } from "@/lib/noShow";
 import { take } from "@/lib/security/rateLimit";
 import { cancelFollowing } from "@/lib/series";
@@ -37,18 +42,22 @@ async function checkSlug(orgId: string, slug: string, ownId?: string) {
 }
 
 export const createEventType = formAction(async (formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const { data, hosts } = parseEventTypeForm(formData);
   await checkHosts(org.id, hosts);
   await checkSlug(org.id, data.slug);
   await db.eventType.create({ data: { ...data, organizationId: org.id, hosts: { create: hosts } } });
+  await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${data.title}“ angelegt` });
   revalidatePath("/dashboard");
   redirect("/dashboard");
 });
 
+type Host = { userId: string; required: boolean; weight: number };
+const inOrder = (hosts: Host[]) => hosts.map(({ userId, required, weight }) => ({ userId, required, weight })).sort((a, b) => a.userId.localeCompare(b.userId));
+
 export const updateEventType = formAction(async (id: string, formData: FormData) => {
-  const { org } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { slug: true, oldSlugs: true } });
+  const { org, user } = await requireManager();
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, include: { hosts: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   const { data, hosts } = parseEventTypeForm(formData);
   await checkHosts(org.id, hosts);
@@ -64,13 +73,17 @@ export const updateEventType = formAction(async (id: string, formData: FormData)
       }),
     ),
   ]);
+  const { hours, intake, negotiation, followUp } = existing;
+  const before = { ...existing, hosts: inOrder(existing.hosts), hours: readHours(hours), intake: parseIntake(intake), negotiation: parseRules(negotiation), followUp: readFollowUp(followUp) };
+  const changed = changes(TYPE_FIELDS, before, { ...data, hosts: inOrder(hosts) });
+  if (changed) await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${data.title}“ geändert: ${changed}` });
   revalidatePath("/dashboard", "layout");
   return "Gespeichert";
 });
 
 /** Legt eine pausierte Kopie an und öffnet sie zum Bearbeiten */
 export const duplicateEventType = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const original = await db.eventType.findFirst({
     where: { id, organizationId: org.id, archivedAt: null },
     omit: { id: true, createdAt: true, archivedAt: true, oldSlugs: true },
@@ -94,19 +107,21 @@ export const duplicateEventType = formAction(async (id: string, _formData: FormD
       hosts: { create: original.hosts },
     },
   });
+  await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${original.title}“ kopiert` });
   revalidatePath("/dashboard");
   redirect(`/dashboard/event-types/${copy.id}`);
 });
 
 /** Löscht einen Meeting-Typ. Gibt es schon Buchungen, wird er nur unsichtbar, damit Übersicht und Statistik vollständig bleiben. */
 export const deleteEventType = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   const mine = { id, organizationId: org.id, archivedAt: null };
-  const { count } = await db.eventType.deleteMany({ where: { ...mine, bookings: { none: {} } } });
-  if (!count) {
-    const et = await db.eventType.findFirst({ where: mine, select: { slug: true } });
+  const et = await db.eventType.findFirst({ where: mine, select: { slug: true, title: true } });
+  if (et) {
+    const { count } = await db.eventType.deleteMany({ where: { ...mine, bookings: { none: {} } } });
     // Das Kürzel wird frei für einen neuen Meeting-Typ
-    if (et) await db.eventType.update({ where: { id }, data: { active: false, archivedAt: new Date(), slug: `${et.slug}-${id}` } });
+    if (!count) await db.eventType.updateMany({ where: mine, data: { active: false, archivedAt: new Date(), slug: `${et.slug}-${id}` } });
+    await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${et.title}“ gelöscht` });
   }
   revalidatePath("/dashboard");
   redirect("/dashboard");
@@ -146,10 +161,11 @@ export const saveSchedule = formAction(async (formData: FormData) => {
 
 /** Buchungen für einen Meeting-Typ pausieren oder wieder zulassen */
 export const toggleEventType = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { active: true } });
+  const { org, user } = await requireManager();
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { active: true, title: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   await db.eventType.update({ where: { id }, data: { active: !existing.active } });
+  await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${existing.title}“ ${existing.active ? "pausiert" : "wieder freigegeben"}` });
   revalidatePath("/dashboard");
 });
 
@@ -204,9 +220,9 @@ export const moveBookingFromDashboard = formAction(async (formData: FormData) =>
 
 /** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */
 export const markNoShow = formAction(async (formData: FormData) => {
-  const { booking, whole } = await editableBooking(formData);
+  const { booking, whole, by } = await editableBooking(formData);
   if (whole) throw new UserError("Wähle aus, wer nicht gekommen ist.");
-  await setNoShow(booking, formData.get("missed") === "1");
+  await setNoShow(booking, formData.get("missed") === "1", { by });
   revalidatePath("/dashboard", "layout");
 });
 
@@ -221,14 +237,18 @@ export const handOverBooking = formAction(async (formData: FormData) => {
 
 /** Trägt einen Termin wieder ein, der im Kalender gelöscht wurde */
 export const restoreBooking = formAction(async (formData: FormData) => {
-  await putBack((await editableBooking(formData)).booking);
+  const { booking, by } = await editableBooking(formData);
+  await putBack(booking);
+  await noteBooking(booking, by, `hat den Termin am ${at(booking.startTime)} wieder in den Kalender eingetragen`);
   revalidatePath("/dashboard", "layout");
   return "Wieder eingetragen";
 });
 
 /** Der Termin findet statt, auch wenn er nicht mehr im Kalender steht */
 export const keepBooking = formAction(async (formData: FormData) => {
-  await keepWithoutEntry((await editableBooking(formData)).booking);
+  const { booking, by } = await editableBooking(formData);
+  await keepWithoutEntry(booking);
+  await noteBooking(booking, by, `hat festgelegt, dass der Termin am ${at(booking.startTime)} auch ohne Eintrag im Kalender stattfindet`);
   revalidatePath("/dashboard", "layout");
   return "Der Termin findet statt";
 });
@@ -260,12 +280,16 @@ async function absenceFrom(formData: FormData) {
   const checkDays = () => {
     if (!mayBlock(person, user.id)) throw new UserError("Diese Zeiten kann nur die Person selbst ändern, unter Verfügbarkeit.");
   };
-  return { org, user, person, days, checkDays };
+  // Die eigenen Tage gehen niemanden etwas an, und warum jemand fehlt, steht nirgends
+  const noteDays = async (what: string) => {
+    if (person.id !== user.id) await note(org.id, user, { area: "team", text: `hat Buchungen bei {0} ${periodText(days)} ${what}`, people: [person.id] });
+  };
+  return { org, user, person, days, checkDays, noteDays };
 }
 
 /** Urlaub oder Krankheit: sperrt auf Wunsch neue Buchungen und übergibt oder sagt ab, was gewählt wurde */
 export const saveAbsence = formAction(async (formData: FormData) => {
-  const { org, user, person, days, checkDays } = await absenceFrom(formData);
+  const { org, user, person, days, checkDays, noteDays } = await absenceFrom(formData);
   const blocked = formData.get("sperren") === "on";
   const choices = readChoices(formData);
   if (!blocked && !choices.length) throw new UserError("Wähle aus, was mit den Terminen passieren soll.");
@@ -273,6 +297,7 @@ export const saveAbsence = formAction(async (formData: FormData) => {
   if (blocked) {
     checkDays();
     await blockDays(person, days);
+    await noteDays("gesperrt");
   }
   const text = (name: string) => String(formData.get(name) ?? "").trim().slice(0, 500);
   const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
@@ -285,9 +310,10 @@ export const saveAbsence = formAction(async (formData: FormData) => {
 
 /** Doch da: In dieser Zeit gelten wieder die Wochenzeiten. Übergebene Termine bleiben, wo sie sind. */
 export const endAbsence = formAction(async (formData: FormData) => {
-  const { person, days, checkDays } = await absenceFrom(formData);
+  const { person, days, checkDays, noteDays } = await absenceFrom(formData);
   checkDays();
   await releaseDays(person, days);
+  await noteDays("wieder freigegeben");
   revalidatePath("/dashboard", "layout");
   return "Neue Buchungen sind wieder möglich.";
 });

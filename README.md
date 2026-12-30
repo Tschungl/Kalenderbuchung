@@ -39,6 +39,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
 - **Nicht erschienen:** Mit einem Klick vermerken, wer nicht gekommen ist. Das zählt in der Statistik, steht beim Kunden und verhindert die Nachricht nach dem Termin.
 - **Kundenverzeichnis:** alle Termine einer Person auf einen Blick, mit Telefonnummer zum Antippen und Folgetermin mit einem Klick
+- **Protokoll:** Inhaber und Admins sehen ein Jahr lang, wer im Team was geändert hat, zum Beispiel an einem Meeting-Typ oder den Einstellungen. Beim einzelnen Termin steht, wer ihn verschoben, übergeben oder abgesagt hat. Kommt ein Schlüssel für ein fremdes Programm, ein Webhook oder ein weiterer Admin dazu, bekommen alle Inhaber eine Mail.
 
 **Datenschutz**
 - Auskunft über eine Person herunterladen und ihre Daten löschen, beides mit einem Klick
@@ -154,6 +155,7 @@ Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeic
 - **Buchungsseiten** setzen keine Cookies, laden nichts von fremden Servern und zählen keine Besuche. Cookies gibt es nur für die Anmeldung im Dashboard.
 - **Auskunft und Löschen:** Unter „Kunden“ laden Inhaber und Admins alles über eine Person als Text herunter oder löschen es. Das geht erst, wenn kein Termin mit ihr mehr ansteht.
 - **Aufbewahrungsfrist:** Unter „Einstellungen“ zwischen 3 Monaten und 10 Jahren nach dem Termin wählbar. Gelöscht wird einmal am Tag, nach einer Änderung der Frist frühestens nach 24 Stunden, damit sich ein Versehen korrigieren lässt.
+- **Protokoll:** Unter „Einstellungen“ sehen Inhaber und Admins, wer aus dem Team etwas geändert hat. Namen und Daten von Kunden stehen nicht darin, und warum jemand fehlt, auch nicht. Einträge verschwinden nach einem Jahr. Löscht ein Mitglied seinen Zugang, bleibt nur „Ehemaliges Mitglied“ stehen.
 - **Was bleibt:** Zeit, Meeting-Typ und Gastgeber für die Statistik. Einträge in den Kalendern, verschickte Mails, Empfänger von Webhooks und Datensicherungen erreicht die App nicht, dort muss man selbst löschen.
 - **Wer Daten bekommt:** Google oder Microsoft (Kalendereinträge und Einladungen), der Mailanbieter, bei Bedarf Zoom und die Ziele der Webhooks. Anthropic bekommt nur Gespräche mit dem KI-Assistenten: Name, Nachrichten, Antworten und darin genannte Adressen, dazu die freien Zeiten. Mit allen Dienstleistern ist in der Regel ein Vertrag zur Auftragsverarbeitung nötig.
 
@@ -308,6 +310,7 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/followUp.ts`, `src/lib/noShow.ts` | Nachricht nach dem Termin und wer nicht erschienen ist |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
 | `src/lib/setupCheck.ts`, `pruefen.mjs` | Einrichtungsprüfung |
+| `src/lib/activity.ts`, `src/lib/accessAlert.ts` | Protokoll, wer im Team was geändert hat, und Mails an Inhaber bei neuen Zugängen |
 | `src/lib/operator.ts` | Wer den Server betreibt und was die Seite „Betrieb“ zeigt |
 | `src/lib/environment.ts` | Hinweise zu fehlenden Einstellungen beim Start |
 | `src/lib/signup.ts` | Wer eine eigene Organisation anlegen darf |
