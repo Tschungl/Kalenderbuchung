@@ -209,12 +209,13 @@ describe("Google Kalender", () => {
   });
 
   it("findet heraus, wann ein Termin im Kalender steht", async () => {
-    api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { dateTime: "2030-01-14T11:00:00+01:00" }, end: { dateTime: "2030-01-14T11:30:00+01:00" }, updated: at(8).toISOString() } });
-    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: at(10), end: at(10, 30), changedAt: at(8) });
+    api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { dateTime: "2030-01-14T11:00:00+01:00" }, end: { dateTime: "2030-01-14T11:30:00+01:00" }, updated: at(8).toISOString(), attendees: [{ email: "Kim@example.com", responseStatus: "declined" }, { email: "gast@example.com", responseStatus: "accepted" }, { email: "neu@example.com", responseStatus: "needsAction" }] } });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: at(10), end: at(10, 30), changedAt: at(8), declined: ["Kim@example.com"] });
+    expect(api.events.get.mock.calls[0][0].fields).toContain("attendees(email,responseStatus)");
     expect(api.events.get.mock.calls[0][0]).toMatchObject({ calendarId: TEAM, eventId: "e1" });
     // Ganztägig gemacht: ohne Uhrzeit
     api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { date: "2030-01-14" }, end: { date: "2030-01-15" } } });
-    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: null, end: null, changedAt: null });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: null, end: null, changedAt: null, declined: [] });
     // Im Papierkorb
     api.events.get.mockResolvedValueOnce({ data: { status: "cancelled" } });
     expect(await findGoogleEvent(account, TEAM, "e1")).toBeNull();

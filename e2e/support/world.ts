@@ -21,6 +21,8 @@ export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   calendar: (host: User | string) => Promise<CalendarEvent[]>;
   /** Verschiebt einen Termin im Kalender dieser Person, wie sie es selbst täte. Ohne Zeit löscht sie ihn. */
   changeCalendar: (host: User | string, eventId: string, start?: Date) => Promise<void>;
+  /** Der Eingeladene sagt den Termin in seinem eigenen Kalender ab */
+  declineInCalendar: (host: User | string, eventId: string, email: string) => Promise<void>;
   /** Lässt die App in die Kalender dieser Organisation sehen, als wäre der letzte Blick lange her */
   syncCalendars: () => Promise<void>;
   /** Stößt die Hintergrundarbeit an, z.B. Erinnerungen */
@@ -85,6 +87,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       },
       calendar: (host) => mock(`termine?zugang=${access(host)}`),
       changeCalendar: (host, eventId, start) => mock(`aendern?${new URLSearchParams({ zugang: access(host), termin: eventId, ...(start && { beginn: start.toISOString() }) })}`),
+      declineInCalendar: (host, eventId, email) => mock(`absagen?${new URLSearchParams({ zugang: access(host), termin: eventId, email })}`),
       async syncCalendars() {
         await db.booking.updateMany({ where: { organizationId: fixture.org.id }, data: { calendarCheckedAt: null } });
         await runBackground();

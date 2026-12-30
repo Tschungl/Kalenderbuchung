@@ -22,8 +22,10 @@ import { inParallel } from "@/lib/parallel";
  * - Verschoben: Die neue Zeit gilt, und alle Beteiligten bekommen sie per Mail.
  * - Gelöscht: Ob der Termin ausfällt, entscheidet der Gastgeber. Von selbst abgesagt wird nie, denn vielleicht war
  *   es ein Versehen. Bis zur Entscheidung gehen keine Erinnerungen raus.
+ * - Der Kunde sagt in seinem eigenen Kalender ab: Auch dann entscheidet der Gastgeber. Absagen von Gästen zählen nicht.
  *
  * Bei Gruppenterminen teilen sich alle Buchungen einen Eintrag. Nachgesehen wird einmal, und was sich ändert, gilt für alle.
+ * Kunden stehen dort nicht im Eintrag, sie können ihn also auch nicht absagen.
  */
 
 const MIN = 60_000;
@@ -115,8 +117,13 @@ async function forEachHost(where: Prisma.BookingWhereInput, work: (hostId: strin
 const ENTRY = {
   id: true, groupId: true, eventTypeId: true, hostId: true, startTime: true, endTime: true,
   googleEventId: true, calendarProvider: true, calendarAccountId: true, calendarId: true, calendarGoneAt: true,
+  calendarDeclinedAt: true, calendarDeclineKept: true, organizationId: true, attendees: { select: { email: true, isGuest: true } },
 } satisfies Prisma.BookingSelect;
-type Entry = Pick<Booking, keyof typeof ENTRY>;
+type Entry = Prisma.BookingGetPayload<{ select: typeof ENTRY }>;
+
+const customerOf = <A extends { isGuest: boolean }>({ attendees }: { attendees: A[] }) => attendees.find((a) => !a.isGuest) ?? attendees[0];
+/** Von einer Absage im Kalender des Kunden ist nichts mehr vermerkt */
+export const NOT_DECLINED = { calendarDeclinedAt: null, calendarDeclineMailedAt: null, calendarDeclineKept: false };
 
 /** Vergleicht Termine eines Gastgebers mit seinem Kalender */
 async function compare(where: Prisma.BookingWhereInput, now: Date, until: number) {
@@ -150,11 +157,26 @@ async function check(b: Entry, now: Date): Promise<Outcome> {
   }
   // Im Kalender aus dem Papierkorb geholt
   if (b.calendarGoneAt) await db.booking.updateMany({ where: current, data: { calendarGoneAt: null, calendarGoneMailedAt: null } });
+  const unmoved: Outcome = (await noticeDecline(b, found.declined, current, now)) ? "changed" : "same";
   const { start, end, changedAt } = found;
   // Ein ganztägiger Eintrag hat keine Uhrzeit, dann bleibt es bei der vereinbarten
-  if (!start || !end || (start.getTime() === b.startTime.getTime() && end.getTime() === b.endTime.getTime())) return "same";
+  if (!start || !end || (start.getTime() === b.startTime.getTime() && end.getTime() === b.endTime.getTime())) return unmoved;
   if (changedAt && now.getTime() - changedAt.getTime() < SETTLE_MS) return "waiting";
-  return (await adopt(b, start, end, now)) ? "changed" : "same";
+  return (await adopt(b, start, end, now)) ? "changed" : unmoved;
+}
+
+/** Merkt sich, ob der Kunde den Termin in seinem eigenen Kalender abgesagt hat. Liefert true, wenn das neu ist. */
+async function noticeDecline(b: Entry, declined: string[] = [], current: Prisma.BookingWhereInput, now: Date) {
+  const email = !b.groupId && customerOf(b)?.email?.toLowerCase();
+  if (!email || !declined.some((address) => address.toLowerCase() === email)) {
+    // Doch wieder zugesagt, oder die Antwort galt noch der alten Zeit
+    if (b.calendarDeclinedAt || b.calendarDeclineKept) await db.booking.updateMany({ where: current, data: NOT_DECLINED });
+    return false;
+  }
+  if (b.calendarDeclinedAt || b.calendarDeclineKept) return false;
+  const { count } = await db.booking.updateMany({ where: { ...current, calendarDeclinedAt: null, calendarDeclineKept: false }, data: { calendarDeclinedAt: now } });
+  if (count) await note(b.organizationId, IN_CALENDAR, { area: "termine", text: `hat der Kunde den Termin am ${at(b.startTime)} abgesagt`, bookingId: b.id });
+  return count > 0;
 }
 
 /** Übernimmt die Zeit aus dem Kalender und sagt allen Beteiligten Bescheid. */
@@ -180,47 +202,94 @@ async function adopt(old: Entry, startTime: Date, endTime: Date, now: Date) {
   return true;
 }
 
-type Gone = Prisma.BookingGetPayload<{ include: { eventType: true; attendees: true; host: true } }>;
+type Asked = Prisma.BookingGetPayload<{ include: { eventType: true; attendees: true; host: true } }>;
 
-/** Fragt Gastgeber per Mail, was mit gelöschten Terminen werden soll. Alles aus den letzten Minuten steht in einer Mail. */
-export async function askAboutGone({ organizationId: only, now = new Date() }: Run = {}): Promise<number> {
-  const open = { ...upcoming(now), organizationId: only, calendarGoneAt: { lte: new Date(now.getTime() - SETTLE_MS) }, calendarGoneMailedAt: null } satisfies Prisma.BookingWhereInput;
+/** Fragt Gastgeber per Mail, was mit gelöschten Terminen werden soll. */
+export function askAboutGone({ organizationId, now = new Date() }: Run = {}): Promise<number> {
+  const open = { calendarGoneAt: { lte: new Date(now.getTime() - SETTLE_MS) }, calendarGoneMailedAt: null };
+  return askHosts({ ...upcoming(now), ...open, organizationId }, { calendarGoneMailedAt: now }, aboutGone);
+}
+
+/** Fragt Gastgeber per Mail, was mit Terminen werden soll, die der Kunde in seinem Kalender abgesagt hat. */
+export function askAboutDeclined({ organizationId, now = new Date() }: Run = {}): Promise<number> {
+  // Steht der Termin auch beim Gastgeber nicht mehr, ist danach schon gefragt
+  const open = { calendarDeclinedAt: { lte: new Date(now.getTime() - SETTLE_MS) }, calendarDeclineMailedAt: null, calendarGoneAt: null };
+  return askHosts({ ...upcoming(now), ...open, organizationId }, { calendarDeclineMailedAt: now }, aboutDeclined);
+}
+
+/** Schickt jedem Gastgeber eine Mail zu allen Terminen, bei denen seine Antwort fehlt. `asked` vermerkt, dass gefragt wurde. */
+async function askHosts(open: Prisma.BookingWhereInput, asked: Prisma.BookingUpdateManyMutationInput, question: (bookings: Asked[], host: Asked["host"]) => Question): Promise<number> {
   const groups = await db.booking.groupBy({ by: ["organizationId", "hostId"], where: open });
-  let asked = 0;
+  let count = 0;
   for (const { organizationId, hostId } of groups) {
     const jobIds = await db.$transaction(async (tx) => {
-      const gone = await tx.booking.updateManyAndReturn({ where: { ...open, organizationId, hostId }, data: { calendarGoneMailedAt: now }, select: { id: true } });
-      const all = await tx.booking.findMany({ where: { id: { in: gone.map((b) => b.id) } }, include: { eventType: true, attendees: true, host: true }, orderBy: [{ startTime: "asc" }, ...OLDEST_FIRST] });
+      const marked = await tx.booking.updateManyAndReturn({ where: { ...open, organizationId, hostId }, data: asked, select: { id: true } });
+      const all = await tx.booking.findMany({ where: { id: { in: marked.map((b) => b.id) } }, include: { eventType: true, attendees: true, host: true }, orderBy: [{ startTime: "asc" }, ...OLDEST_FIRST] });
       // Zu einem Gruppentermin wird nur einmal gefragt
       const bookings = [...new Map(all.reverse().map((b) => [b.groupId ?? b.id, b])).values()].reverse();
-      asked += bookings.length;
-      return enqueue(tx, organizationId, question(bookings));
+      count += bookings.length;
+      return enqueue(tx, organizationId, questionMail(bookings, question));
     });
     await runSoon(jobIds);
   }
-  return asked;
+  return count;
 }
 
-function question(bookings: Gone[]): NewJob[] {
+type Question = { subject: string; title: string; paragraph: string; note: string };
+
+const what = (b: Asked) => (b.groupId ? b.eventType.title : `${b.eventType.title} mit ${customerOf(b)?.name ?? "Unbekannt"}`);
+
+function aboutGone(bookings: Asked[], { timeZone }: Asked["host"]): Question {
   const [first] = bookings;
-  const host = first?.host;
+  const note = "Dort kannst du absagen, wieder eintragen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.";
+  if (bookings.length > 1) {
+    return {
+      subject: `${bookings.length} Termine sind im Kalender gelöscht`,
+      title: "Fallen diese Termine aus?",
+      paragraph: "diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit.",
+      note,
+    };
+  }
+  const name = customerOf(first)?.name ?? "Unbekannt";
+  return {
+    subject: `Im Kalender gelöscht: ${what(first)} am ${formatDateTime(first.startTime, timeZone)}`,
+    title: "Fällt dieser Termin aus?",
+    paragraph: first.groupId
+      ? `der Gruppentermin „${first.eventType.title}“ steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und die Teilnehmer rechnen weiter damit.`
+      : `der Termin „${first.eventType.title}“ mit ${name} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${name} rechnet weiter damit.`,
+    note,
+  };
+}
+
+function aboutDeclined(bookings: Asked[], { timeZone }: Asked["host"]): Question {
+  const [first] = bookings;
+  const note = "Dort kannst du absagen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.";
+  if (bookings.length > 1) {
+    return {
+      subject: `${bookings.length} Termine haben Kunden im Kalender abgesagt`,
+      title: "Fallen diese Termine aus?",
+      paragraph: "diese Termine haben Kunden in ihrem eigenen Kalender abgesagt. Gebucht sind sie noch, und die Zeiten bleiben belegt.",
+      note,
+    };
+  }
+  return {
+    subject: `Vom Kunden im Kalender abgesagt: ${what(first)} am ${formatDateTime(first.startTime, timeZone)}`,
+    title: "Fällt dieser Termin aus?",
+    paragraph: `${customerOf(first)?.name ?? "Der Kunde"} hat den Termin „${first.eventType.title}“ im eigenen Kalender abgesagt. Gebucht ist er noch, und die Zeit bleibt belegt.`,
+    note,
+  };
+}
+
+function questionMail(bookings: Asked[], question: (bookings: Asked[], host: Asked["host"]) => Question): NewJob[] {
+  const host = bookings[0]?.host;
   if (!host?.email) return [];
-  const customer = (b: Gone) => (b.attendees.find((a) => !a.isGuest) ?? b.attendees[0])?.name ?? "Unbekannt";
-  const what = (b: Gone) => (b.groupId ? b.eventType.title : `${b.eventType.title} mit ${customer(b)}`);
-  const when = (b: Gone) => formatDateTime(b.startTime, host.timeZone);
-  const one = bookings.length === 1;
+  const { paragraph, ...content } = question(bookings, host);
   const mail = renderMail({
-    subject: one ? `Im Kalender gelöscht: ${what(first)} am ${when(first)}` : `${bookings.length} Termine sind im Kalender gelöscht`,
-    title: one ? "Fällt dieser Termin aus?" : "Fallen diese Termine aus?",
+    ...content,
     greeting: host.name ? `Hallo ${host.name},` : "Hallo,",
-    paragraphs: !one
-      ? ["diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit."]
-      : first.groupId
-        ? [`der Gruppentermin „${first.eventType.title}“ steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und die Teilnehmer rechnen weiter damit.`]
-        : [`der Termin „${first.eventType.title}“ mit ${customer(first)} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${customer(first)} rechnet weiter damit.`],
-    facts: bookings.map((b) => ({ label: when(b), value: what(b) })),
+    paragraphs: [paragraph],
+    facts: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone), value: what(b) })),
     action: { label: "Jetzt entscheiden", href: `${appUrl()}/dashboard` },
-    note: "Dort kannst du absagen, wieder eintragen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.",
   });
   return [{ kind: "mail", payload: { to: host.email, ...mail }, expiresAt: bookings.at(-1)!.startTime }];
 }
@@ -234,7 +303,7 @@ export async function putBack(booking: BookingDetails) {
   const started = await db.$transaction(async (tx) => {
     const { count } = await tx.booking.updateMany({
       where: { ...sharing(booking), status: "CONFIRMED", googleEventId, calendarGoneAt: { not: null } },
-      data: { googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: booking.groupId ? calendarBusyUntil() : null },
+      data: { ...NOT_DECLINED, googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: booking.groupId ? calendarBusyUntil() : null },
     });
     if (!count) throw settled();
     return begin(tx, booking, {
@@ -252,7 +321,16 @@ export async function putBack(booking: BookingDetails) {
 export async function keepWithoutEntry(booking: Pick<Booking, "id" | "groupId">) {
   const { count } = await db.booking.updateMany({
     where: { ...sharing(booking), status: "CONFIRMED", calendarGoneAt: { not: null } },
-    data: { googleEventId: null, calendarUid: null, calendarGoneAt: null, calendarGoneMailedAt: null },
+    data: { ...NOT_DECLINED, googleEventId: null, calendarUid: null, calendarGoneAt: null, calendarGoneMailedAt: null },
+  });
+  if (!count) throw settled();
+}
+
+/** Der Termin findet statt, obwohl ihn der Kunde in seinem Kalender abgesagt hat. */
+export async function keepDeclined({ id }: Pick<Booking, "id">) {
+  const { count } = await db.booking.updateMany({
+    where: { id, status: "CONFIRMED", calendarDeclinedAt: { not: null } },
+    data: { ...NOT_DECLINED, calendarDeclineKept: true },
   });
   if (!count) throw settled();
 }

@@ -112,7 +112,7 @@ function DayTitle({ day, today, note, className = "lg:min-h-13", style }: { day:
   );
 }
 
-const STATE_LABEL = { fest: "", angefragt: "noch nicht bestätigt", geloescht: "im Kalender gelöscht" };
+const STATE_LABEL = { fest: "", angefragt: "noch nicht bestätigt", geloescht: "im Kalender gelöscht", abgelehnt: "vom Kunden im Kalender abgesagt" };
 const stateOf = (a: WeekAppointment, now: number) => (a.end <= now && a.state === "fest" ? "vorbei" : a.state);
 const timesOf = ({ start, end }: Block, timeZone: string) => `${formatTime(start, timeZone)} – ${formatTime(end, timeZone)}`;
 

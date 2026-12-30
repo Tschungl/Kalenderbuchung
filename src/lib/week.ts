@@ -20,7 +20,7 @@ export type WeekAppointment = {
   name: string;
   /** Worum es geht, bei Gruppen die belegten Plätze */
   about: string;
-  state: "fest" | "angefragt" | "geloescht";
+  state: "fest" | "angefragt" | "geloescht" | "abgelehnt";
 };
 
 /** Feste Termine und offene Anfragen, die in den Zeitraum hineinreichen, aufsteigend. Ein Gruppentermin steht einmal da. */
@@ -36,7 +36,7 @@ export async function appointmentsBetween(access: Access, host: string | undefin
     db.booking.findMany({
       where: { ...where, groupId: null },
       select: {
-        id: true, startTime: true, endTime: true, hostId: true, coHostIds: true, status: true, calendarGoneAt: true,
+        id: true, startTime: true, endTime: true, hostId: true, coHostIds: true, status: true, calendarGoneAt: true, calendarDeclinedAt: true,
         eventType: { select: { title: true } },
         attendees: { where: { isGuest: false }, select: { name: true }, take: 1 },
       },
@@ -57,7 +57,7 @@ export async function appointmentsBetween(access: Access, host: string | undefin
       href: bookingPath(b.id),
       name: b.attendees[0]?.name ?? "Ohne Namen",
       about: b.eventType.title,
-      state: b.status === "PENDING" ? "angefragt" : b.calendarGoneAt ? "geloescht" : "fest",
+      state: b.status === "PENDING" ? "angefragt" : b.calendarGoneAt ? "geloescht" : b.calendarDeclinedAt ? "abgelehnt" : "fest",
     })),
     ...groups.map((g): WeekAppointment => {
       const { title, seats } = typeOf.get(g.eventTypeId)!;

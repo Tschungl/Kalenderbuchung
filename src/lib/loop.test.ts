@@ -12,7 +12,7 @@ const work = vi.hoisted(() => ({
   none: async () => 0,
 }));
 vi.mock("@/lib/calendarCheck", () => ({ checkCalendars: work.checkCalendars, reportBrokenCalendars: work.none }));
-vi.mock("@/lib/calendarSync", () => ({ askAboutGone: work.none, syncCalendars: work.none }));
+vi.mock("@/lib/calendarSync", () => ({ askAboutDeclined: work.none, askAboutGone: work.none, syncCalendars: work.none }));
 vi.mock("@/lib/integrations/keyExpiry", () => ({ warnAboutKeys: work.warnAboutKeys }));
 vi.mock("@/lib/jobs", () => ({ runDueJobs: work.runDueJobs }));
 vi.mock("@/lib/reminders", () => ({ sendDueReminders: work.sendDueReminders, sendFollowUps: work.none }));

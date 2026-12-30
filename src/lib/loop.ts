@@ -1,6 +1,6 @@
 import { KEPT_DAYS } from "@/lib/activity";
 import { checkCalendars, reportBrokenCalendars } from "@/lib/calendarCheck";
-import { askAboutGone, syncCalendars } from "@/lib/calendarSync";
+import { askAboutDeclined, askAboutGone, syncCalendars } from "@/lib/calendarSync";
 import { eraseExpired } from "@/lib/customerData";
 import { db } from "@/lib/db";
 import { warnAboutKeys } from "@/lib/integrations/keyExpiry";
@@ -29,13 +29,13 @@ export async function runBackgroundWork() {
     connectionsCheckedAt = Date.now();
     void checkConnections();
   }
-  const results = await Promise.allSettled([sendDueReminders(), sendFollowUps(), settleRequests(), runDueJobs(), reportBrokenCalendars(), syncCalendars(), askAboutGone()]);
-  const [sent, followUps, requests, retried, brokenCalendars, calendarChanges, asked] = results.map((r) => {
+  const results = await Promise.allSettled([sendDueReminders(), sendFollowUps(), settleRequests(), runDueJobs(), reportBrokenCalendars(), syncCalendars(), askAboutGone(), askAboutDeclined()]);
+  const [sent, followUps, requests, retried, brokenCalendars, calendarChanges, askedGone, askedDeclined] = results.map((r) => {
     if (r.status === "fulfilled") return r.value;
     console.error("[hintergrund] Durchlauf fehlgeschlagen", r.reason);
     return 0;
   });
-  return { sent, followUps, requests, retried, brokenCalendars, calendarChanges, asked };
+  return { sent, followUps, requests, retried, brokenCalendars, calendarChanges, asked: askedGone + askedDeclined };
 }
 
 /** Löscht, was niemand mehr braucht: abgelaufene Anmeldungen, alte Protokolle, aufgegebene Nachrichten und Kundendaten nach ihrer Frist. */

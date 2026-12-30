@@ -216,10 +216,10 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     const find = (calendarId = "fam=") => ms.findMicrosoftEvent(account, calendarId, "e/1");
     const kind = () => find().then((found) => (found ? "da" : "gelöscht"), (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));
     const missing = () => new Response("", { status: 404 });
-    answer([["/me/calendars/fam%3D/events/e%2F1?", () => Response.json({ ...from9to10, lastModifiedDateTime: "2030-03-01T08:00:00Z" })]]);
-    expect(await find()).toEqual({ start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z"), changedAt: new Date("2030-03-01T08:00:00Z") });
+    answer([["/me/calendars/fam%3D/events/e%2F1?", () => Response.json({ ...from9to10, lastModifiedDateTime: "2030-03-01T08:00:00Z", attendees: [{ emailAddress: { address: "kim@example.com" }, status: { response: "declined" } }, { emailAddress: { address: "gast@example.com" }, status: { response: "none" } }] })]]);
+    expect(await find()).toEqual({ start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z"), changedAt: new Date("2030-03-01T08:00:00Z"), declined: ["kim@example.com"] });
     answer([["/events/e%2F1?", () => Response.json({ ...from9to10, isAllDay: true })]]);
-    expect(await find("primary")).toEqual({ start: null, end: null, changedAt: null });
+    expect(await find("primary")).toEqual({ start: null, end: null, changedAt: null, declined: [] });
     expect(calls[0].url).toContain("/me/events/e%2F1?");
     answer([["/events/", () => Response.json({ ...from9to10, isCancelled: true })]]);
     expect(await kind()).toBe("gelöscht");

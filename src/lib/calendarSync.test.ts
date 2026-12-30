@@ -18,15 +18,15 @@ const HOUR = 60 * MIN;
 describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
   const { db } = await import("@/lib/db");
   const { cancelBooking, createBooking } = await import("./booking");
-  const { askAboutGone, syncCalendars } = await import("./calendarSync");
+  const { askAboutDeclined, askAboutGone, syncCalendars } = await import("./calendarSync");
   const { CalendarProblem } = await import("./calendarProblems");
   const { sendDueReminders } = await import("./reminders");
   const { loadEventTypeById } = await import("./slots");
-  const { cancelBookingFromDashboard, keepBooking, restoreBooking } = await import("@/app/dashboard/actions");
+  const { cancelBookingFromDashboard, keepBooking, keepDeclinedBooking, restoreBooking } = await import("@/app/dashboard/actions");
   const { createFixture, inDays } = await import("@/test/fixtures");
   let f: Awaited<ReturnType<typeof createFixture>>;
   /** Was gerade im Kalender steht. Fehlt ein Termin, wurde er dort gelöscht. */
-  const calendar = new Map<string, { start: Date | null; end: Date | null; changedAt: Date | null }>();
+  const calendar = new Map<string, { start: Date | null; end: Date | null; changedAt: Date | null; declined?: string[] }>();
   let hook: string;
 
   const stored = (id: string) => db.booking.findUniqueOrThrow({ where: { id }, include: { reminders: true } });
@@ -254,12 +254,86 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     expect(google.cancelGoogleEvent).not.toHaveBeenCalled();
   });
 
+  /** Was die Eingeladenen in ihren eigenen Kalendern geantwortet haben */
+  const answer = (id: string, ...declined: string[]) => calendar.set(id, { ...calendar.get(id)!, declined });
+
+  it("fragt nach, wenn der Kunde in seinem eigenen Kalender absagt, und sagt nichts von selbst ab", async () => {
+    await db.organization.update({ where: { id: f.org.id }, data: { reminderOffsetsMin: [60] } });
+    const booking = await book(inDays(3, "10:00"), {}, ["gast@example.com"]);
+    // Sagt nur ein Gast ab, findet der Termin statt
+    answer(booking.googleEventId!, "gast@example.com");
+    expect(await syncIn(2 * HOUR)).toBe(0);
+    answer(booking.googleEventId!, "Kundin@Example.com");
+    expect(await syncIn(4 * HOUR)).toBe(1);
+    expect(await stored(booking.id)).toMatchObject({ status: "CONFIRMED", googleEventId: booking.googleEventId, calendarDeclinedAt: expect.any(Date), calendarGoneAt: null });
+    expect(await askAboutDeclined(later(4 * HOUR + 2 * MIN))).toBe(0);
+    expect(await askAboutDeclined(later(4 * HOUR + 6 * MIN))).toBe(1);
+    expect(await askAboutDeclined(later(4 * HOUR + 7 * MIN))).toBe(0);
+    expect(mail.sendMail).toHaveBeenCalledTimes(1);
+    const [to, subject, text] = mail.sendMail.mock.calls[0];
+    expect([to, subject]).toEqual([f.hosts[0].email, expect.stringMatching(/^Vom Kunden im Kalender abgesagt: .+ mit Kundin am /)]);
+    expect(text).toContain("/dashboard");
+    const { readActivity } = await import("@/lib/activity");
+    expect(await readActivity({ bookingId: booking.id }, 10, "UTC")).toMatchObject([{ who: "Im Kalender", text: expect.stringMatching(/^hat der Kunde den Termin am .+ abgesagt$/) }]);
+    expect(await sendDueReminders({ organizationId: f.org.id, now: inDays(3, "09:20") })).toBe(0);
+    expect(mailTo("kundin@example.com")).toHaveLength(0);
+  });
+
+  it("vergisst die Absage, wenn der Kunde wieder zusagt, und fragt bei einer neuen erneut", async () => {
+    const booking = await book(inDays(3, "10:00"));
+    answer(booking.googleEventId!, "kundin@example.com");
+    await syncIn(2 * HOUR);
+    await askAboutDeclined(later(2 * HOUR + 6 * MIN));
+    answer(booking.googleEventId!);
+    expect(await syncIn(4 * HOUR)).toBe(0);
+    expect(await stored(booking.id)).toMatchObject({ calendarDeclinedAt: null, calendarDeclineMailedAt: null });
+    expect(await submit(keepDeclinedBooking, booking.id)).toMatchObject({ ok: false });
+    answer(booking.googleEventId!, "kundin@example.com");
+    await syncIn(6 * HOUR);
+    expect(await askAboutDeclined(later(6 * HOUR + 6 * MIN))).toBe(1);
+  });
+
+  it("fragt nicht noch einmal, wenn der Termin trotz der Absage stattfindet", async () => {
+    await db.organization.update({ where: { id: f.org.id }, data: { reminderOffsetsMin: [60] } });
+    const booking = await book(inDays(3, "10:00"));
+    answer(booking.googleEventId!, "kundin@example.com");
+    await syncIn(2 * HOUR);
+    expect(await submit(keepDeclinedBooking, booking.id)).toMatchObject({ ok: true });
+    expect(await syncIn(4 * HOUR)).toBe(0);
+    expect(await askAboutDeclined(later(5 * HOUR))).toBe(0);
+    expect(await stored(booking.id)).toMatchObject({ status: "CONFIRMED", googleEventId: booking.googleEventId, calendarDeclinedAt: null });
+    expect(await sendDueReminders({ organizationId: f.org.id, now: inDays(3, "09:20") })).toBe(1);
+  });
+
+  it("fragt nur einmal, wenn der Termin beim Kunden abgesagt und beim Gastgeber gelöscht ist", async () => {
+    const booking = await book(inDays(3, "10:00"));
+    answer(booking.googleEventId!, "kundin@example.com");
+    await syncIn(2 * HOUR);
+    calendar.clear();
+    await syncIn(4 * HOUR);
+    expect(await askAboutDeclined(later(5 * HOUR))).toBe(0);
+    expect(await askAboutGone(later(5 * HOUR))).toBe(1);
+    // Neu eingetragen gibt es eine neue Einladung, die alte Antwort zählt nicht mehr
+    await submit(restoreBooking, booking.id);
+    expect(await stored(booking.id)).toMatchObject({ calendarGoneAt: null, calendarDeclinedAt: null });
+  });
+
+  it("übernimmt eine neue Zeit auch dann, wenn der Kunde die alte abgesagt hatte", async () => {
+    const booking = await book(inDays(3, "10:00"));
+    answer(booking.googleEventId!, "kundin@example.com");
+    await syncIn(2 * HOUR);
+    // Der Kalender fragt den Kunden zur neuen Zeit noch einmal
+    move(booking.googleEventId!, inDays(3, "15:00"));
+    expect(await syncIn(4 * HOUR)).toBe(1);
+    expect(await stored(booking.id)).toMatchObject({ startTime: inDays(3, "15:00"), calendarDeclinedAt: null });
+  });
+
   it("lässt nur eigene Termine ändern, solange jemand nicht verwaltet", async () => {
     const booking = await book(inDays(3, "10:00"));
     calendar.clear();
     await syncIn(2 * HOUR);
     session.requireMember.mockResolvedValue({ org: f.org, user: f.hosts[1], membership: { role: "MEMBER" } });
-    for (const action of [restoreBooking, keepBooking]) expect(await submit(action, booking.id)).toMatchObject({ ok: false, message: "Dafür fehlt dir die Berechtigung." });
+    for (const action of [restoreBooking, keepBooking, keepDeclinedBooking]) expect(await submit(action, booking.id)).toMatchObject({ ok: false, message: "Dafür fehlt dir die Berechtigung." });
     expect((await stored(booking.id)).calendarGoneAt).not.toBeNull();
   });
 });

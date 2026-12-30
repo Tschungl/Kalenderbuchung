@@ -51,7 +51,7 @@ export default async function OverviewPage() {
   const today = dayInZone(now.getTime(), user.timeZone);
   const access = { organizationId: org.id, onlyHost: user.id };
   const mine: Prisma.BookingWhereInput = { ...visibleBookings(access), status: "CONFIRMED" };
-  const [eventTypes, requests, gone, next, leftToday, failed, me, absences] = await Promise.all([
+  const [eventTypes, requests, gone, declined, next, leftToday, failed, me, absences] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
@@ -59,6 +59,7 @@ export default async function OverviewPage() {
     }),
     db.booking.findMany({ where: openRequests(access, now), include: ROW_DETAILS, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
     appointments({ ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, { limit: MAX_OPEN + 1 }),
+    appointments({ ...mine, startTime: { gt: now }, calendarGoneAt: null, calendarDeclinedAt: { not: null } }, { limit: MAX_OPEN + 1 }),
     appointments({ ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } }, { limit: 4 }),
     countAppointments({ ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } }),
     manager ? failedJobs(org.id) : [],
@@ -119,6 +120,7 @@ export default async function OverviewPage() {
 
       <OpenSection title="Wartet auf deine Bestätigung" bookings={requests} {...rows} more={{ href: "/dashboard/bookings?zeit=anfragen", label: "Alle Anfragen" }} />
       <OpenSection title="Steht nicht mehr in deinem Kalender" bookings={gone} {...rows} more={{ href: "/dashboard/bookings", label: "Alle Buchungen" }} />
+      <OpenSection title="Vom Kunden im Kalender abgesagt" bookings={declined} {...rows} more={{ href: "/dashboard/bookings", label: "Alle Buchungen" }} />
 
       {manager && next.length === 0 && requests.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
 

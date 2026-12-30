@@ -14,7 +14,7 @@ import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
 import { enterBooking, moveBooking } from "@/lib/entry";
 import { findAppointment } from "@/lib/bookingEffects";
-import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
+import { keepDeclined, keepWithoutEntry, putBack } from "@/lib/calendarSync";
 import { readFollowUp } from "@/lib/followUp";
 import { groupPath } from "@/lib/group";
 import { cancelGroup } from "@/lib/groupActions";
@@ -249,6 +249,15 @@ export const keepBooking = formAction(async (formData: FormData) => {
   const { booking, by } = await editableBooking(formData);
   await keepWithoutEntry(booking);
   await noteBooking(booking, by, `hat festgelegt, dass der Termin am ${at(booking.startTime)} auch ohne Eintrag im Kalender stattfindet`);
+  revalidatePath("/dashboard", "layout");
+  return "Der Termin findet statt";
+});
+
+/** Der Termin findet statt, auch wenn ihn der Kunde in seinem Kalender abgesagt hat */
+export const keepDeclinedBooking = formAction(async (formData: FormData) => {
+  const { booking, by } = await editableBooking(formData);
+  await keepDeclined(booking);
+  await noteBooking(booking, by, `hat festgelegt, dass der Termin am ${at(booking.startTime)} trotz der Absage im Kalender des Kunden stattfindet`);
   revalidatePath("/dashboard", "layout");
   return "Der Termin findet statt";
 });

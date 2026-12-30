@@ -212,17 +212,25 @@ export async function updateMicrosoftEvent(account: Account, calendarId: string,
   }
 }
 
-type GraphTime = { start: { dateTime: string }; end: { dateTime: string }; isAllDay?: boolean; isCancelled?: boolean; lastModifiedDateTime?: string };
+type GraphTime = {
+  start: { dateTime: string };
+  end: { dateTime: string };
+  isAllDay?: boolean;
+  isCancelled?: boolean;
+  lastModifiedDateTime?: string;
+  attendees?: { emailAddress?: { address?: string }; status?: { response?: string } }[];
+};
 
 /** Sieht nach, wann ein Termin im Kalender steht. `null`: Er wurde dort gelöscht. */
 export async function findMicrosoftEvent(account: Account, calendarId: string, eventId: string): Promise<EventTime | null> {
   try {
-    const e = await graph<GraphTime>(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}?$select=start,end,isAllDay,isCancelled,lastModifiedDateTime`);
+    const e = await graph<GraphTime>(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}?$select=start,end,isAllDay,isCancelled,lastModifiedDateTime,attendees`);
     if (e.isCancelled) return null;
     return {
       start: e.isAllDay ? null : utc(e.start.dateTime),
       end: e.isAllDay ? null : utc(e.end.dateTime),
       changedAt: e.lastModifiedDateTime ? new Date(e.lastModifiedDateTime) : null,
+      declined: (e.attendees ?? []).flatMap((a) => (a.emailAddress?.address && a.status?.response === "declined" ? [a.emailAddress.address] : [])),
     };
   } catch (err) {
     if (statusOf(err) !== 404) throw err;

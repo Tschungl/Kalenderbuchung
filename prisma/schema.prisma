@@ -353,6 +353,12 @@ model Booking {
   calendarGoneAt DateTime?
   // Danach gefragt wurde er per Mail
   calendarGoneMailedAt DateTime?
+  // Der Kunde hat die Einladung in seinem Kalender abgesagt, und der Gastgeber hat noch nicht entschieden, ob der Termin ausfällt
+  calendarDeclinedAt DateTime?
+  // Danach gefragt wurde er per Mail
+  calendarDeclineMailedAt DateTime?
+  // Der Termin findet trotz dieser Absage statt. Gefragt wird erst wieder, wenn der Kunde zwischendurch zugesagt hatte
+  calendarDeclineKept Boolean @default(false)
   meetingUrl     String?
   // Zoom-Meeting-ID (zum Löschen bei Absage)
   zoomMeetingId  String?
