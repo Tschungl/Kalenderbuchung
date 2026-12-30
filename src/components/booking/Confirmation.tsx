@@ -3,6 +3,7 @@ import { LinkedText } from "@/components/ui/LinkedText";
 import type { Booked } from "@/lib/bookedResult";
 import { CalendarLinks } from "./CalendarLinks";
 import { HostNote } from "./HostNote";
+import { VideoLink } from "./VideoLink";
 import { useTexts } from "./VoiceProvider";
 
 export function Confirmation({
@@ -52,12 +53,7 @@ export function Confirmation({
       {text && <LinkedText className="mt-4">{text}</LinkedText>}
       {onward}
       {result.note && <div className="mt-6"><HostNote>{result.note}</HostNote></div>}
-      {result.meetingUrl && (
-        <p className="mt-6">
-          <span className="block text-sm font-semibold">{tx.videoLink}</span>
-          <a href={result.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{result.meetingUrl}</a>
-        </p>
-      )}
+      <VideoLink url={result.meetingUrl} from={result.linkFrom} className="mt-6" />
       {place && (
         <p className="mt-6 text-sm">
           <span className="block font-semibold">{tx.place}</span>

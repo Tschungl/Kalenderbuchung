@@ -13,6 +13,7 @@ import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
 import { seatsText } from "@/lib/seats";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
+import { lacksLink } from "@/lib/videoLink";
 
 /** Alles, was in Mails zu einer Buchung vorkommt */
 export type MailBooking = {
@@ -132,14 +133,12 @@ const HOST = mailTexts("DU");
 
 type Facts = NonNullable<MailContent["facts"]>;
 
-const VIDEO: LocationType[] = ["GOOGLE_MEET", "MS_TEAMS", "ZOOM"];
-
-/** Ort oder Link. Gibt es zu einer Videokonferenz keinen Link, zum Beispiel weil Zoom gestört war, steht da, von wem er kommt. */
+/** Ort oder Link. Gibt es zu einer Videokonferenz keinen, steht da, von wem er kommt. */
 function place(b: MailBooking, tx: MailTexts, missing = tx.linkFrom(hostName(b))): Facts {
   if (b.meetingUrl) return [{ label: tx.facts.video, value: b.meetingUrl, href: b.meetingUrl }];
-  const { locationType, locationValue } = b.eventType;
+  const { locationValue } = b.eventType;
   if (locationValue) return [{ label: tx.facts.place, value: locationValue }];
-  return missing && VIDEO.includes(locationType) ? [{ label: tx.facts.video, value: missing }] : [];
+  return missing && lacksLink(b) ? [{ label: tx.facts.video, value: missing }] : [];
 }
 
 function times(b: MailBooking, event: BookingEvent, timeZone: string, tx: MailTexts): Facts {

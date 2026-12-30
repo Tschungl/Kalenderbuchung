@@ -19,6 +19,7 @@ import { mailToAll } from "@/lib/mailto";
 import { seatsLeft, seatsOf, seatsText } from "@/lib/seats";
 import { storable } from "@/lib/security/input";
 import { accessOf, mayEdit, requireMember } from "@/lib/session";
+import { lacksLink } from "@/lib/videoLink";
 import { dayInZone, formatTime } from "@/lib/zone";
 
 export const metadata = { title: "Gruppentermin" };
@@ -34,7 +35,7 @@ const load = (organizationId: string, groupId: string) =>
     where: { organizationId, groupId },
     include: {
       ...ROW_DETAILS,
-      eventType: { select: { title: true, slug: true, mode: true, seats: true, archivedAt: true, hosts: { orderBy: { id: "asc" }, select: { userId: true } } } },
+      eventType: { select: { ...ROW_DETAILS.eventType.select, archivedAt: true, hosts: { orderBy: { id: "asc" }, select: { userId: true } } } },
     },
     orderBy: OLDEST_FIRST,
   });
@@ -110,6 +111,7 @@ export default async function GroupPage({ params, searchParams }: Props) {
                 <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (taken / eventType.seats) * 100)}%` }} />
               </div>
             </div>
+            {lacksLink(session) && endTime.getTime() > now && <p className="text-sm">Es gibt noch keinen Link zur Videokonferenz. Bitte schick ihn selbst.</p>}
             {session.calendarGoneAt && editable && upcoming && <GoneEntry id={groupId} label={label} who="Die Teilnehmer" scope="group" />}
             {(addresses.length > 0 || session.meetingUrl) && (
               <div>
