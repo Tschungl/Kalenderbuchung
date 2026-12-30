@@ -15,7 +15,7 @@ import { GoneEntry } from "./GoneEntry";
 type RowBooking = Pick<
   Booking,
   | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt"
 > & {
   eventType: { title: string; mode: SchedulingMode };
   host: { name: string | null; email: string | null };
@@ -65,7 +65,9 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
   const over = !pending && b.status !== "CONFIRMED";
   const now = nowMs();
   const upcoming = !over && b.endTime.getTime() > now;
-  const changeable = editable && b.startTime.getTime() > now;
+  const begun = b.startTime.getTime() <= now;
+  const changeable = editable && !begun;
+  const missable = editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt;
   const soon = upcoming && b.startTime.getTime() - now < SOON_MS;
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
   const label = `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`;
@@ -80,7 +82,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
         <div className="min-w-0 flex-1">
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
             {oneCustomer ? b.eventType.title : name}
-            {b.status !== "CONFIRMED" && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
+            {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
             {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
           </p>
           <p className="text-sm text-muted">
@@ -111,7 +113,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
           {gone && details && changeable && <div className="mt-3"><GoneEntry id={b.id} label={label} customer={name} /></div>}
         </div>
       </div>
-      {upcoming && (
+      {(upcoming || missable) && (
         <div className="flex items-center gap-1">
           {soon && b.meetingUrl && (
             <a href={b.meetingUrl} target="_blank" rel="noreferrer" className="btn btn-sm">
@@ -123,9 +125,10 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             id={b.id}
             label={label}
             email={customer?.email}
-            meetingUrl={b.meetingUrl}
+            meetingUrl={upcoming ? b.meetingUrl : undefined}
             moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}
             handoverUrl={b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
+            missed={missable ? b.noShowAt !== null : undefined}
           />
         </div>
       )}

@@ -2,6 +2,7 @@ import type { ClosedBy, Language } from "@prisma/client";
 import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
+import type { FollowUp } from "@/lib/followUp";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
@@ -23,7 +24,7 @@ export type MailBooking = {
   intakeAnswers: unknown;
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
-  eventType: { title: string; slug: string; active: boolean; durationMin: number; language: Language | null; locationValue: string | null; changeNoticeMin: number };
+  eventType: { title: string; slug: string; active: boolean; durationMin: number; language: Language | null; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
@@ -52,7 +53,9 @@ export type BookingEvent =
   | { type: "handedOver"; from: MailHost; by: Actor; note?: string; newVideoLink: boolean }
   /** `by` fehlt, wenn der Kunde selbst abgesagt hat */
   | { type: "cancelled"; by?: By; reason?: string }
-  | { type: "reminder"; offsetMin: number };
+  | { type: "reminder"; offsetMin: number }
+  /** Nach dem Termin, nur an den Kunden */
+  | { type: "followUp"; message: FollowUp };
 
 type RequestEvent = Extract<BookingEvent, { type: "requested" | "openRequest" | "declined" }>;
 /** Noch steht nichts fest: Das geht nur die Person an, die angefragt hat, und die Gastgeber. */
@@ -67,6 +70,7 @@ export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail
   if (!customer) return [];
   const mails: AddressedMail[] = [];
   const replyTo = b.hosts[0]?.email ?? undefined;
+  if (event.type === "followUp") return [{ to: customer.email, replyTo, ...renderMail(afterwards(b, event.message, customer), b.organization) }];
   if (event.type !== "openRequest") mails.push({ to: customer.email, replyTo, ...renderMail(forCustomer(b, event, customer), b.organization) });
   if (!isRequest(event)) {
     for (const guest of b.attendees.filter((a) => a !== customer)) mails.push({ to: guest.email, replyTo, ...renderMail(forGuest(b, event, guest, customer), b.organization) });
@@ -120,9 +124,25 @@ function change(b: MailBooking, timeZone: string, tx: MailTexts) {
   };
 }
 
-function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openRequest" }>, { name, timeZone }: MailBooking["attendees"][number]): MailContent {
+/** Nachricht nach dem Termin, so wie sie der Gastgeber geschrieben hat */
+function afterwards(b: MailBooking, { subject, text, linkLabel, linkUrl, askFirst }: FollowUp, { name }: { name: string }): MailContent {
+  const tx = textsFor(b);
+  return {
+    lang: langOf(voiceOf(b.language, b.organization.salutation)),
+    subject,
+    title: subject,
+    greeting: tx.hello(name),
+    paragraphs: text.split(/\n\s*\n/),
+    ownText: true,
+    action: linkUrl ? { label: linkLabel, href: linkUrl } : undefined,
+    note: askFirst ? tx.followUpAgreed : undefined,
+  };
+}
+
+function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openRequest" | "followUp" }>, { name, timeZone }: MailBooking["attendees"][number]): MailContent {
   const tx = textsFor(b);
   const { title } = b.eventType;
+  const hints = b.eventType.customerNote ?? undefined;
   const host = hostName(b);
   const what = tx.at(title, formatDateTime(b.startTime, timeZone, tx.locale));
   const { link, note } = change(b, timeZone, tx);
@@ -159,14 +179,15 @@ function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openR
         title: heading.title,
         paragraphs: [tx.confirmed(title, host, moved)],
         facts: [...base.facts, ...place(b, tx)],
+        hints,
         action: link,
         note,
       };
     }
     case "restored":
-      return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], facts: [...base.facts, ...place(b, tx)], action: link, note };
+      return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], facts: [...base.facts, ...place(b, tx)], hints, action: link, note };
     case "handedOver":
-      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], action: link, note };
+      return { ...base, ...takenOver(b, event, tx, what), facts: [...base.facts, ...place(b, tx)], hints, action: link, note };
     case "cancelled":
       return {
         ...base,
@@ -183,6 +204,7 @@ function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openR
         title: `${title} ${tx.offset(event.offsetMin)}`,
         paragraphs: [tx.reminder(title, b.organization.name)],
         facts: [...base.facts, ...place(b, tx)],
+        hints,
         action: b.meetingUrl ? { label: tx.joinVideo, href: b.meetingUrl } : link,
         links: b.meetingUrl && link ? [link] : [],
         note,
@@ -201,7 +223,7 @@ const takenOver = (b: MailBooking, { from, newVideoLink }: Extract<BookingEvent,
 });
 
 /** Gäste bekommen keinen Link zum Absagen, sonst könnte jeder Eingeladene den Termin für alle streichen. */
-function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, guest: MailBooking["attendees"][number], customer: { name: string }): MailContent {
+function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent | { type: "followUp" }>, guest: MailBooking["attendees"][number], customer: { name: string }): MailContent {
   const tx = textsFor(b);
   const { title } = b.eventType;
   const host = hostName(b);
@@ -211,6 +233,7 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, gu
     greeting: tx.hello(guest.name === guest.email ? undefined : guest.name),
     // Was der Kunde als Grund angibt, ist nur für den Gastgeber gedacht
     facts: [...times(b, event, guest.timeZone, tx), ...(event.type !== "cancelled" ? place(b, tx) : event.by ? reasonFact(event, tx) : [])],
+    hints: event.type === "cancelled" ? undefined : (b.eventType.customerNote ?? undefined),
   };
   switch (event.type) {
     case "created":
@@ -244,7 +267,7 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, gu
 }
 
 /** Gastgeber lesen alles wie im Dashboard auf Deutsch und werden geduzt. */
-function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" }>, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
+function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" | "followUp" }>, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
   const { title } = b.eventType;
   const when = formatDateTime(b.startTime, host.timeZone);
   const guests = b.attendees.filter((a) => a !== customer);

@@ -53,6 +53,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         />
         <Tile label="Abgesagt" value={s.cancelled} hint={s.booked ? `${pct(s.cancelRate)} der Buchungen` : undefined} />
         <Tile label="Verschoben" value={s.rescheduled} />
+        {s.missed > 0 && <Tile label="Nicht erschienen" value={s.missed} hint={`${pct(s.missedRate)} der Termine, die schon waren`} />}
         {(negotiationAvailable() || s.negotiations.total > 0) && (
           <Tile
             label="Gespräche mit dem Assistenten"

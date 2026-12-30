@@ -43,7 +43,11 @@ export function periodUntil(today: string, key: PeriodKey): Period {
   return { sections, from, previous: { from: addDays(from, -Number(key)), to: from } };
 }
 
-type Group = { eventTypeId: string; hostId: string; active: boolean; moved: boolean; weekday: number; hour: number; count: number };
+type Group = {
+  eventTypeId: string; hostId: string; active: boolean; moved: boolean; weekday: number; hour: number; count: number;
+  /** Davon haben so viele schon begonnen, und zu so vielen ist niemand erschienen */
+  begun: number; missed: number;
+};
 type Day = { day: string; count: number };
 
 const sum = <T>(items: T[], value: (item: T) => number) => items.reduce((total, item) => total + value(item), 0);
@@ -72,12 +76,15 @@ export function summarize(period: Period, groups: Group[], days: Day[], replaced
   const booked = sum(groups.filter((g) => !g.moved), (g) => g.count);
   // Ersetzte (verschobene) Buchungen zählen nicht als Absage
   const cancelled = Math.max(0, sum(groups.filter((g) => !g.active), (g) => g.count) - replaced);
+  const missed = sum(active, (g) => g.missed);
   return {
     booked,
     bookedBefore: between(period.previous.from, period.previous.to),
     cancelled,
     cancelRate: booked ? cancelled / booked : 0,
     rescheduled: sum(groups.filter((g) => g.moved), (g) => g.count),
+    missed,
+    missedRate: missed ? missed / sum(active, (g) => g.begun) : 0,
     timeline: period.sections.map((s) => ({ label: s.label, title: s.title, count: between(s.from, s.to) })),
     byEventType: ranked(active, "eventTypeId"),
     byHost: ranked(active, "hostId"),
@@ -94,7 +101,8 @@ export async function loadStats(organizationId: string, key: PeriodKey, timeZone
       SELECT "eventTypeId", "hostId", "status" = 'CONFIRMED' AS active, "rescheduledFromId" IS NOT NULL AS moved,
              date_part('isodow', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS weekday,
              date_part('hour', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}::text)::int AS hour,
-             count(*)::int AS count
+             count(*)::int AS count,
+             (count(*) FILTER (WHERE "startTime" <= ${new Date(now)}))::int AS begun, count("noShowAt")::int AS missed
       FROM "Booking" WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${since} AND "status" IN ('CONFIRMED', 'CANCELLED')
       GROUP BY 1, 2, 3, 4, 5, 6`,
     db.$queryRaw<Day[]>`

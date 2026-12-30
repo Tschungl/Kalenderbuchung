@@ -10,11 +10,13 @@ import { Section } from "@/components/ui/Section";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import type { OwnHours } from "@/lib/bookable";
+import type { FollowUp } from "@/lib/followUp";
 import type { ActionState } from "@/lib/formAction";
 import type { IntakeConfig } from "@/lib/intake";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { slugify } from "@/lib/slug";
 import { LANGUAGES } from "@/lib/texts/voice";
+import { AfterBookingFields, FollowUpFields } from "./AfterBookingFields";
 import { AssistantFields } from "./AssistantFields";
 import { DurationFields } from "./DurationFields";
 import { HostPicker, type Host, type Member } from "./HostPicker";
@@ -27,8 +29,8 @@ export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
-  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil"
-> & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules };
+  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl"
+> & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules; followUp: FollowUp };
 
 const BREAKS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -47,6 +49,7 @@ export function EventTypeForm({
   values: et,
   members,
   linkPrefix,
+  orgName,
   usualLanguage,
   assistantReady,
 }: {
@@ -55,6 +58,7 @@ export function EventTypeForm({
   members: Member[];
   /** Adresse der Buchungsseite, z.B. „cal.firma.de/muster/“ */
   linkPrefix: string;
+  orgName: string;
   /** Aus der Gestaltung. null = wie im Browser des Kunden */
   usualLanguage: EventType["language"];
   assistantReady: boolean;
@@ -183,6 +187,13 @@ export function EventTypeForm({
           <Select id="maxGuests" name="maxGuests" defaultValue={et.maxGuests} className="sm:w-64">
             {withCurrent(GUESTS, et.maxGuests).map((n) => <option key={n} value={n}>{n === 0 ? "Niemanden" : n === 1 ? "Eine Person" : `Bis zu ${n} Personen`}</option>)}
           </Select>
+        </div>
+      </Section>
+
+      <Section title="Nach der Buchung" text="Was Kunden erfahren, sobald sie gebucht haben, und wann du dich noch einmal meldest.">
+        <AfterBookingFields customerNote={et.customerNote} redirectUrl={et.redirectUrl} />
+        <div className="space-y-5 border-t border-line pt-5">
+          <FollowUpFields followUp={et.followUp} orgName={orgName} />
         </div>
       </Section>
 

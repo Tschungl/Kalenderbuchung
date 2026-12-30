@@ -8,6 +8,9 @@ export type ActionState = { ok: boolean; message: string; at: number } | null;
 /** Fehler, dessen Text für die Nutzer bestimmt ist */
 export class UserError extends Error {}
 
+/** Zeilenumbrüche verschickt der Browser als zwei Zeichen, im Feld zählen sie als eins. Ein ausgereizter Text wäre sonst zu lang. */
+const asTyped = (text: string) => storable(text).replaceAll("\r\n", "\n");
+
 /** Alles kommt vom Browser, auch was mit `.bind` an der Aktion hängt, z.B. die Kennung eines Eintrags. */
 function checked<Bound extends string[]>(args: [...Bound, ActionState, FormData]): [...Bound, FormData] {
   const bound = args.slice(0, -2) as unknown[];
@@ -15,7 +18,7 @@ function checked<Bound extends string[]>(args: [...Bound, ActionState, FormData]
   // Ein Objekt wie { startsWith: "a" } würde in einer Datenbankabfrage zum Suchfilter und fände fremde Einträge
   if (!(sent instanceof FormData) || bound.some((value) => typeof value !== "string")) throw new Error("Unerwartete Angaben");
   const formData = new FormData();
-  for (const [name, value] of sent) formData.append(name, typeof value === "string" ? storable(value) : value);
+  for (const [name, value] of sent) formData.append(name, typeof value === "string" ? asTyped(value) : value);
   return [...(bound as string[]).map(storable), formData] as unknown as [...Bound, FormData];
 }
 

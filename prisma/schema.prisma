@@ -260,6 +260,12 @@ model EventType {
   negotiation     Json?
   // Eigene Fragen an den Kunden, im Buchungsformular oder im Chat (siehe src/lib/intake.ts)
   intake          Json?
+  // Hinweise für alle, die gebucht haben: auf der Seite danach, in Bestätigung, Erinnerung und Kalendereintrag
+  customerNote    String?         @db.Text
+  // Nach der Buchung geht es auf dieser Seite weiter
+  redirectUrl     String?
+  // Nachricht nach dem Termin (siehe src/lib/followUp.ts), null = aus
+  followUp        Json?
   negotiations    Negotiation[]
   hosts           EventTypeHost[]
   bookings        Booking[]
@@ -349,6 +355,11 @@ model Booking {
   notes          String?       @db.Text
   // In dieser Sprache wurde gebucht, in ihr kommen auch die Mails
   language       Language      @default(DE)
+  // Der Kunde hat angekreuzt, dass er nach dem Termin eine Nachricht bekommen darf
+  followUpAllowed Boolean      @default(false)
+  followUpSentAt DateTime?
+  // Der Kunde ist nicht erschienen
+  noShowAt       DateTime?
   attendees      Attendee[]
   // Kundendaten wurden gelöscht, der Termin zählt nur noch für die Statistik
   anonymizedAt   DateTime?
@@ -448,6 +459,8 @@ model Negotiation {
   preferredStart DateTime?
   // Vom Kunden gewählte Länge, null = die übliche des Meeting-Typs
   durationMin    Int?
+  // Der Kunde hat angekreuzt, dass er nach dem Termin eine Nachricht bekommen darf
+  followUpAllowed Boolean          @default(false)
   pendingStart   DateTime?
   pendingReason  String?
   approvalToken  String?           @unique

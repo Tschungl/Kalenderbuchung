@@ -1,5 +1,6 @@
 import { appUrl } from "@/lib/appUrl";
 import { readableOn, textOn } from "@/lib/branding";
+import { splitLinks } from "@/lib/links";
 import type { Lang } from "@/lib/texts/voice";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
@@ -19,8 +20,12 @@ export type MailContent = {
   title: string;
   greeting: string;
   paragraphs: string[];
+  /** Die Absätze hat der Gastgeber geschrieben. Dann werden Internetadressen darin anklickbar. */
+  ownText?: boolean;
   /** Eckdaten, z.B. Zeit und Ort */
   facts?: { label: string; value: string; href?: string }[];
+  /** Hinweise des Gastgebers, abgesetzt unter den Eckdaten */
+  hints?: string;
   action?: MailLink;
   /** Weitere Links unter dem Button */
   links?: MailLink[];
@@ -44,23 +49,27 @@ export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): 
   return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content), html: html(content, brand) };
 }
 
-function plainText({ greeting, paragraphs, facts = [], action, links = [], note }: MailContent) {
+function plainText({ greeting, paragraphs, ownText, facts = [], hints, action, links = [], note }: MailContent) {
   return [
     greeting,
     "",
-    ...paragraphs,
+    paragraphs.join(ownText ? "\n\n" : "\n"),
     ...facts.map((f) => `${f.label}${/[?:!.]$/.test(f.label) ? "" : ":"} ${f.value}`),
+    ...(hints ? ["", hints] : []),
     ...(action || links.length ? [""] : []),
     ...[action, ...links].filter((l) => l !== undefined).map((l) => `${l.label}: ${l.href}`),
     ...(note ? ["", note] : []),
   ].join("\n");
 }
 
-function html({ lang = "de", subject, title, greeting, paragraphs, facts = [], action, links = [], note }: MailContent, brand: MailBrand) {
+function html({ lang = "de", subject, title, greeting, paragraphs, ownText, facts = [], hints, action, links = [], note }: MailContent, brand: MailBrand) {
   const onBrand = textOn(brand.brandColor);
   const linkColor = readableOn(brand.brandColor, "#ffffff");
-  const p = (text: string, style = "") =>
-    `<p style="margin:0 0 14px;font:400 16px/1.55 ${FONT};color:${INK};${style}">${escapeHtml(text).replace(/\n/g, "<br>")}</p>`;
+  const lines = (text: string) => escapeHtml(text).replace(/\n/g, "<br>");
+  const withLinks = (text: string) =>
+    splitLinks(text).map((part, i) => (i % 2 ? `<a href="${safeHref(part)}" style="color:${linkColor}">${escapeHtml(part)}</a>` : lines(part))).join("");
+  const p = (text: string, style = "", links = false) =>
+    `<p style="margin:0 0 14px;font:400 16px/1.55 ${FONT};color:${INK};${style}">${links ? withLinks(text) : lines(text)}</p>`;
   // Hochgeladene Logos liegen auf dem eigenen Server, in Mails braucht es dafür die volle Adresse
   const logo = brand.logoUrl?.startsWith("/") ? appUrl() + brand.logoUrl : brand.logoUrl;
   const mark = logo
@@ -68,7 +77,7 @@ function html({ lang = "de", subject, title, greeting, paragraphs, facts = [], a
     : "";
   const factRows = facts
     .map(({ label, value, href }) => {
-      const text = escapeHtml(value).replace(/\n/g, "<br>");
+      const text = lines(value);
       const shown = href ? `<a href="${safeHref(href)}" style="color:${linkColor}">${text}</a>` : text;
       const labelFont = `font:400 14px/1.5 ${FONT};color:${SOFT}`;
       const valueFont = `font:600 15px/1.5 ${FONT};color:${INK};word-break:break-word`;
@@ -90,8 +99,9 @@ function html({ lang = "de", subject, title, greeting, paragraphs, facts = [], a
     `<tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:0 0 16px 16px;padding:28px">`,
     `<h1 style="margin:0 0 18px;font:700 23px/1.3 ${FONT};color:${INK}">${escapeHtml(title)}</h1>`,
     p(greeting),
-    ...paragraphs.map((text) => p(text)),
+    ...paragraphs.map((text) => p(text, "", ownText)),
     factRows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 20px">${factRows}</table>` : "",
+    hints ? p(hints, "margin:0 0 20px;padding:14px 18px;background:#f2f5f3;border-radius:10px;font-size:15px;word-break:break-word", true) : "",
     action
       ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td bgcolor="${brand.brandColor}" style="background:${brand.brandColor};border-radius:10px;padding:12px 22px">` +
         `<a href="${safeHref(action.href)}" style="font:600 16px/1.3 ${FONT};color:${onBrand};text-decoration:none">${escapeHtml(action.label)}</a></td></tr></table>`

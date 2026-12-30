@@ -12,6 +12,8 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Bestätigungsmail mit Link zum Verschieben oder Absagen, auf Wunsch nur bis zu einer Frist vor dem Termin; Erinnerungsmails vorher (Zeitpunkte wählbar)
 - **Mit Bestätigung** (pro Meeting-Typ): Kunden stellen eine Anfrage, die Zeit ist sofort reserviert, und der Termin steht mit der Zusage. Gastgeber antworten im Dashboard oder über den Link in der Mail, ohne Antwort verfällt die Anfrage. Beim Verschieben gilt der alte Termin, bis die neue Zeit bestätigt ist.
 - Nach der Buchung mit einem Klick in den eigenen Kalender: Google, Outlook, Apple und andere
+- **Hinweise zum Termin** pro Meeting-Typ, zum Beispiel Anfahrt oder Türcode. Sie stehen erst nach der Buchung auf der Seite, in Bestätigung und Erinnerung und im Kalendereintrag. Auf Wunsch geht es danach auf der eigenen Webseite weiter.
+- **Nachricht nach dem Termin** mit eigenem Text und Knopf, von einer Stunde bis zu einer Woche danach. Kunden stimmen beim Buchen ausdrücklich zu und können es sich jederzeit anders überlegen.
 - Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
 - **Im Kalender geändert:** Verschiebt ein Gastgeber einen Termin direkt bei Google oder Outlook, gilt die neue Zeit und alle Beteiligten bekommen sie per Mail. Löscht er ihn dort, fragt die App nach, ob der Termin ausfällt.
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
@@ -30,6 +32,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
 - **Mehrere Kalender pro Person:** Konten bei Google und Outlook gemischt, pro Kalender ankreuzen, ob er als belegt zählt, und auswählen, wohin neue Termine kommen
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
+- **Nicht erschienen:** Mit einem Klick vermerken, wer nicht gekommen ist. Das zählt in der Statistik, steht beim Kunden und verhindert die Nachricht nach dem Termin.
 - **Kundenverzeichnis:** alle Termine einer Person auf einen Blick
 
 **Datenschutz**
@@ -130,6 +133,8 @@ Beim Zurückspielen entsteht zuerst eine neue Datenbank, erst danach wird getaus
 Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeichnis der Verarbeitungen brauchen. Eine Rechtsberatung ersetzt das nicht.
 
 - **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
+- **Nachricht nach dem Termin:** Für Werbung ist in Deutschland eine ausdrückliche Zustimmung nötig, auch für die Bitte um eine Bewertung. Das Kästchen dafür ist nie vorausgewählt, die Antwort steht an der Buchung und in der Auskunft. Zurücknehmen lässt sie sich über den Link in der Bestätigung. „Alle Kunden“ ist nur für Nachrichten gedacht, die zum Termin selbst gehören.
+- **Weiterleitung nach der Buchung:** Die nächste Seite erfährt nichts über Kunde oder Termin.
 - **Buchungsseiten** setzen keine Cookies, laden nichts von fremden Servern und zählen keine Besuche. Cookies gibt es nur für die Anmeldung im Dashboard.
 - **Auskunft und Löschen:** Unter „Kunden“ laden Inhaber und Admins alles über eine Person als Text herunter oder löschen es. Das geht erst, wenn kein Termin mit ihr mehr ansteht.
 - **Aufbewahrungsfrist:** Unter „Einstellungen“ zwischen 3 Monaten und 10 Jahren nach dem Termin wählbar. Gelöscht wird einmal am Tag, nach einer Änderung der Frist frühestens nach 24 Stunden, damit sich ein Versehen korrigieren lässt.
@@ -218,7 +223,7 @@ Im Dashboard unter „Integrationen“ steht fertiger Code, zum Beispiel:
 <script src="https://termine.example.com/embed.js" async></script>
 ```
 
-Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht gibt es mit `<a href="…/firma/beratung" data-kalender-popup>Termin buchen</a>`. Nach einer Buchung löst die Seite das Ereignis `kalender:booked` auf `window` aus. Muss der Gastgeber noch zustimmen, steht darin `pending: true`.
+Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht gibt es mit `<a href="…/firma/beratung" data-kalender-popup>Termin buchen</a>`. Nach einer Buchung löst die Seite das Ereignis `kalender:booked` auf `window` aus. Muss der Gastgeber noch zustimmen, steht darin `pending: true`. Ist am Meeting-Typ eine Seite für danach eingetragen, öffnet sie sich anschließend im ganzen Fenster.
 
 Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
 
@@ -235,7 +240,7 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 | GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern, eigenen Fragen (`questions`), wählbaren Längen (`durations`) und festem Zeitraum (`bookableFrom`, `bookableUntil`) |
 | GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) für die übliche Dauer, mit `durationMin=60` für eine andere wählbare |
 | GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
-| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `durationMin`, `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`) |
+| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `durationMin`, `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`, `followUpAllowed`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
 | POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
 | POST | `/api/v1/bookings/:id/confirm` | Anfrage bestätigen |
@@ -246,16 +251,18 @@ Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting
 
 `answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
 
+`followUpAllowed: true` heißt, dass der Kunde einer Nachricht nach dem Termin zugestimmt hat. Ohne die Angabe bekommt er keine, wenn der Meeting-Typ nach Zustimmung fragt.
+
 Sprachen sind `de` und `en`. Bei einem Meeting-Typ heißt `language: null`, dass der Browser des Kunden entscheidet.
 
 Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
 
 ## Webhooks
 
-Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `booking.reassigned`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
+Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `booking.reassigned`, `booking.no_show`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
 
-Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich. Dieselbe Buchung bleibt es auch, wenn jemand sie im Team übergibt: `booking.reassigned` nennt in `hostId` die neue und in `previousHostId` die bisherige Person.
+Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich. Dieselbe Buchung bleibt es auch, wenn jemand sie im Team übergibt: `booking.reassigned` nennt in `hostId` die neue und in `previousHostId` die bisherige Person. `booking.no_show` kommt, wenn jemand den Kunden als nicht erschienen vermerkt (`noShow: true`) oder das zurücknimmt (`noShow: false`).
 
 ## Aufbau
 
@@ -292,7 +299,8 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/customerData.ts`, `src/lib/closing.ts` | Kundendaten, Zugang und Organisation löschen |
 | `src/lib/bookingFilter.ts` | Wer welche Buchungen sehen darf, Suche und Filter |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
-| `src/lib/reminders.ts` | Erinnerungsmails |
+| `src/lib/reminders.ts` | Erinnerungsmails und Nachrichten nach dem Termin |
+| `src/lib/followUp.ts`, `src/lib/noShow.ts` | Nachricht nach dem Termin und wer nicht erschienen ist |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
 | `src/lib/setupCheck.ts`, `pruefen.mjs` | Einrichtungsprüfung |
 | `src/lib/environment.ts` | Hinweise zu fehlenden Einstellungen beim Start |

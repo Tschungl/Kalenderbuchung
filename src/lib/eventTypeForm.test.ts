@@ -79,13 +79,44 @@ describe("Zeitraum", () => {
   });
 });
 
+describe("Nach der Buchung", () => {
+  const message = { followUp_enabled: "on", followUp_afterMin: "180", followUp_subject: " Danke ", followUp_text: "Bis bald", followUp_to: "asked" };
+
+  it("übernimmt Hinweise, Weiterleitung und Nachricht", () => {
+    expect(parse({ customerNote: "  Klingel im Hof \n", redirectUrl: " https://www.firma.de/danke?von=termin " })).toMatchObject({ customerNote: "Klingel im Hof", redirectUrl: "https://www.firma.de/danke?von=termin" });
+    expect(parse()).toMatchObject({ customerNote: null, redirectUrl: null, followUp: { enabled: false, askFirst: true } });
+    expect(parse({ ...message, followUp_linkLabel: "Bewerten", followUp_linkUrl: "https://bewerten.de/x" }).followUp).toEqual({
+      enabled: true, afterMin: 180, subject: "Danke", text: "Bis bald", linkLabel: "Bewerten", linkUrl: "https://bewerten.de/x", askFirst: true,
+    });
+  });
+
+  it("fragt nach Zustimmung, solange nicht ausdrücklich alle gewählt sind", () => {
+    expect(parse({ ...message, followUp_to: "all" }).followUp.askFirst).toBe(false);
+    for (const to of ["", "ALL", "x"]) expect(parse({ ...message, followUp_to: to }).followUp.askFirst).toBe(true);
+    expect(parse({ ...message, followUp_afterMin: "7" }).followUp.afterMin).toBe(1440);
+  });
+
+  it("lehnt unvollständige Nachrichten und andere als Webadressen ab, aber nur, wenn sie gelten", () => {
+    for (const redirectUrl of ["firma.de", "javascript:alert(1)", "https://localhost/x", "ftp://firma.de"]) expect(error({ redirectUrl })).toContain("vollständige Adresse");
+    expect(error({ ...message, followUp_text: " " })).toContain("Betreff und einen Text");
+    expect(error({ ...message, followUp_linkLabel: "Bewerten" })).toContain("Beschriftung und einen Link");
+    expect(error({ ...message, followUp_linkUrl: "https://bewerten.de/x" })).toContain("Beschriftung und einen Link");
+    expect(error({ ...message, followUp_linkLabel: "Bewerten", followUp_linkUrl: "javascript:alert(1)" })).toContain("vollständige Adresse");
+    // Ausgeschaltet bleibt ein Entwurf erhalten
+    expect(parse({ followUp_text: "Entwurf", followUp_linkUrl: "https:/" }).followUp).toMatchObject({ enabled: false, text: "Entwurf", linkUrl: "" });
+  });
+});
+
 it("übersteht jede unsinnige Angabe aus dem Browser", () => {
   const values = ["", " ", "\0", "-1", "1e308", "NaN", "null", "[]", "[[]]", '{"__proto__":{"enabled":true}}', '{"enabled":true,"weekly":{"1":[null]}}', '{"enabled":true,"weekly":{"1":[{"start":[],"end":{}}]}}', '{"enabled":true,"weekly":"x"}', "9999-12-31", "0000-00-00", "x".repeat(70_000)];
-  const chosen = { chooseDuration: "on", moreDurations: "60", period: "fixed", bookableFrom: today, bookableUntil: today, hours: "{}" };
+  const chosen = { chooseDuration: "on", moreDurations: "60", period: "fixed", bookableFrom: today, bookableUntil: today, hours: "{}", redirectUrl: "", customerNote: "", followUp_enabled: "on", followUp_afterMin: "60", followUp_subject: "S", followUp_text: "T", followUp_linkLabel: "", followUp_linkUrl: "", followUp_to: "" };
   for (const field of ["durationMin", "maxDaysAhead", ...Object.keys(chosen)]) {
     for (const value of values) {
       try {
-        const { hours, moreDurations, bookableFrom, bookableUntil } = parse({ ...chosen, [field]: value });
+        const { hours, moreDurations, bookableFrom, bookableUntil, redirectUrl, followUp } = parse({ ...chosen, [field]: value });
+        expect(redirectUrl ?? "https://").toMatch(/^https?:\/\//);
+        expect(followUp.linkUrl || "https://").toMatch(/^https?:\/\//);
+        expect(followUp.subject.length <= 150 && followUp.text.length <= 3000 && followUp.afterMin >= 60).toBe(true);
         expect(moreDurations.every((n) => Number.isInteger(n) && n >= 5 && n <= 600)).toBe(true);
         expect([bookableFrom, bookableUntil].every((day) => day === null || isDay(day))).toBe(true);
         expect(JSON.stringify(hours.weekly)).toMatch(/^\{("[1-7]":\[(\{"start":"\d\d:\d\d","end":"\d\d:\d\d"\},?)+\],?)+\}$/);

@@ -35,6 +35,8 @@ export type BookingRequest = {
   notes?: string;
   /** In dieser Sprache kommen die Mails. Ohne Angabe gilt die Einstellung am Meeting-Typ oder in der Organisation. */
   language?: Language;
+  /** Einverstanden mit einer Nachricht nach dem Termin */
+  followUpAllowed?: boolean;
 };
 
 export type Guest = { email: string; name?: string };
@@ -162,6 +164,7 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
             language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
             rescheduledFromId: replaces?.id,
             intakeAnswers: answers,
+            followUpAllowed: req.followUpAllowed,
             ...(asRequest ? { status: "PENDING", approvalToken: randomBytes(24).toString("base64url") } : {}),
             attendees: {
               create: [
@@ -278,6 +281,7 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
       guests: old.attendees.filter((a) => a.isGuest).map((a) => ({ email: a.email, name: a.name !== a.email ? a.name : undefined })),
       notes: old.notes ?? undefined,
       language: old.language,
+      followUpAllowed: old.followUpAllowed,
     },
     { replaces: old, approved: byTeam, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );

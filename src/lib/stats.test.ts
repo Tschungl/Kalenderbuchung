@@ -56,7 +56,7 @@ describe("Zählung in der Datenbank", () => {
     other = await createFixture("statistik-fremd");
     const [a, b] = [await f.eventType(), await f.eventType()];
     const foreign = await other.eventType();
-    const book = (createdAt: string, startTime: string, data: { eventTypeId?: string; hostId?: string; status?: "CANCELLED"; rescheduledFromId?: string } = {}) =>
+    const book = (createdAt: string, startTime: string, data: { eventTypeId?: string; hostId?: string; status?: "CANCELLED"; rescheduledFromId?: string; noShowAt?: Date } = {}) =>
       db.booking.create({
         data: { organizationId: f.org.id, eventTypeId: a.id, hostId: f.hosts[0].id, createdAt, startTime, endTime: new Date(Date.parse(startTime) + 1_800_000), ...data },
       });
@@ -66,6 +66,8 @@ describe("Zählung in der Datenbank", () => {
     const moved = await book("2030-03-06T10:00:00Z", "2030-03-13T09:00:00Z", { status: "CANCELLED" });
     await book("2030-03-07T10:00:00Z", "2030-03-14T09:00:00Z", { rescheduledFromId: moved.id, hostId: f.hosts[1].id });
     await book("2030-02-08T22:59:00Z", "2030-02-12T09:00:00Z"); // eine Minute vor Beginn des Zeitraums
+    await book("2030-02-20T10:00:00Z", "2030-03-01T09:00:00Z", { hostId: f.hosts[1].id, noShowAt: new Date("2030-03-01T09:20:00Z") });
+    await book("2030-02-20T10:00:00Z", "2030-03-08T09:00:00Z", { hostId: f.hosts[1].id });
     await db.booking.create({
       data: { organizationId: other.org.id, eventTypeId: foreign.id, hostId: other.hosts[0].id, createdAt: new Date(now - 86_400_000), startTime: new Date(now), endTime: new Date(now) },
     });
@@ -82,21 +84,24 @@ describe("Zählung in der Datenbank", () => {
 
   it("zählt Verschiebungen nicht als Absage, rechnet in Ortszeit und vergleicht mit dem Zeitraum davor", async () => {
     const s = await loadStats(f.org.id, "30", "Europe/Berlin", now);
-    expect(s).toMatchObject({ booked: 4, bookedBefore: 1, cancelled: 1, cancelRate: 0.25, rescheduled: 1 });
+    expect(s).toMatchObject({ booked: 6, bookedBefore: 1, cancelled: 1, cancelRate: 1 / 6, rescheduled: 1 });
+    // Künftige Termine zählen für den Anteil nicht mit
+    expect(s).toMatchObject({ missed: 1, missedRate: 0.5 });
     expect(s.negotiations).toEqual({ total: 4, booked: 2, waiting: 1 });
     expect(s.timeline.at(-1)).toMatchObject({ title: "Sonntag, 10. März", count: 1 });
-    expect(s.timeline.reduce((n, x) => n + x.count, 0)).toBe(4);
-    expect(s.byEventType.map(([, n]) => n)).toEqual([2, 1]);
-    expect(s.byHost).toEqual([[f.hosts[0].id, 2], [f.hosts[1].id, 1]]);
+    expect(s.timeline.reduce((n, x) => n + x.count, 0)).toBe(6);
+    expect(s.byEventType.map(([, n]) => n)).toEqual([4, 1]);
+    expect(s.byHost).toEqual([[f.hosts[1].id, 3], [f.hosts[0].id, 2]]);
     expect(s.busyTimes.hours).toEqual([9, 10]);
     expect(s.busyTimes.rows[0]).toEqual([2, 0]); // Montag 9 Uhr, einmal in Winter- und einmal in Sommerzeit
     expect(s.busyTimes.rows[3]).toEqual([0, 1]); // Donnerstag 10 Uhr
+    expect(s.busyTimes.rows[4]).toEqual([0, 2]);
   });
 
   it("kommt mit einer leeren Organisation zurecht", async () => {
     const empty = await createFixture("statistik-leer");
     const s = await loadStats(empty.org.id, "365", "America/New_York", now);
-    expect(s).toMatchObject({ booked: 0, bookedBefore: 0, cancelRate: 0, byHost: [], busyTimes: { hours: [], rows: [] } });
+    expect(s).toMatchObject({ booked: 0, bookedBefore: 0, cancelRate: 0, missed: 0, missedRate: 0, byHost: [], busyTimes: { hours: [], rows: [] } });
     await empty.remove();
   });
 });

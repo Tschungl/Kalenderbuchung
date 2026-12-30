@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { readHours } from "@/lib/bookable";
 import { db } from "@/lib/db";
+import { readFollowUp } from "@/lib/followUp";
 import { loadMembers } from "@/lib/members";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseIntake } from "@/lib/intake";
@@ -47,9 +48,10 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
       </div>
       <EventTypeForm
         action={updateEventType.bind(null, id)}
-        values={{ ...found, hours: readHours(found.hours), intake: parseIntake(found.intake), negotiation: parseRules(found.negotiation) }}
+        values={{ ...found, hours: readHours(found.hours), intake: parseIntake(found.intake), negotiation: parseRules(found.negotiation), followUp: readFollowUp(found.followUp) }}
         members={members}
         linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}
+        orgName={org.name}
         usualLanguage={org.language}
         assistantReady={negotiationAvailable()}
       />

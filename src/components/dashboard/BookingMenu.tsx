@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { markNoShow } from "@/app/dashboard/actions";
+import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Icon } from "@/components/ui/Icon";
 import { Menu } from "@/components/ui/Menu";
 import { CancelButton } from "./CancelButton";
@@ -15,9 +17,11 @@ type Props = {
   moveUrl?: string;
   /** Seite, um den Termin jemand anderem zu übergeben */
   handoverUrl?: string;
+  /** Ist der Kunde als nicht erschienen vermerkt? Fehlt vor dem Termin und ohne Berechtigung. */
+  missed?: boolean;
 };
 
-export function BookingMenu({ id, label, email, meetingUrl, moveUrl, handoverUrl }: Props) {
+export function BookingMenu({ id, label, email, meetingUrl, moveUrl, handoverUrl, missed }: Props) {
   return (
     <Menu label={`Weitere Aktionen: ${label}`}>
       {meetingUrl && (
@@ -46,6 +50,16 @@ export function BookingMenu({ id, label, email, meetingUrl, moveUrl, handoverUrl
           )}
           <CancelButton id={id} label={label} icon="close" className="menu-item text-bad" />
         </>
+      )}
+      {missed !== undefined && (
+        <ActionForm action={markNoShow} hideMessage>
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="missed" value={missed ? "0" : "1"} />
+          <SubmitButton className="menu-item" data-close>
+            <Icon name={missed ? "check" : "hidden"} className="h-4.5 w-4.5" />
+            {missed ? "War doch da" : "Nicht erschienen"}
+          </SubmitButton>
+        </ActionForm>
       )}
     </Menu>
   );

@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import type { Booked } from "@/lib/bookedResult";
 import type { IntakeQuestion } from "@/lib/intake";
 import { BackButton } from "./BackButton";
+import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields, answersFrom } from "./QuestionFields";
 import { fromLink, usePostJson } from "./request";
@@ -20,6 +21,7 @@ export function BookingForm({
   timeZone,
   maxGuests,
   questions,
+  followUpFrom,
   privacyUrl,
   asRequest,
   onBack,
@@ -32,6 +34,8 @@ export function BookingForm({
   timeZone: string;
   maxGuests: number;
   questions: IntakeQuestion[];
+  /** Name der Firma, die nach dem Termin schreiben möchte. Fehlt, wenn sie nicht danach fragt. */
+  followUpFrom?: string;
   privacyUrl?: string | null;
   asRequest?: boolean;
   /** taken = die Zeit wurde inzwischen vergeben */
@@ -67,6 +71,7 @@ export function BookingForm({
         notes: form.get("notes") || undefined,
         guests: invited,
         answers: answersFrom(form, questions),
+        followUpAllowed: form.has("followUpAllowed"),
         timeZone,
       },
       tx.bookingFailed,
@@ -131,6 +136,7 @@ export function BookingForm({
             {guests.length > 0 && <p className="text-xs text-muted">{tx.colleaguesNote}</p>}
           </fieldset>
         )}
+        {followUpFrom && <FollowUpConsent org={followUpFrom} />}
         {error && (
           <div className="rounded-lg bg-bad-wash p-3 text-sm text-bad" role="alert">
             <p>{error.text}</p>

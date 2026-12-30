@@ -60,6 +60,7 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
           email: neg.customerEmail,
           timeZone: neg.timeZone,
           language: neg.language,
+          followUpAllowed: neg.followUpAllowed,
           guests: participants,
           notes: `Per KI-Assistent vereinbart, vom Gastgeber freigegeben.${neg.pendingReason ? ` Begründung: ${neg.pendingReason}` : ""}`,
         },

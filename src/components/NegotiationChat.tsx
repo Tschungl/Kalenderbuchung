@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/booking/BackButton";
+import { FollowUpConsent } from "@/components/booking/FollowUpConsent";
 import { PrivacyNote } from "@/components/booking/PrivacyNote";
 import { fromLink, usePostJson } from "@/components/booking/request";
 import { useTexts } from "@/components/booking/VoiceProvider";
@@ -17,7 +18,7 @@ type Entry = {
 type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
 type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
-type Start = { org: string; event: string; duration: number; onBack: () => void; onBooked: (result: Booked) => void };
+type Start = { org: string; event: string; duration: number; followUpFrom?: string; onBack: () => void; onBooked: (result: Booked) => void };
 type Props = { privacyUrl?: string | null } & (
   /** Keine freie Zeit passt */
   | ({ mode: "new" } & Start)
@@ -36,7 +37,7 @@ export function NegotiationChat(props: Props) {
   const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
   const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
   const [booking, setBooking] = useState(mode === "resume" ? props.booking : undefined);
-  const [contact, setContact] = useState(() => (mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }));
+  const [contact, setContact] = useState(() => ({ ...(mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }), followUpAllowed: false }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +126,9 @@ export function NegotiationChat(props: Props) {
                 placeholder={tx.chatExample}
               />
             </div>
+          )}
+          {props.followUpFrom && (
+            <FollowUpConsent org={props.followUpFrom} checked={contact.followUpAllowed} onChange={(e) => setContact({ ...contact, followUpAllowed: e.target.checked })} />
           )}
           {problem}
           <button className="btn min-h-12 w-full text-base">{asking ? tx.sendMessage : tx.toQuestions}</button>

@@ -50,6 +50,7 @@ const SIE = {
   cancelledByHost: (title: string, host: string) => `Ihr Termin „${title}“ mit ${host} wurde leider abgesagt.`,
   reminder: (title: string, org: string) => `wir erinnern Sie an den Termin „${title}“ (${org}).`,
   requestedTimeDeclined: (title: string, when: string) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
+  followUpAgreed: "Sie bekommen diese Nachricht einmalig, weil Sie ihr bei der Buchung zugestimmt haben.",
 
   guestInvited: (booker: string, title: string, host: string, moved: boolean) =>
     `${booker} hat Sie zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
@@ -77,6 +78,7 @@ const DU: MailTexts = {
   cancelledByHost: (title, host) => `dein Termin „${title}“ mit ${host} wurde leider abgesagt.`,
   reminder: (title, org) => `kurze Erinnerung an den Termin „${title}“ (${org}).`,
   requestedTimeDeclined: (title, when) => `die angefragte Zeit für „${title}“ (${when}) ist leider nicht möglich.`,
+  followUpAgreed: "Du bekommst diese Nachricht einmalig, weil du ihr bei der Buchung zugestimmt hast.",
 
   guestInvited: (booker, title, host, moved) => `${booker} hat dich zum Termin „${title}“ mit ${host} eingeladen.${moved ? " Der Termin wurde verschoben." : ""}`,
   guestCalendarNote: (booker) => `Die Einladung für deinen Kalender kommt in einer separaten Mail. Verschieben oder absagen kann ${booker}.`,
@@ -128,6 +130,7 @@ const EN: MailTexts = {
   cancelledByHost: (title, host) => `Unfortunately, your appointment “${title}” with ${host} has been cancelled.`,
   reminder: (title, org) => `This is a reminder of the appointment “${title}” (${org}).`,
   requestedTimeDeclined: (title, when) => `Unfortunately, the requested time for “${title}” (${when}) is not possible.`,
+  followUpAgreed: "This is a one-off message. You agreed to receive it when you booked.",
 
   guestInvited: (booker, title, host, moved) => `${booker} has invited you to the appointment “${title}” with ${host}.${moved ? " The appointment has been moved." : ""}`,
   guestCalendarNote: (booker) => `The invitation for your calendar will arrive in a separate email. Only ${booker} can reschedule or cancel.`,

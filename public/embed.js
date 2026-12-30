@@ -9,7 +9,8 @@
  * Sprache festlegen, z.B. auf der englischen Fassung einer Webseite: data-kalender-lang="en" (oder "de")
  * Dauer vorauswählen, wenn Kunden zwischen mehreren wählen: data-kalender-duration="60"
  * Nach einer Buchung wird auf window das Ereignis "kalender:booked" ausgelöst (detail: { start, event, pending }).
- * pending ist true, wenn der Gastgeber den Termin noch bestätigen muss.
+ * pending ist true, wenn der Gastgeber den Termin noch bestätigen muss. Ist am Meeting-Typ eine Seite für danach
+ * eingetragen, geht es anschließend dort weiter.
  */
 (function () {
   if (window.__kalenderEmbed) return;
@@ -100,6 +101,7 @@
       frame.style.height = Math.max(300, Math.ceil(e.data.height)) + "px";
     } else if (e.data.type === "kalender:booked") {
       window.dispatchEvent(new CustomEvent("kalender:booked", { detail: { start: e.data.start, event: e.data.event, pending: e.data.pending === true } }));
+      if (/^https?:\/\//i.test(e.data.continueAt)) window.location.assign(e.data.continueAt);
     } else if (e.data.type === "kalender:close" && frame.closest("dialog")) {
       frame.closest("dialog").close();
     }

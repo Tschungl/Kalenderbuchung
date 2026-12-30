@@ -13,7 +13,7 @@ const booking: MailBooking = {
   notes: "Bitte <b>pünktlich</b>",
   language: "DE",
   intakeAnswers: null,
-  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0 },
+  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0, customerNote: null },
   organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
@@ -37,6 +37,21 @@ describe("Mails zu Buchungen", () => {
     for (const [to, { text, html }] of Object.entries(mails)) {
       expect(text.includes("geheimer-link")).toBe(to === "kim@example.com");
       expect(html.includes("geheimer-link")).toBe(to === "kim@example.com");
+    }
+  });
+
+  it("nennt Kunde und Gästen die Hinweise zum Termin, solange er stattfindet", () => {
+    const eventType = { ...booking.eventType, customerNote: "Klingel <2>\nPlan: https://firma.de/plan" };
+    const events = {
+      created: { type: "created" }, reminder: { type: "reminder", offsetMin: 60 }, restored: { type: "restored" },
+      rescheduled: { type: "rescheduled", previousStart: new Date("2030-01-10T09:00:00Z") },
+      cancelled: { type: "cancelled" }, requested: { type: "requested" }, declined: { type: "declined", closedBy: "HOST" },
+    } satisfies Record<string, Parameters<typeof bookingMails>[1]>;
+    for (const [type, event] of Object.entries(events)) {
+      const mails = mailsFor(event, { eventType, approvalToken: "a" });
+      const told = Object.entries(mails).filter(([, m]) => m.text.includes("Klingel <2>\nPlan: https://firma.de/plan")).map(([to]) => to);
+      expect(told, type).toEqual(["created", "reminder", "restored", "rescheduled"].includes(type) ? ["kim@example.com", "gast@example.com"] : []);
+      for (const to of told) expect(mails[to].html).toMatch(/Klingel &lt;2&gt;<br>Plan: <a href="https:\/\/firma\.de\/plan"/);
     }
   });
 

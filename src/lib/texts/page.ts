@@ -79,6 +79,7 @@ const DE = {
   sending: "Wird gesendet…",
   bookingFailed: "Die Buchung hat nicht geklappt. Bitte erneut versuchen.",
   privacyPolicy: "Datenschutzerklärung",
+  followUpConsent: (org: string) => `${org} darf mir nach dem Termin einmal eine E-Mail schicken, zum Beispiel mit der Bitte um eine Bewertung. Das kann ich jederzeit widerrufen.`,
 
   // Nach der Buchung
   booked: "Der Termin steht",
@@ -91,6 +92,7 @@ const DE = {
   place: "Ort",
   addToCalendar: "In den eigenen Kalender eintragen",
   otherCalendars: "Apple und andere",
+  continueTo: (site: string) => `Weiter zu ${site}`,
   changeBooking: "Termin verschieben oder absagen",
   changeRequest: "Anfrage ändern oder zurückziehen",
 
@@ -127,6 +129,7 @@ const DE = {
   isOver: "Dieser Termin hat schon stattgefunden.",
   newTimeAsked: (when: string) => `Neue Zeit angefragt: ${when}`,
   validUntilConfirmed: "Dieser Termin gilt, bis die neue Zeit bestätigt ist.",
+  followUpStop: "Doch keine E-Mail bekommen",
   viewRequest: "Anfrage ansehen",
   viewBooking: "Termin ansehen",
   requestOtherTime: "Andere Zeit anfragen",
@@ -169,6 +172,8 @@ const SIE = {
   requestSent: "Ihre Anfrage ist gesendet. Sie bekommen eine E-Mail, sobald der Termin bestätigt ist.",
   oldTimeStands: "Ihr bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
   oldTimeRemains: "Ihr bisheriger Termin bleibt bestehen.",
+  followUpComing: (org: string) => `Nach dem Termin bekommen Sie einmal eine E-Mail von ${org}. Dem haben Sie beim Buchen zugestimmt.`,
+  followUpStopped: "In Ordnung, Sie bekommen nach dem Termin keine E-Mail.",
   tooLateToChange: (deadline: string) => `Verschieben oder absagen war bis ${deadline} möglich. Bitte wenden Sie sich direkt an den Gastgeber:`,
 };
 
@@ -189,6 +194,8 @@ const DU: PageTexts = {
   requestSent: "Deine Anfrage ist gesendet. Du bekommst eine E-Mail, sobald der Termin bestätigt ist.",
   oldTimeStands: "Dein bisheriger Termin gilt, bis die neue Zeit bestätigt ist.",
   oldTimeRemains: "Dein bisheriger Termin bleibt bestehen.",
+  followUpComing: (org) => `Nach dem Termin bekommst du einmal eine E-Mail von ${org}. Dem hast du beim Buchen zugestimmt.`,
+  followUpStopped: "In Ordnung, du bekommst nach dem Termin keine E-Mail.",
   tooLateToChange: (deadline) => `Verschieben oder absagen war bis ${deadline} möglich. Bitte wende dich direkt an den Gastgeber:`,
 };
 
@@ -265,6 +272,7 @@ const EN: PageTexts = {
   sending: "Sending…",
   bookingFailed: "The booking didn’t work. Please try again.",
   privacyPolicy: "privacy policy",
+  followUpConsent: (org) => `${org} may send me one email after the appointment, for example to ask for a review. I can withdraw this at any time.`,
 
   booked: "Your appointment is booked",
   moved: "Your appointment has been moved",
@@ -276,6 +284,7 @@ const EN: PageTexts = {
   place: "Location",
   addToCalendar: "Add to your calendar",
   otherCalendars: "Apple and others",
+  continueTo: (site) => `Continue to ${site}`,
   changeBooking: "Reschedule or cancel",
   changeRequest: "Change or withdraw the request",
 
@@ -309,6 +318,7 @@ const EN: PageTexts = {
   isOver: "This appointment has already taken place.",
   newTimeAsked: (when) => `New time requested: ${when}`,
   validUntilConfirmed: "This appointment stands until the new time is confirmed.",
+  followUpStop: "Don’t send me this email",
   viewRequest: "View request",
   viewBooking: "View appointment",
   requestOtherTime: "Request another time",
@@ -345,6 +355,8 @@ const EN: PageTexts = {
   requestSent: "Your request has been sent. You will receive an email as soon as the appointment is confirmed.",
   oldTimeStands: "Your current appointment stands until the new time is confirmed.",
   oldTimeRemains: "Your current appointment remains unchanged.",
+  followUpComing: (org) => `You will receive one email from ${org} after the appointment. You agreed to this when you booked.`,
+  followUpStopped: "All right, you won’t receive an email after the appointment.",
   tooLateToChange: (deadline) => `Rescheduling or cancelling was possible until ${deadline}. Please contact the host directly:`,
 };
 

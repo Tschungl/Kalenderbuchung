@@ -19,6 +19,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const now = nowMs();
   const upcoming = customer.bookings.filter((b) => b.endTime.getTime() >= now).reverse();
   const past = customer.bookings.filter((b) => b.endTime.getTime() < now);
+  const missed = past.filter((b) => b.status === "CONFIRMED" && b.noShowAt).length;
   const onlyHost = manager ? undefined : user.id;
   return (
     <div className="space-y-8">
@@ -31,6 +32,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           <div className="min-w-0">
             <h1 className="page-title [overflow-wrap:anywhere]">{customer.name}</h1>
             <a href={`mailto:${customer.email}`} className="link [overflow-wrap:anywhere]">{customer.email}</a>
+            {missed > 0 && <p className="mt-1 text-sm text-bad">{missed === 1 ? "Einmal" : `${missed}-mal`} nicht erschienen</p>}
           </div>
           {manager && (
             <div className="flex flex-wrap gap-2">

@@ -21,6 +21,8 @@ export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   changeCalendar: (host: User | string, eventId: string, start?: Date) => Promise<void>;
   /** Lässt die App in die Kalender dieser Organisation sehen, als wäre der letzte Blick lange her */
   syncCalendars: () => Promise<void>;
+  /** Stößt die Hintergrundarbeit an, z.B. Erinnerungen */
+  runBackground: () => Promise<void>;
   /** Eine Adresse, die es in keinem anderen Test gibt */
   address: (name: string) => string;
 };
@@ -46,6 +48,10 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(secret("sitzung", host.id)), expires: IN_30_DAYS() } });
     }
     const address = (name: string) => `${name}-${fixture.org.slug}@example.com`;
+    const runBackground = async () => {
+      const answer = await fetch(`${baseURL}/api/cron/reminders`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
+      expect(answer.status).toBe(200);
+    };
     await use({
       org: fixture.org,
       hosts: fixture.hosts,
@@ -67,9 +73,9 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       changeCalendar: (host, eventId, start) => mock(`aendern?${new URLSearchParams({ zugang: access(host), termin: eventId, ...(start && { beginn: start.toISOString() }) })}`),
       async syncCalendars() {
         await db.booking.updateMany({ where: { organizationId: fixture.org.id }, data: { calendarCheckedAt: null } });
-        const answer = await fetch(`${baseURL}/api/cron/reminders`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
-        expect(answer.status).toBe(200);
+        await runBackground();
       },
+      runBackground,
       address,
     });
     await fixture.remove();

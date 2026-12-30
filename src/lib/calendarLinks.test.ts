@@ -10,7 +10,7 @@ const booking = {
   meetingUrl: null,
   calendarUid: "abc@google.com",
   language: "DE" as Language,
-  eventType: { title: "Beratung, Teil 1; Überblick", locationValue: "Hauptstr. 1\nBerlin" },
+  eventType: { title: "Beratung, Teil 1; Überblick", locationValue: "Hauptstr. 1\nBerlin", customerNote: null as string | null },
   organization: { name: "Müller & Söhne GmbH", salutation: "SIE" },
 };
 
@@ -26,6 +26,14 @@ describe("Termin in den eigenen Kalender eintragen", () => {
       expect(new URL(links[label]).searchParams.get("startdt")).toBe("2030-01-14T09:00:00.000Z");
     }
     expect(links["Apple und andere"]).toBe("/api/bookings/geheim/termin.ics");
+  });
+
+  it("nimmt Hinweise des Gastgebers mit, in Links gekürzt", () => {
+    const noted = (customerNote: string) => ({ ...booking, eventType: { ...booking.eventType, customerNote } });
+    const details = (note: string) => new URL(calendarLinks(noted(note)).find((l) => l.label === "Google")!.href).searchParams.get("details");
+    expect(details("Klingel im Hof")).toMatch(/^Klingel im Hof\n\n.*\/booking\/geheim$/);
+    expect(details("x".repeat(2000))!.length).toBeLessThan(700);
+    expect(calendarFile(noted("x".repeat(2000))).replaceAll("\r\n ", "")).toContain("x".repeat(2000));
   });
 
   it("schreibt eine gültige Kalenderdatei", () => {

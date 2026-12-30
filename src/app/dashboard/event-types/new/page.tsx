@@ -1,6 +1,7 @@
 import { EventTypeForm, type EventTypeValues } from "@/components/eventType/EventTypeForm";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { DEFAULT_HOURS } from "@/lib/bookable";
+import { NO_FOLLOW_UP } from "@/lib/followUp";
 import { loadMembers } from "@/lib/members";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { DEFAULT_INTAKE } from "@/lib/intake";
@@ -37,6 +38,9 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   listed: true,
   intake: DEFAULT_INTAKE,
   negotiation: DEFAULT_RULES,
+  customerNote: null,
+  redirectUrl: null,
+  followUp: NO_FOLLOW_UP,
 };
 
 export default async function NewEventTypePage() {
@@ -49,6 +53,7 @@ export default async function NewEventTypePage() {
         values={{ ...BLANK, hosts: [{ userId: user.id, required: true, weight: 1 }] }}
         members={await loadMembers(org.id)}
         linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}
+        orgName={org.name}
         usualLanguage={org.language}
         assistantReady={negotiationAvailable()}
       />

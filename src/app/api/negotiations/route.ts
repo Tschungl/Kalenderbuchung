@@ -24,6 +24,7 @@ const Body = z.object({
   /** Vorab gewählte Zeit (bei Vorabfragen) */
   start: instantSchema.optional(),
   duration: durationSchema.optional(),
+  followUpAllowed: z.boolean().default(false),
 });
 
 /** POST /api/negotiations?lang=de  ->  Gespräch mit dem Assistenten beginnen (erste Kundennachricht) */
@@ -31,7 +32,7 @@ export const POST = customerRoute("negotiation", async (req) => {
   if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, name, email, timeZone, message, start, duration } = parsed.data;
+  const { org, event, name, email, timeZone, message, start, duration, followUpAllowed } = parsed.data;
 
   const found = await loadEventType(org, event);
   const intake = intakeActive(parseIntake(found?.intake));
@@ -67,6 +68,7 @@ export const POST = customerRoute("negotiation", async (req) => {
       language: pageLanguage(req, et),
       preferredStart: preferred,
       durationMin: et.durationMin,
+      followUpAllowed,
     },
   });
   try {
