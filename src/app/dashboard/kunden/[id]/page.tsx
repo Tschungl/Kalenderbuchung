@@ -12,7 +12,7 @@ export const metadata = { title: "Kunde" };
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMember();
-  const { user, membership, hasColleagues } = ctx;
+  const { user, membership, loneHost } = ctx;
   const customer = await findCustomer(accessOf(ctx), (await params).id);
   if (!customer) notFound();
   const manager = canManage(membership.role);
@@ -55,7 +55,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       {upcoming.length > 0 && (
         <section className="space-y-4">
           <h2 className="section-title">Kommende Termine</h2>
-          <BookingDays bookings={upcoming} timeZone={user.timeZone} onlyHost={onlyHost} hasColleagues={hasColleagues} oneCustomer />
+          <BookingDays bookings={upcoming} timeZone={user.timeZone} onlyHost={onlyHost} loneHost={loneHost} oneCustomer />
         </section>
       )}
       {past.length > 0 && (

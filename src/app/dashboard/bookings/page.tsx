@@ -18,7 +18,7 @@ type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string; /
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const ctx = await requireMember();
-  const { org, user, membership, hasColleagues } = ctx;
+  const { org, user, membership, loneHost } = ctx;
   const access = accessOf(ctx);
   const params = await searchParams;
   const filter = readBookingFilter(params);
@@ -87,7 +87,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         <BookingFilter view={view} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
       </div>
 
-      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} hasColleagues={hasColleagues} />
+      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} loneHost={loneHost} />
       {bookings.length === 0 && (
         <p className="card text-soft">
           {query || host ? "Dazu wurde nichts gefunden." : NOTHING[view]}

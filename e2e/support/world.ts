@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test as base, type CDPSession, type FrameLocator, type Page } from "@playwright/test";
-import type { User } from "@prisma/client";
+import type { Booking, User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashSessionToken } from "@/lib/security/sessionStore";
 import { createFixture, type Fixture } from "@/test/fixtures";
@@ -11,6 +11,8 @@ type CalendarEvent = { id: string; calendar: string; summary?: string; subject?:
 /** Eigene Organisation pro Test: Gastgeber 1 ist Inhaber, alle haben einen simulierten Google-Kalender. */
 export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   signIn: (page: Page, host?: User) => Promise<void>;
+  /** Bucht einen Termin über die Schnittstelle der Buchungsseite */
+  book: (page: Page, slug: string, name: string, start: Date) => Promise<{ email: string; booking: Booking }>;
   /** Mails, die an diese Adresse gingen. Wartet auf die erste. */
   mails: (address: string, count?: number) => Promise<string[]>;
   /** Termine in allen Kalendern dieser Person oder, mit einer Kennung wie bei loginAs, eines weiteren Kontos */
@@ -43,12 +45,20 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       await db.account.updateMany({ where: { userId: host.id }, data: { access_token: token, refresh_token: token, expires_at: Math.floor(IN_30_DAYS().getTime() / 1000) } });
       await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(secret("sitzung", host.id)), expires: IN_30_DAYS() } });
     }
+    const address = (name: string) => `${name}-${fixture.org.slug}@example.com`;
     await use({
       org: fixture.org,
       hosts: fixture.hosts,
       eventType: fixture.eventType,
       signIn: (page, host = fixture.hosts[0]) =>
         page.context().addCookies([{ name: "authjs.session-token", value: secret("sitzung", host.id), url: baseURL! }]),
+      async book(page, slug, name, start) {
+        const email = address(name.toLowerCase());
+        const data = { org: fixture.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin" };
+        const answer = await page.request.post("/api/bookings", { data });
+        expect(answer.ok(), await answer.text()).toBe(true);
+        return { email, booking: await db.booking.findFirstOrThrow({ where: { organizationId: fixture.org.id, attendees: { some: { email } } } }) };
+      },
       async mails(address, count = 1) {
         await expect.poll(async () => (await mock(`mails?an=${encodeURIComponent(address)}`)).length, { message: `Mails an ${address}` }).toBeGreaterThanOrEqual(count);
         return mock(`mails?an=${encodeURIComponent(address)}`);
@@ -60,7 +70,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
         const answer = await fetch(`${baseURL}/api/cron/reminders`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
         expect(answer.status).toBe(200);
       },
-      address: (name) => `${name}-${fixture.org.slug}@example.com`,
+      address,
     });
     await fixture.remove();
   },

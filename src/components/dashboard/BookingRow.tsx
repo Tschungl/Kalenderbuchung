@@ -14,7 +14,7 @@ import { GoneEntry } from "./GoneEntry";
 
 type RowBooking = Pick<
   Booking,
-  | "id" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
+  | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
   | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds"
 > & {
   eventType: { title: string; mode: SchedulingMode };
@@ -51,12 +51,12 @@ type RowOptions = {
   editable?: boolean;
   /** Alle Termine gehören derselben Person, deren Name schon oben auf der Seite steht */
   oneCustomer?: boolean;
-  /** Es gibt noch jemanden im Team, der einen Termin übernehmen könnte */
-  hasColleagues?: boolean;
+  /** Diese Person ist allein im Team. Ihre Termine kann niemand übernehmen. */
+  loneHost?: string;
 };
 
 /** Ein Termin in einer Liste */
-export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer, hasColleagues }: { booking: RowBooking; timeZone: string } & RowOptions) {
+export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer, loneHost }: { booking: RowBooking; timeZone: string } & RowOptions) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
   const answers = Array.isArray(b.intakeAnswers) ? (b.intakeAnswers as { question: string; answer: string }[]) : [];
@@ -125,7 +125,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             email={customer?.email}
             meetingUrl={b.meetingUrl}
             moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}
-            handoverUrl={hasColleagues && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
+            handoverUrl={b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
           />
         </div>
       )}
@@ -134,7 +134,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
 }
 
 /** Termine nach Tagen, mit allen Angaben. `onlyHost`: Ändern lassen sich nur die eigenen dieser Person, sonst alle. */
-export function BookingDays({ bookings, timeZone, onlyHost, ...options }: { bookings: (RowBooking & { hostId: string })[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer" | "hasColleagues">) {
+export function BookingDays({ bookings, timeZone, onlyHost, ...options }: { bookings: RowBooking[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer" | "loneHost">) {
   return groupBookingsByDay(bookings, timeZone).map((g) => (
     <section key={g.day}>
       <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>

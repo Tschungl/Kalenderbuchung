@@ -24,7 +24,8 @@ export const requireMember = cache(async () => {
   const membership = memberships.find((m) => m.organizationId === preferred) ?? memberships[0];
   if (!membership) redirect("/onboarding");
   const { _count, ...org } = membership.organization;
-  return { user, membership, org, memberships, /** Gibt es noch jemanden im Team? */ hasColleagues: _count.memberships > 1 };
+  // Wer allein ist, kann die eigenen Termine niemandem übergeben
+  return { user, membership, org, memberships, loneHost: _count.memberships > 1 ? undefined : user.id };
 });
 
 /** Kennung der eigenen Sitzung, so wie sie in der Datenbank steht */

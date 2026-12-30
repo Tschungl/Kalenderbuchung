@@ -16,7 +16,7 @@ import { handOverBooking } from "../../../actions";
 export const metadata = { title: "Termin übergeben" };
 
 export default async function HandoverPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user, membership, hasColleagues } = await requireMember();
+  const { org, user, membership, loneHost } = await requireMember();
   const booking = await db.booking.findFirst({ where: { id: storable((await params).id), organizationId: org.id }, include: BOOKING_DETAILS });
   if (!booking || !mayEdit(booking, user.id, membership.role)) notFound();
   const obstacle = await obstacleFor(booking);
@@ -36,7 +36,7 @@ export default async function HandoverPage({ params }: { params: Promise<{ id: s
       <div className="card">
         {obstacle ? (
           <p>{obstacle}</p>
-        ) : !hasColleagues ? (
+        ) : booking.hostId === loneHost ? (
           <p>
             Außer dir ist noch niemand im Team. {canManage(membership.role) && <Link href="/dashboard/team" className="link">Jemanden einladen</Link>}
           </p>
@@ -56,8 +56,13 @@ async function HandoverForm({ booking, customer, ownId }: { booking: BookingDeta
   return (
     <ActionForm action={handOverBooking} className="space-y-6">
       <input type="hidden" name="id" value={booking.id} />
+      {!possible && (
+        <p>
+          Zu dieser Zeit kann niemand übernehmen. <a href={`/booking/${booking.manageToken}/verschieben`} target="_blank" className="link">Termin verschieben</a>
+        </p>
+      )}
       <fieldset className="space-y-2">
-        <legend className="label">Wer übernimmt?</legend>
+        <legend className="label">{possible ? "Wer übernimmt?" : "Im Team"}</legend>
         {candidates.map(({ id, name, able, note }) => (
           <label key={id} className={`choice items-center ${able ? "" : "cursor-default border-line text-muted hover:border-line"}`}>
             <input type="radio" name="to" value={id} disabled={!able} required />
@@ -69,7 +74,7 @@ async function HandoverForm({ booking, customer, ownId }: { booking: BookingDeta
           </label>
         ))}
       </fieldset>
-      {possible ? (
+      {possible && (
         <>
           <div>
             <label className="label" htmlFor="note">
@@ -85,10 +90,6 @@ async function HandoverForm({ booking, customer, ownId }: { booking: BookingDeta
             <Link href="/dashboard/bookings" className="btn-secondary">Abbrechen</Link>
           </div>
         </>
-      ) : (
-        <p>
-          Zu dieser Zeit kann niemand übernehmen. <a href={`/booking/${booking.manageToken}/verschieben`} target="_blank" className="link">Termin verschieben</a>
-        </p>
       )}
     </ActionForm>
   );

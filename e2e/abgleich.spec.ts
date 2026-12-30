@@ -1,20 +1,11 @@
-import type { Page } from "@playwright/test";
 import { db } from "@/lib/db";
 import { inDays } from "@/test/fixtures";
-import { expect, loginAs, test, type World } from "./support/world";
-
-async function book(page: Page, world: World, slug: string, name: string, start: Date) {
-  const email = world.address(name.toLowerCase());
-  const data = { org: world.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin" };
-  const answer = await page.request.post("/api/bookings", { data });
-  expect(answer.ok(), await answer.text()).toBe(true);
-  return { email, booking: await db.booking.findFirstOrThrow({ where: { organizationId: world.org.id, attendees: { some: { email } } } }) };
-}
+import { expect, loginAs, test } from "./support/world";
 
 test("im Kalender verschoben: Die neue Zeit gilt, und der Kunde erfährt davon", async ({ page, world }) => {
   const { slug } = await world.eventType({ title: "Beratung" });
   const [host] = world.hosts;
-  const { email, booking } = await book(page, world, slug, "Kim", inDays(9, "09:00"));
+  const { email, booking } = await world.book(page, slug, "Kim", inDays(9, "09:00"));
   await world.changeCalendar(host, booking.googleEventId!, inDays(10, "13:30"));
   await world.syncCalendars();
 
@@ -33,7 +24,7 @@ test("im Kalender gelöscht: Der Gastgeber entscheidet, was gilt", async ({ page
   const { slug } = await world.eventType({ title: "Beratung" });
   const [host] = world.hosts;
   const people = [];
-  for (const [i, name] of ["Anton", "Berta", "Cem"].entries()) people.push(await book(page, world, slug, name, inDays(9 + i, "09:00")));
+  for (const [i, name] of ["Anton", "Berta", "Cem"].entries()) people.push(await world.book(page, slug, name, inDays(9 + i, "09:00")));
   const [anton, berta, cem] = people;
   for (const { booking } of people) await world.changeCalendar(host, booking.googleEventId!);
   await world.syncCalendars();
@@ -76,8 +67,8 @@ test("auch bei Outlook fallen Änderungen auf", async ({ page, world }) => {
   const account = await db.account.findFirstOrThrow({ where: { userId: world.hosts[0].id, provider: "microsoft-entra-id" } });
   await db.user.update({ where: { id: world.hosts[0].id }, data: { targetAccountId: account.providerAccountId, targetCalendarId: "primary" } });
 
-  const moved = await book(page, world, slug, "Kim", inDays(9, "09:00"));
-  const gone = await book(page, world, slug, "Mia", inDays(9, "10:00"));
+  const moved = await world.book(page, slug, "Kim", inDays(9, "09:00"));
+  const gone = await world.book(page, slug, "Mia", inDays(9, "10:00"));
   expect(moved.booking.calendarProvider).toBe("microsoft");
   await world.changeCalendar(outlook.sub, moved.booking.googleEventId!, inDays(10, "13:30"));
   await world.changeCalendar(outlook.sub, gone.booking.googleEventId!);

@@ -14,8 +14,17 @@ export async function deleteOrganization(id: string) {
   await db.$transaction([db.job.deleteMany({ where: { organizationId: id } }), db.organization.delete({ where: { id } })]);
 }
 
-export const upcomingOf = (organizationId: string) => ({ organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() } });
+const upcomingOf = (organizationId: string) => ({ organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() } });
 export const countUpcoming = (organizationId: string) => db.booking.count({ where: upcomingOf(organizationId) });
+
+/** Wie viele kommende Termine jede Person hat, auch solche, bei denen sie nur mit dabei ist */
+export async function upcomingByPerson(organizationId: string): Promise<Map<string, number>> {
+  const people = await db.$queryRaw<{ id: string; count: number }[]>`
+    SELECT person AS id, count(*)::int AS count FROM "Booking", unnest("coHostIds" || "hostId") AS person
+    WHERE "organizationId" = ${organizationId} AND "status" IN ('PENDING', 'CONFIRMED') AND "endTime" > ${new Date()}
+    GROUP BY person`;
+  return new Map(people.map((p) => [p.id, p.count]));
+}
 
 /** Organisationen, die mit dem Zugang verschwinden, weil sonst niemand mehr im Team wäre */
 export async function soleMemberships(userId: string) {

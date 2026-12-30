@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/Select";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
 import { CONNECTION, PROVIDER_LABEL, connectionOf } from "@/lib/calendarAccounts";
-import { upcomingOf } from "@/lib/closing";
+import { upcomingByPerson } from "@/lib/closing";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/roles";
 import { canManage, requireMember } from "@/lib/session";
@@ -35,7 +35,7 @@ export default async function TeamPage() {
       },
       orderBy: { createdAt: "asc" },
     }),
-    db.booking.groupBy({ by: ["hostId"], where: upcomingOf(org.id), _count: true }),
+    upcomingByPerson(org.id),
     manager
       ? db.invitation.findMany({
           where: { organizationId: org.id, acceptedAt: null, expiresAt: { gt: new Date() } },
@@ -80,7 +80,7 @@ export default async function TeamPage() {
           // Inhaber dürfen nur von Inhabern geändert werden
           const editable = manager && (m.role !== "OWNER" || me.role === "OWNER");
           const events = m.user.hostOf.length;
-          const bookings = upcoming.find((u) => u.hostId === m.userId)?._count ?? 0;
+          const bookings = upcoming.get(m.userId) ?? 0;
           const count = bookings === 1 ? "1 kommender Termin" : `${bookings} kommende Termine`;
           return (
             <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">

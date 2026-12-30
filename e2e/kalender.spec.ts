@@ -21,12 +21,6 @@ async function saveCalendars(page: Page) {
   await expect(card(page).getByRole("status")).toContainText("Kalender gespeichert");
 }
 
-async function book(page: Page, world: World, slug: string) {
-  const data = { org: world.org.slug, event: slug, start: inDays(4, "09:00").toISOString(), name: "Kim", email: world.address("kim"), timeZone: "Europe/Berlin" };
-  const answer = await page.request.post("/api/bookings", { data });
-  expect(answer.ok(), await answer.text()).toBe(true);
-}
-
 test("ein weiteres Google-Konto zählt mit und bekommt auf Wunsch die neuen Termine", async ({ page, world }) => {
   const { slug } = await world.eventType({ durationMin: 60, slotStepMin: 60 });
   const second = personFor(world, "privat");
@@ -55,7 +49,7 @@ test("ein weiteres Google-Konto zählt mit und bekommt auf Wunsch die neuen Term
   expect(hours).not.toContain(11);
   expect(hours).not.toContain(14);
 
-  await book(page, world, slug);
+  await world.book(page, slug, "Kim", inDays(4, "09:00"));
   expect(await world.calendar(world.hosts[0])).toEqual([]);
   expect(await world.calendar(second.sub)).toEqual([expect.objectContaining({ calendar: TEAM, summary: expect.stringContaining("Kim") })]);
 
@@ -80,7 +74,7 @@ test("Outlook lässt sich dazunehmen und wieder trennen", async ({ page, world }
   await card(page).getByLabel("Neue Termine eintragen in").selectOption(JSON.stringify([outlook.sub, "primary"]));
   await saveCalendars(page);
   expect(await freeHours(page, world, slug)).not.toContain(14);
-  await book(page, world, slug);
+  await world.book(page, slug, "Kim", inDays(4, "09:00"));
   expect(await world.calendar(outlook.sub)).toEqual([expect.objectContaining({ calendar: "primary", subject: expect.stringContaining("Kim") })]);
   expect((await db.booking.findFirstOrThrow({ where: { organizationId: world.org.id } })).meetingUrl).toContain("teams.microsoft.com");
   await page.goto("/dashboard/team");

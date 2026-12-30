@@ -84,8 +84,9 @@ export async function candidatesFor(booking: BookingDetails): Promise<Candidate[
   ]);
   const usual = new Set(hosts.map((h) => h.userId));
   const found = await fits(booking, people);
+  const sameName = (name: string) => people.filter((p) => nameOf(p) === name).length > 1;
   return people
-    .map((p) => ({ id: p.id, name: nameOf(p), ...found.get(p.id)! }))
+    .map((p) => ({ id: p.id, name: sameName(nameOf(p)) ? `${nameOf(p)}, ${p.email}` : nameOf(p), ...found.get(p.id)! }))
     .sort((a, b) => a.rank - b.rank || Number(usual.has(b.id)) - Number(usual.has(a.id)))
     .map(({ id, name, able, note }) => ({ id, name, able, note }));
 }

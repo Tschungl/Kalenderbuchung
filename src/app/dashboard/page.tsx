@@ -33,7 +33,7 @@ function greeting(hour: number, name: string | null) {
 const MAX_OPEN = 5;
 
 export default async function OverviewPage() {
-  const { org, user, membership, hasColleagues } = await requireMember();
+  const { org, user, membership, loneHost } = await requireMember();
   const manager = canManage(membership.role);
   const now = new Date();
   const today = dayInZone(now.getTime(), user.timeZone);
@@ -58,7 +58,7 @@ export default async function OverviewPage() {
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: CONNECTION }),
   ]);
   const calendar = connectionOf(me).state;
-  const rows = { timeZone: user.timeZone, hasColleagues };
+  const rows = { timeZone: user.timeZone, loneHost };
   const following = next.find((b) => b.startTime > now);
   const summary = !following
     ? "Zurzeit sind keine Termine mit dir geplant."
@@ -185,7 +185,7 @@ export default async function OverviewPage() {
   );
 }
 
-type Bookings = { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string; hasColleagues: boolean };
+type Bookings = { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string; loneHost?: string };
 
 /** Termine, zu denen eine Antwort fehlt */
 function OpenSection({ title, bookings, more, ...rows }: Bookings & { title: string; more: { href: string; label: string } }) {
