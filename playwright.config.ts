@@ -27,7 +27,8 @@ export default defineConfig({
   },
   projects: [
     { name: "computer", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 850 } } },
-    { name: "handy", use: { ...devices["Pixel 7"] } },
+    // Die Sicherheitstests fragen nur den Server, ein zweites Gerät ändert daran nichts
+    { name: "handy", use: { ...devices["Pixel 7"] }, testIgnore: "sicherheit.spec.ts" },
   ],
   webServer: {
     command: [

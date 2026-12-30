@@ -31,6 +31,15 @@ const mock = async (path: string) => (await fetch(`http://127.0.0.1:${MOCK_PORT}
 const secret = (kind: string, id: string) => `${kind}-${id}`;
 const access = (host: User | string) => secret("kalender", typeof host === "string" ? host : host.id);
 const IN_30_DAYS = () => new Date(Date.now() + 30 * 86_400_000);
+/** Inhalt des Cookies, mit dem diese Person angemeldet ist */
+export const sessionOf = (host: User) => secret("sitzung", host.id);
+
+/** Gibt einer Person einen simulierten Kalender und meldet sie an */
+export async function equip(host: User) {
+  const token = secret("kalender", host.id);
+  await db.account.updateMany({ where: { userId: host.id }, data: { access_token: token, refresh_token: token, expires_at: Math.floor(IN_30_DAYS().getTime() / 1000) } });
+  await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(sessionOf(host)), expires: IN_30_DAYS() } });
+}
 
 type Options = {
   /** Fehler in der Browser-Konsole, die der Test absichtlich auslöst */
@@ -42,11 +51,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
 
   world: async ({ baseURL }, use) => {
     const fixture = await createFixture("e2e", 3);
-    for (const host of fixture.hosts) {
-      const token = secret("kalender", host.id);
-      await db.account.updateMany({ where: { userId: host.id }, data: { access_token: token, refresh_token: token, expires_at: Math.floor(IN_30_DAYS().getTime() / 1000) } });
-      await db.session.create({ data: { userId: host.id, sessionToken: hashSessionToken(secret("sitzung", host.id)), expires: IN_30_DAYS() } });
-    }
+    await Promise.all(fixture.hosts.map(equip));
     const address = (name: string) => `${name}-${fixture.org.slug}@example.com`;
     const runBackground = async () => {
       const answer = await fetch(`${baseURL}/api/cron/reminders`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
@@ -57,7 +62,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       hosts: fixture.hosts,
       eventType: fixture.eventType,
       signIn: (page, host = fixture.hosts[0]) =>
-        page.context().addCookies([{ name: "authjs.session-token", value: secret("sitzung", host.id), url: baseURL! }]),
+        page.context().addCookies([{ name: "authjs.session-token", value: sessionOf(host), url: baseURL! }]),
       async book(page, slug, name, start) {
         const email = address(name.toLowerCase());
         const data = { org: fixture.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin" };
