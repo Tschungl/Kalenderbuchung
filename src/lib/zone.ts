@@ -42,14 +42,14 @@ export const formatTime = (ms: number, timeZone: string) => localIso(ms, timeZon
 export const hourInZone = (ms: number, timeZone: string) => Number(localIso(ms, timeZone).slice(11, 13));
 
 /**
- * Zeitpunkt (ms seit 1970) zu Tag und Uhrzeit in einer Zeitzone. Zeiten, die es wegen der
- * Umstellung auf Sommerzeit nicht gibt, rutschen eine Stunde vor; doppelte im Herbst zählen einmal.
+ * Zeitpunkt (ms seit 1970) zu Tag und Uhrzeit in einer Zeitzone, bei der Zeitumstellung nach denselben Regeln wie in
+ * Kalendern (RFC 5545): Gibt es eine Uhrzeit zweimal, zählt die erste. Gibt es sie nicht, wird es so viel später, wie die
+ * Uhr vorgestellt wird. In Chile oder Ägypten betrifft das Mitternacht und damit den Anfang des Tages.
  */
 export function instantInZone(day: string, time: string, timeZone: string): number {
   const local = Date.parse(`${day}T${time}:00Z`);
-  const first = offsetAt(local, timeZone);
-  const second = offsetAt(local - first, timeZone);
-  if (first === second) return local - first;
-  const third = offsetAt(local - second, timeZone);
-  return local - (second === third ? second : Math.max(second, third));
+  const before = offsetAt(local - DAY_MS, timeZone);
+  const after = offsetAt(local + DAY_MS, timeZone);
+  if (before === after || offsetAt(local - before, timeZone) === before) return local - before;
+  return local - (offsetAt(local - after, timeZone) === after ? after : before);
 }

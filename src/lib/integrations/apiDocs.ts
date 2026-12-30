@@ -122,6 +122,7 @@ const json = (schema: unknown) => ({ content: { "application/json": { schema } }
 const PROBLEMS = {
   400: "Etwas stimmt an den Angaben nicht, `error` sagt was.",
   401: "Der Schlüssel fehlt oder gilt nicht.",
+  403: "Der Schlüssel darf nur lesen.",
   404: "Das gibt es nicht, oder es gehört einer anderen Organisation.",
   409: "Das geht gerade nicht, zum Beispiel weil die Zeit inzwischen vergeben ist.",
   429: "Zu viele Aufrufe. `Retry-After` nennt die Sekunden bis zum nächsten Versuch.",
@@ -144,7 +145,8 @@ function describe(op: Operation, tag: string) {
     ...(op.body && { requestBody: { required: !!jsonSchema(op.body).required?.length, ...json(jsonSchema(op.body)) } }),
     responses: {
       [op.created ? 201 : 200]: { description: "Hat geklappt", ...json(jsonSchema(answer, { link: true })) },
-      ...Object.fromEntries(Object.keys(PROBLEMS).map((status) => [status, { $ref: `#/components/responses/${status}` }])),
+      // Lesen darf jeder Schlüssel
+      ...Object.fromEntries(Object.keys(PROBLEMS).filter((status) => op.method !== "GET" || status !== "403").map((status) => [status, { $ref: `#/components/responses/${status}` }])),
     },
   };
 }

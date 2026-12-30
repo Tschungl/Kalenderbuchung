@@ -16,6 +16,14 @@ function* moments() {
   for (const change of ["2026-03-29T01:00:00Z", "2026-10-25T01:00:00Z"]) for (let i = -16; i <= 16; i++) yield Date.parse(change) + i * 900_000;
 }
 
+/** Ortszeiten im Abstand von zehn Minuten rund um jede Umstellung einer Zeitzone */
+function* changes(timeZone: string) {
+  const local = (ms: number) => Date.parse(`${dayInZone(ms, timeZone)}T${formatTime(ms, timeZone)}Z`);
+  for (let ms = START; ms < START + YEAR; ms += 3_600_000) {
+    if (local(ms + 3_600_000) - local(ms) !== 3_600_000) for (let i = -12; i <= 24; i++) yield local(ms) + i * 600_000;
+  }
+}
+
 describe("Zeitzonen-Rechnung", () => {
   it("liefert dieselben Tage und Uhrzeiten wie Intl", () => {
     for (const timeZone of ZONES) {
@@ -28,16 +36,36 @@ describe("Zeitzonen-Rechnung", () => {
     }
   });
 
-  it("findet zu Tag und Uhrzeit denselben Zeitpunkt wie date-fns-tz", () => {
+  it("findet zu Tag und Uhrzeit den Zeitpunkt, auch bei der Zeitumstellung", () => {
+    const special = { zweimal: 0, nie: 0 };
     for (const timeZone of ZONES) {
-      for (const ms of moments()) {
-        const [day, time] = new Date(ms).toISOString().split("T");
-        const at = time.slice(0, 5);
-        expect(`${timeZone} ${day} ${at} ${new Date(instantInZone(day, at, timeZone)).toISOString()}`).toBe(
-          `${timeZone} ${day} ${at} ${fromZonedTime(`${day}T${at}:00`, timeZone).toISOString()}`,
-        );
+      const shown = (ms: number) => `${dayInZone(ms, timeZone)}T${formatTime(ms, timeZone)}`;
+      // Alle Abstände zur Weltzeit, die in diesem Jahr vorkommen, vom größten zum kleinsten
+      const offsets = [...new Set([...moments()].map((ms) => Date.parse(`${shown(ms)}Z`) - Math.floor(ms / 60_000) * 60_000))].sort((a, b) => b - a);
+      for (const ms of [...moments(), ...changes(timeZone)]) {
+        const wanted = new Date(ms).toISOString().slice(0, 16);
+        const local = Date.parse(`${wanted}Z`);
+        const [day, time] = wanted.split("T");
+        const found = instantInZone(day, time, timeZone);
+        const possible = offsets.map((offset) => local - offset).filter((at) => shown(at) === wanted);
+        const label = `${timeZone} ${wanted} ${new Date(found).toISOString()}`;
+        if (possible.length === 1) expect(label).toBe(`${timeZone} ${wanted} ${fromZonedTime(`${wanted}:00`, timeZone).toISOString()}`);
+        // Größerer Abstand = früher. Zweimal gibt es eine Uhrzeit, wenn die Uhr zurückgestellt wird.
+        if (possible.length) expect(label).toBe(`${timeZone} ${wanted} ${new Date(possible[0]).toISOString()}`);
+        else expect(shown(found) > wanted && shown(found - 3_600_000) < wanted, label).toBe(true);
+        if (possible.length > 1) special.zweimal++;
+        if (!possible.length) special.nie++;
       }
     }
+    expect(special.zweimal).toBeGreaterThan(20);
+    expect(special.nie).toBeGreaterThan(20);
+  });
+
+  it("der Tag beginnt auch dann richtig, wenn um Mitternacht die Uhr vorgestellt wird", () => {
+    // In Chile folgt am 6. September 2026 auf 23:59 Uhr gleich 1:00 Uhr
+    const start = instantInZone("2026-09-06", "00:00", "America/Santiago");
+    expect([dayInZone(start, "America/Santiago"), formatTime(start, "America/Santiago")]).toEqual(["2026-09-06", "01:00"]);
+    expect([dayInZone(start - 60_000, "America/Santiago"), formatTime(start - 60_000, "America/Santiago")]).toEqual(["2026-09-05", "23:59"]);
   });
 
   it("meldet unbekannte Zeitzonen", () => {

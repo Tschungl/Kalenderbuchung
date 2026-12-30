@@ -71,6 +71,33 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     }
   });
 
+  it("lässt mit einem Schlüssel zum Lesen alles abfragen, aber nichts ändern", async () => {
+    const reader = generateApiKey();
+    await db.apiKey.create({ data: { organizationId: f.org.id, name: "Auswertung", prefix: reader.prefix, hash: reader.hash, readOnly: true } });
+    const et = await f.eventType();
+    const { data: booking } = await (await list.POST(req("bookings", { method: "POST", body: JSON.stringify({ eventTypeId: et.id, start: inDays(8, "09:00").toISOString(), name: "Kim", email: "kim@example.com" }) }), undefined)).json();
+    const all = () => db.booking.findMany({ where: { organizationId: f.org.id }, orderBy: { id: "asc" } });
+    const before = await all();
+    const own = key;
+    key = reader.key;
+    try {
+      const { OPERATIONS } = await import("@/lib/integrations/apiDocs");
+      const samples = { eventTypeId: et.id, hostId: f.hosts[1].id, day: inDays(9, "00:00").toISOString().slice(0, 10) };
+      for (const { id, method, path, query, body, sample } of Object.values(OPERATIONS).flat()) {
+        const route = await import(/* @vite-ignore */ `${process.cwd()}/src/app/api/v1${path.replace("{id}", "[id]")}/route.ts`);
+        const values = sample?.(samples) as Record<string, string> | undefined;
+        const url = query && values ? `x?${new URLSearchParams(values)}` : "x";
+        const answer: Response = await route[method](req(url, { method, body: body && JSON.stringify(values) }), { params: Promise.resolve({ id: booking.id }) });
+        expect(`${id} ${answer.status}`).toBe(`${id} ${method === "GET" ? 200 : 403}`);
+      }
+    } finally {
+      key = own;
+    }
+    expect(await all()).toEqual(before);
+    expect(before).toHaveLength(1);
+    await db.booking.deleteMany({ where: { organizationId: f.org.id } });
+  });
+
   it("blättert lückenlos durch Buchungen, auch bei gleicher Startzeit", async () => {
     const et = await f.eventType();
     const times = ["09:00", "10:00", "10:00", "10:00", "11:00"].map((time) => inDays(20, time));

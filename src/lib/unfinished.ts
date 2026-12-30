@@ -1,4 +1,4 @@
-import { BOOKING_DETAILS, begin, cleanupJobs, complete, leaveJobs, takeBack, type BookingDetails, type Started, type Unfinished } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, IN_DOUBT_MS, begin, complete, leaveJobs, takeBack, type BookingDetails, type Started, type Unfinished } from "@/lib/bookingEffects";
 import { possiblePlace } from "@/lib/calendar";
 import { db } from "@/lib/db";
 import { othersIn } from "@/lib/group";
@@ -17,10 +17,10 @@ const MAX_ATTEMPTS = 4;
 const find = async (id?: string) => (id ? await db.booking.findUnique({ where: { id }, include: BOOKING_DETAILS }) : null);
 
 /** Räumt weg, was der abgebrochene Anlauf im Kalender und bei Zoom vielleicht noch angelegt hat */
-async function remains({ hostId, requestId, start, end, inSeries, zoom, again }: Unfinished): Promise<NewJob[]> {
+async function remains({ hostId, requestId, start, end, inSeries, zoom, again }: Unfinished, delayMs?: number): Promise<NewJob[]> {
   const place = await possiblePlace(hostId, { requestId, start: new Date(start), end: new Date(end) });
   return [
-    ...(place ? [{ kind: "calendar" as const, payload: { ...place, quiet: inSeries } }] : []),
+    ...(place ? [{ kind: "calendar" as const, payload: { ...place, quiet: inSeries }, delayMs }] : []),
     // Das Meeting eines Termins, der schon einmal feststand, gilt weiter
     ...(zoom && !again ? [{ kind: "zoom" as const, payload: { userId: hostId, meetingId: zoom.meetingId } }] : []),
   ];
@@ -41,17 +41,17 @@ export async function finishBooking(work: Unfinished, jobId: number, attempts: n
   // Zu einem Gruppentermin können inzwischen andere dazugekommen sein, die schon eine Zusage haben
   const alone = !(await othersIn(db, booking));
   const hopeless = attempts >= MAX_ATTEMPTS || booking.startTime <= new Date();
-  if (hopeless && alone) return takeBack(booking, { ...work, jobId }, await remains(work));
+  if (hopeless && alone) return void (await takeBack(booking, { ...work, jobId }, await remains(work)));
   console.warn(`[buchung] ${booking.id} wurde unterbrochen und kommt jetzt in den Kalender`);
   const same = booking.hostId === work.hostId && booking.startTime.toISOString() === work.start;
   const started = same ? { ...work, jobId } : await beginAgain(booking, work, jobId);
   try {
     await complete(booking, started, { replaces: replaces ?? undefined, retries: true });
   } catch (err) {
-    // Bei diesem Anlauf kann noch ein Zoom-Meeting entstanden sein
+    // Bei diesem Anlauf kann noch ein Zoom-Meeting entstanden sein, und der Eintrag im Kalender kommt vielleicht erst noch
     const left = waiting && alone ? await db.job.findUnique({ where: { id: started.jobId } }) : null;
     const now = left?.payload as Unfinished | undefined;
-    if (now) await takeBack(booking, { ...now, jobId: started.jobId }, await remains(now));
+    if (now) await takeBack(booking, { ...now, jobId: started.jobId }, await remains(now, IN_DOUBT_MS));
     throw err;
   }
 }
@@ -84,6 +84,9 @@ export async function finishNow(booking: BookingDetails): Promise<BookingDetails
   try {
     await finishBooking(job.payload as Unfinished, job.id, 0, true);
   } catch (err) {
+    // Gibt es den Termin danach trotzdem noch, war der Minutentakt gerade schneller, oder es kommen schon andere dazu
+    const left = await find(booking.id);
+    if (left?.status === "CONFIRMED" || left?.status === "PENDING") return left;
     if (err instanceof CustomerError) throw err;
     console.error(`[buchung] ${booking.id} kommt auch beim zweiten Mal nicht in den Kalender`, err);
     throw new CustomerError((tx) => tx.calendarFailed, 502);

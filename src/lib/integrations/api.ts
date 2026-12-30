@@ -5,13 +5,13 @@ import { limited } from "@/lib/security/http";
 import { CustomerError } from "@/lib/texts/errors";
 import { authenticateApiKey } from "./apiKeys";
 
-type Org = NonNullable<Awaited<ReturnType<typeof authenticateApiKey>>>;
+type Org = NonNullable<Awaited<ReturnType<typeof authenticateApiKey>>>["org"];
 
-/** Hülle für /api/v1-Routen: prüft den API-Schlüssel und fängt Fehler einheitlich ab. */
+/** Hülle für /api/v1-Routen: prüft den API-Schlüssel und seine Rechte und fängt Fehler einheitlich ab. */
 export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C) => {
-    const org = await authenticateApiKey(req);
-    if (!org) {
+    const access = await authenticateApiKey(req);
+    if (!access) {
       const blocked = limited(req, "denied");
       if (blocked) return blocked;
       return NextResponse.json(
@@ -19,8 +19,11 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
         { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
       );
     }
+    const { org, readOnly } = access;
     const tooMany = limited(req, "api", org.id);
     if (tooMany) return tooMany;
+    // Lesen heißt GET. So gilt die Grenze auch für jede Route, die noch dazukommt.
+    if (readOnly && !["GET", "HEAD"].includes(req.method)) return NextResponse.json({ error: "Dieser API-Schlüssel darf nur lesen" }, { status: 403 });
     try {
       return await handler(req, org, ctx);
     } catch (err) {

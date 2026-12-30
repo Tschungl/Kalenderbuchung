@@ -11,7 +11,7 @@ export function generateApiKey() {
   return { key, prefix: key.slice(0, 9), hash: hashKey(key) };
 }
 
-/** Prüft "Authorization: Bearer kb_..." und liefert die Organisation oder null. */
+/** Prüft "Authorization: Bearer kb_..." und liefert die Organisation und was der Schlüssel darf, oder null. */
 export async function authenticateApiKey(req: Request) {
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(kb_[A-Za-z0-9_-]+)$/.exec(header.trim());
@@ -22,5 +22,5 @@ export async function authenticateApiKey(req: Request) {
   if (!apiKey.lastUsedAt || Date.now() - apiKey.lastUsedAt.getTime() > 60_000) {
     await db.apiKey.update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
   }
-  return apiKey.organization;
+  return { org: apiKey.organization, readOnly: apiKey.readOnly };
 }
