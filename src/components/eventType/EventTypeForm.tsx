@@ -17,6 +17,7 @@ import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { isGroup } from "@/lib/seats";
 import { slugify } from "@/lib/slug";
 import { LANGUAGES } from "@/lib/texts/voice";
+import type { Translation } from "@/lib/translation";
 import { AfterBookingFields, FollowUpFields } from "./AfterBookingFields";
 import { AssistantFields } from "./AssistantFields";
 import { DurationFields } from "./DurationFields";
@@ -25,6 +26,7 @@ import { HostPicker, type Host, type Member, type PersonalLink } from "./HostPic
 import { newQuestion } from "./IntakeEditor";
 import { IntakeFields } from "./IntakeFields";
 import { LocationField } from "./LocationField";
+import { TranslationFields } from "./TranslationFields";
 import { HoursFields, PeriodFields } from "./TimeFields";
 
 export type EventTypeValues = Pick<
@@ -32,7 +34,7 @@ export type EventTypeValues = Pick<
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
   | "requiresConfirmation" | "hostChoice" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl" | "seats" | "showSeats"
-> & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules; followUp: FollowUp };
+> & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules; followUp: FollowUp; translation: Translation };
 
 const BREAKS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -214,6 +216,10 @@ export function EventTypeForm({
           <AssistantFields rules={et.negotiation} unused={group} />
         </Section>
       </div>
+
+      <Section title="Übersetzung" text="Kunden, die die Seite in der anderen Sprache lesen, sehen deine Fragen und alle anderen Texte dieses Meeting-Typs übersetzt.">
+        <TranslationFields translation={et.translation} byBrowser={!(et.language ?? usualLanguage)} assistantReady={assistantReady} />
+      </Section>
 
       <SaveBar>
         <SubmitButton busy="Wird gespeichert…">{et.slug ? "Änderungen speichern" : "Meeting-Typ anlegen"}</SubmitButton>

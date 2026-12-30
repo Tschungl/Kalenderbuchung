@@ -6,6 +6,7 @@ import { knownAs, meantSlug } from "@/lib/addresses";
 import { db } from "@/lib/db";
 import { pageTexts } from "@/lib/texts/page";
 import type { Voice } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 import { DEAD_LINK, type PageProps } from "@/lib/visitor";
 
 /** Meeting-Typen für die Übersicht. Einer mit festem Zeitraum steht dort, bis der letzte Tag überall auf der Welt vorbei ist. */
@@ -52,7 +53,8 @@ export function orgMetadata(org: { name: string; welcomeTitle: string | null; we
   return { title: { absolute: org.welcomeTitle || tx.bookWith(org.name) }, description: org.welcomeText || tx.bookingPageOf(org.name) };
 }
 
-export function eventMetadata(et: { title: string; description: string | null; listed: boolean; organization: { name: string } }, voice: Voice): Metadata {
+export function eventMetadata(type: { title: string; description: string | null; translation: unknown; listed: boolean; organization: { name: string } }, voice: Voice): Metadata {
+  const et = inLanguage(type, voice);
   return {
     title: { absolute: `${et.title} · ${et.organization.name}` },
     description: et.description || pageTexts(voice).bookingPageOf(et.organization.name),

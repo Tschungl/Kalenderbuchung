@@ -3,18 +3,18 @@
 import { useState } from "react";
 import { Select } from "@/components/ui/Select";
 import { fieldName } from "@/lib/answersFrom";
-import type { IntakeQuestion } from "@/lib/intake";
+import type { ShownQuestion } from "@/lib/intake";
 import { useTexts } from "./VoiceProvider";
 
 /** Eigene Fragen des Gastgebers im Buchungsformular */
-export function QuestionFields({ questions }: { questions: IntakeQuestion[] }) {
+export function QuestionFields({ questions }: { questions: ShownQuestion[] }) {
   return questions.map((q) => <QuestionField key={q.id} question={q} />);
 }
 
 /** Bis dahin stehen Möglichkeiten einzeln zum Anklicken, darüber und bei freiwilligen Fragen kommt eine Auswahlliste */
 const MAX_VISIBLE = 6;
 
-function QuestionField({ question: q }: { question: IntakeQuestion }) {
+function QuestionField({ question: q }: { question: ShownQuestion }) {
   const tx = useTexts();
   const name = fieldName(q);
   const text = (
@@ -51,7 +51,7 @@ function QuestionField({ question: q }: { question: IntakeQuestion }) {
       {q.kind === "select" ? (
         <Select {...field} defaultValue="">
           <option value="" disabled={q.required}>{tx.pleaseChoose}</option>
-          {q.options.map((o) => <option key={o}>{o}</option>)}
+          {q.options.map((o, i) => <option key={o} value={o}>{q.labels?.[i] ?? o}</option>)}
         </Select>
       ) : q.kind === "long" ? (
         <textarea {...field} className="input" rows={3} maxLength={2000} />
@@ -64,14 +64,14 @@ function QuestionField({ question: q }: { question: IntakeQuestion }) {
   );
 }
 
-function Options({ question: q, name, legend }: { question: IntakeQuestion; name: string; legend: React.ReactNode }) {
+function Options({ question: q, name, legend }: { question: ShownQuestion; name: string; legend: React.ReactNode }) {
   const [picked, setPicked] = useState(0);
   const multi = q.kind === "multi";
   return (
     <fieldset>
       <legend className="label">{legend}</legend>
       <div className="space-y-2">
-        {q.options.map((o) => (
+        {q.options.map((o, i) => (
           <label key={o} className="choice items-center py-2">
             <input
               type={multi ? "checkbox" : "radio"}
@@ -81,7 +81,7 @@ function Options({ question: q, name, legend }: { question: IntakeQuestion; name
               required={q.required && (!multi || picked === 0)}
               onChange={(e) => setPicked((n) => n + (e.target.checked ? 1 : -1))}
             />
-            <span>{o}</span>
+            <span>{q.labels?.[i] ?? o}</span>
           </label>
         ))}
       </div>

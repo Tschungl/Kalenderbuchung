@@ -8,7 +8,7 @@ import { TYPE_FIELDS, at, changes, note, noteBooking } from "@/lib/activity";
 import { renamed } from "@/lib/addresses";
 import { readHours } from "@/lib/bookable";
 import { db } from "@/lib/db";
-import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
+import { mergeTranslation, optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
 import { UserError, formAction } from "@/lib/formAction";
 import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
@@ -26,6 +26,8 @@ import { setNoShow } from "@/lib/noShow";
 import { take } from "@/lib/security/rateLimit";
 import { cancelFollowing } from "@/lib/series";
 import { accessOf, canManage, mayEdit, requireManager, requireMember } from "@/lib/session";
+import { readTranslation } from "@/lib/translation";
+import { translateEventType } from "@/lib/translate";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 
@@ -46,8 +48,9 @@ export const createEventType = formAction(async (formData: FormData) => {
   const { data, hosts } = parseEventTypeForm(formData);
   await checkHosts(org.id, hosts);
   await checkSlug(org.id, data.slug);
-  await db.eventType.create({ data: { ...data, organizationId: org.id, hosts: { create: hosts } } });
+  const { id } = await db.eventType.create({ data: { ...data, translation: mergeTranslation(data), organizationId: org.id, hosts: { create: hosts } } });
   await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${data.title}“ angelegt` });
+  await translateEventType(id);
   revalidatePath("/dashboard");
   redirect("/dashboard");
 });
@@ -59,7 +62,8 @@ export const updateEventType = formAction(async (id: string, formData: FormData)
   const { org, user } = await requireManager();
   const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, include: { hosts: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
-  const { data, hosts } = parseEventTypeForm(formData);
+  const { data: sent, hosts } = parseEventTypeForm(formData);
+  const data = { ...sent, translation: mergeTranslation(sent, existing.translation) };
   await checkHosts(org.id, hosts);
   await checkSlug(org.id, data.slug, id);
   await db.$transaction([
@@ -73,12 +77,14 @@ export const updateEventType = formAction(async (id: string, formData: FormData)
       }),
     ),
   ]);
-  const { hours, intake, negotiation, followUp } = existing;
-  const before = { ...existing, hosts: inOrder(existing.hosts), hours: readHours(hours), intake: parseIntake(intake), negotiation: parseRules(negotiation), followUp: readFollowUp(followUp) };
+  const { hours, intake, negotiation, followUp, translation } = existing;
+  const before = { ...existing, hosts: inOrder(existing.hosts), hours: readHours(hours), intake: parseIntake(intake), negotiation: parseRules(negotiation), followUp: readFollowUp(followUp), translation: readTranslation(translation) };
   const changed = changes(TYPE_FIELDS, before, { ...data, hosts: inOrder(hosts) });
   if (changed) await note(org.id, user, { area: "typen", text: `hat den Meeting-Typ „${data.title}“ geändert: ${changed}` });
+  const translated = await translateEventType(id);
   revalidatePath("/dashboard", "layout");
-  return "Gespeichert";
+  if (translated === "failed") return "Gespeichert, aber die Übersetzung hat nicht geklappt. Speichere später noch einmal.";
+  return translated === "done" ? "Gespeichert und übersetzt" : "Gespeichert";
 });
 
 /** Legt eine pausierte Kopie an und öffnet sie zum Bearbeiten */
@@ -104,6 +110,7 @@ export const duplicateEventType = formAction(async (id: string, _formData: FormD
       negotiation: original.negotiation ?? undefined,
       intake: original.intake ?? undefined,
       followUp: original.followUp ?? undefined,
+      translation: original.translation ?? undefined,
       hosts: { create: original.hosts },
     },
   });

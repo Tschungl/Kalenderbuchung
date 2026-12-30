@@ -13,10 +13,11 @@ export default async function EmbedPage({ params, searchParams }: PageProps<{ or
   const { org, event } = await params;
   const query = await searchParams;
   const et = withDurationFrom((await loadEventType(org, event)) ?? notFound(), query);
+  const { voice } = await visitorOf(et.organization, searchParams, et);
   return (
-    <BrandedPage org={et.organization} voice={(await visitorOf(et.organization, searchParams, et)).voice} compact>
+    <BrandedPage org={et.organization} voice={voice} compact>
       <EmbedBridge />
-      <EventBookingView et={et} embed wished={query.host} />
+      <EventBookingView et={et} voice={voice} embed wished={query.host} />
     </BrandedPage>
   );
 }
