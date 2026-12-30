@@ -3,11 +3,12 @@
 import { use, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { addMonths, endOfDay, formatDay, groupByDay, monthAfter, monthOf, monthView } from "@/lib/calendarGrid";
 import type { StartTimes } from "@/lib/slots";
+import type { HostOption } from "@/lib/wish";
 import { dayInZone } from "@/lib/zone";
 import { MonthCalendar } from "./MonthCalendar";
 import { TimeList } from "./TimeList";
 import { TimeZoneSelect } from "./TimeZoneSelect";
-import { useStartTimes, type TimesQuery } from "./useStartTimes";
+import { useStartTimes, type Fit, type TimesQuery } from "./useStartTimes";
 import { useTexts } from "./VoiceProvider";
 
 const DAY_MS = 86_400_000;
@@ -28,6 +29,7 @@ export function TimePicker({
   query,
   durations,
   duration,
+  host,
   period,
   maxDaysAhead,
   initial,
@@ -41,6 +43,8 @@ export function TimePicker({
   /** Alle Längen, die zur Wahl stehen, aufsteigend */
   durations: number[];
   duration: number;
+  /** Nur Zeiten dieser Person */
+  host?: HostOption;
   /** Fester Zeitraum. Ohne ihn geht es laufend `maxDaysAhead` Tage im Voraus. */
   period: BookablePeriod | null;
   maxDaysAhead: number;
@@ -81,7 +85,11 @@ export function TimePicker({
   const lastMonth = monthOf(dayInZone(lastBookable(loadedAt), timeZone));
   // Alle Längen kommen auf einmal, damit die Auswahl ohne Warten wirkt
   const longer = durations.indexOf(duration);
-  const byDay = useMemo(() => groupByDay([...times].flatMap(([start, fit]) => (fit.longer >= longer ? [start] : [])), timeZone), [times, longer, timeZone]);
+  const hostId = host?.id;
+  const byDay = useMemo(() => {
+    const fits = (fit: Fit) => (hostId && fit.at ? fit.at(hostId) > longer : fit.longer >= longer);
+    return groupByDay([...times].flatMap(([start, fit]) => (fits(fit) ? [start] : [])), timeZone);
+  }, [times, longer, hostId, timeZone]);
   const seatsAt = (start: number) => times.get(start / 60_000)?.seats;
   const days = [...byDay.keys()];
   // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
@@ -134,7 +142,7 @@ export function TimePicker({
             <TimeList day={shownDay} times={byDay.get(shownDay)!} seatsAt={seatsAt} timeZone={timeZone} onPick={(start) => onPick(start, zone ?? chosenZone ?? browserZone(), seatsAt(start))} />
           ) : monthLoaded ? (
             <div className="space-y-3 text-sm text-soft">
-              <p>{period && period.until <= loadedAt ? tx.lastDayWas(formatDay(period.lastDay, tx.locale)) : durations.length > 1 ? tx.monthFullFor(duration) : tx.monthFull}</p>
+              <p>{period && period.until <= loadedAt ? tx.lastDayWas(formatDay(period.lastDay, tx.locale)) : host ? tx.monthFullWith(host.name, duration) : durations.length > 1 ? tx.monthFullFor(duration) : tx.monthFull}</p>
               {nextFree && (
                 <button
                   type="button"

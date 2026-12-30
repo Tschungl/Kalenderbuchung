@@ -23,5 +23,5 @@ export async function generateMetadata(props: Props) {
 
 export default async function Page(props: Props) {
   const { et, visitor } = await load(props);
-  return <EventPage et={et} visitor={visitor} homePath={`/${et.organization.slug}`} />;
+  return <EventPage et={et} visitor={visitor} homePath={`/${et.organization.slug}`} wished={(await props.searchParams).host} />;
 }

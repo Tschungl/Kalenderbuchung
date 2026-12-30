@@ -151,6 +151,57 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect((apiMessages as { role: string }[]).at(-1)?.role).toBe("assistant");
   });
 
+  it("fragt, bucht und bittet nur bei der Person, die sich der Kunde ausgesucht hat", async () => {
+    const { eventTypeId } = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
+    const { sendMail } = await import("@/lib/mail");
+    const other = await db.user.create({
+      data: { name: "Kollegin", email: `kollegin-${suffix}@example.com`, schedule: { create: { timeZone: "Europe/Berlin", weekly: { "1": [{ start: "12:00", end: "14:00" }] } } }, accounts: { create: calendarAccount(`kollegin-${suffix}`) } },
+    });
+    await db.eventTypeHost.create({ data: { eventTypeId, userId: other.id } });
+    await db.eventType.update({ where: { id: eventTypeId }, data: { mode: "ROUND_ROBIN", hostChoice: true } });
+    const talk = () => db.negotiation.create({ data: { organizationId: orgId, eventTypeId, customerName: "Uli", customerEmail: `uli-${suffix}@example.com`, timeZone: "Europe/Berlin", wishedHostId: other.id } });
+    try {
+      let [system, checked, refused] = ["", null as unknown, null as unknown];
+      create
+        .mockImplementationOnce(async (request) => {
+          system = request.system;
+          return toolUse("w1", "check_availability", { from_date: monday, to_date: monday });
+        })
+        .mockImplementationOnce(async ({ messages }) => {
+          checked = lastResult(messages);
+          return toolUse("w2", "book_time", { start: `${monday} 10:00` });
+        })
+        .mockImplementationOnce(async ({ messages }) => {
+          refused = lastResult(messages);
+          return toolUse("w3", "book_time", { start: `${monday} 13:00` });
+        })
+        .mockResolvedValueOnce(text("Gebucht."));
+      const first = await runNegotiationTurn((await talk()).id, "Bitte bei deiner Kollegin");
+      expect(system).toContain("Kollegin");
+      expect(system).not.toContain("Gastgeber: Gastgeber");
+      expect(checked).toMatchObject({ days: [{ regular: ["12:00", "13:00"] }] });
+      expect(refused).toHaveProperty("error");
+      expect(first.booked).toBeDefined();
+      expect(await db.booking.findUniqueOrThrow({ where: { id: first.booked!.id } })).toMatchObject({ hostId: other.id, hostWished: true });
+
+      vi.mocked(sendMail).mockClear();
+      const { id } = await talk();
+      create.mockResolvedValueOnce(toolUse("w4", "request_host_approval", { start: `${monday} 18:00`, reason: "Geht nur abends" })).mockResolvedValueOnce(text("Ich habe gefragt."));
+      expect((await runNegotiationTurn(id, "Abends?")).status).toBe("AWAITING_APPROVAL");
+      const asked = vi.mocked(sendMail).mock.calls.map(([to]) => to);
+      expect(asked).toEqual([other.email]);
+      const { approvalToken } = await db.negotiation.findUniqueOrThrow({ where: { id } });
+      const { decideApproval } = await import("./approval");
+      await decideApproval(approvalToken!, true);
+      const { bookingId } = await db.negotiation.findUniqueOrThrow({ where: { id } });
+      expect(await db.booking.findUniqueOrThrow({ where: { id: bookingId! } })).toMatchObject({ hostId: other.id, hostWished: true });
+    } finally {
+      await db.booking.deleteMany({ where: { organizationId: orgId } });
+      await db.user.delete({ where: { id: other.id } });
+      await db.eventType.update({ where: { id: eventTypeId }, data: { mode: "SINGLE", hostChoice: false } });
+    }
+  });
+
   it("spricht mit Kunden, die Englisch lesen, englisch", async () => {
     const neg = await db.negotiation.findUniqueOrThrow({ where: { id: negId } });
     const { id } = await db.negotiation.create({

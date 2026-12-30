@@ -8,7 +8,7 @@ import { changeDeadline } from "@/lib/deadline";
 import { formatDateTime } from "@/lib/mail";
 import { privateMetadata } from "@/lib/orgPage";
 import { editorOf } from "@/lib/session";
-import { loadEventTypeOf } from "@/lib/slots";
+import { hostKey, loadEventTypeOf } from "@/lib/slots";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
 
@@ -45,9 +45,10 @@ export default async function ReschedulePage({ params }: Props) {
   if (asRequest && !pending && (await db.booking.count({ where: { rescheduledFromId: booking.id, status: "PENDING" } }))) redirect(`/booking/${token}`);
   const timeZone = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
   const currentLabel = formatDateTime(booking.startTime, timeZone, pageTexts(voice).locale);
+  const chosen = booking.hostWished ? et.hosts.find((h) => h.userId === booking.hostId) : undefined;
   return (
     <BrandedPage org={et.organization} voice={voice}>
-      <EventBookingView et={et} reschedule={{ token, currentLabel, pending, asRequest, moved: await movedBooking(booking), timeZone }} />
+      <EventBookingView et={et} wished={chosen && hostKey(chosen)} reschedule={{ token, currentLabel, pending, asRequest, moved: await movedBooking(booking), timeZone }} />
     </BrandedPage>
   );
 }

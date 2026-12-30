@@ -82,7 +82,7 @@ const QUESTIONS = Object.keys(QUESTION_KINDS).map((kind, i) => ({
 
 async function fill(world: World) {
   const type = await world.eventType({
-    title: "Beratung", description: "Wir besprechen Ihr Anliegen.", maxGuests: 2, changeNoticeMin: 1440, maxPerDay: 20,
+    title: "Beratung", description: "Wir besprechen Ihr Anliegen.", maxGuests: 2, changeNoticeMin: 1440, maxPerDay: 20, mode: "ROUND_ROBIN", hostChoice: true,
     moreDurations: [15, 60], hours: { enabled: true, beyond: true, weekly: ALWAYS }, bookableFrom: "2026-01-01", bookableUntil: "2099-12-31",
     intake: { enabled: true, mode: "form", questions: QUESTIONS },
   });
@@ -242,6 +242,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await fill(world);
       await world.signIn(page);
       await page.goto("/dashboard/bookings/neu");
+      await page.getByLabel("Bei wem?").selectOption(world.hosts[0].id);
       await page.getByRole("button", { name: "Andere Uhrzeit eintragen" }).click();
       await page.getByLabel("Tag", { exact: true }).fill(DAY);
       await page.getByLabel("Beginn", { exact: true }).fill("10:00");

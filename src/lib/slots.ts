@@ -64,17 +64,43 @@ export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventTyp
   ignoreBuffers?: boolean;
   /** Nur Gruppentermine dieser Gastgeber kommen in Frage. Ohne Angabe alle, auch die von Vertretungen. */
   sessionsOf?: string[];
+  /** Zeitzone des Meeting-Typs, wenn unter `hosts` nicht mehr alle seine Gastgeber stehen */
+  timeZone?: string;
 };
 type Host = LoadedEventType["hosts"][number];
 
+const STAND_IN = "vertretung-";
+
 /** Jemand aus dem Team als Gastgeber eines Meeting-Typs, der dort nicht eingetragen ist */
-export const standIn = (user: Host["user"], eventTypeId: string): Host => ({ id: `vertretung-${user.id}`, eventTypeId, userId: user.id, user, required: true, weight: 1, turn: 0 });
+export const standIn = (user: Host["user"], eventTypeId: string): Host => ({ id: `${STAND_IN}${user.id}`, eventTypeId, userId: user.id, user, required: true, weight: 1, turn: 0 });
+
+/** Nur diese Gastgeber, ohne Angabe alle. Eigene Zeiten, Zeitraum und Limits des Meeting-Typs gelten weiter in seiner Zeitzone. */
+export const onlyAt = (et: LoadedEventType, hostIds?: string[]): LoadedEventType =>
+  hostIds ? { ...et, timeZone: eventTimeZone(et), hosts: et.hosts.filter((h) => hostIds.includes(h.userId)) } : et;
+
+/** Kommt sonst reihum jemand dran, und hat jeder Kunde seinen eigenen Termin? Nur dann kann es auch eine bestimmte Person sein. */
+export const takesTurns = (et: Pick<LoadedEventType, "mode" | "seats">) => et.mode === "ROUND_ROBIN" && !isGroup(et);
+
+/** Suchen sich Kunden aus, bei wem der Termin ist? */
+export const choosesHost = (et: Pick<LoadedEventType, "mode" | "seats" | "hostChoice" | "hosts">) => et.hostChoice && takesTurns(et) && et.hosts.length > 1;
+
+/** Unter dieser Kennung steht ein Gastgeber auf Buchungsseiten zur Wahl. Die seines Kontos bleibt intern. */
+export const hostKey = ({ id }: Pick<Host, "id">) => (id.startsWith(STAND_IN) ? "vertretung" : id);
+
+type Appointment = { eventTypeId: string; hostId: string; hostWished: boolean; startTime: Date; endTime: Date };
 
 /**
- * Meeting-Typ eines Termins, der verschoben werden soll. Der Termin behält dabei seine Länge. Hat ihn jemand übernommen,
- * der dort nicht eingetragen ist, geht es um die freien Zeiten dieser Person. Sonst fiele er an den alten Gastgeber zurück.
+ * Meeting-Typ eines Termins, der verschoben werden soll. Der Termin behält dabei seine Länge. Hat sich der Kunde den
+ * Gastgeber ausgesucht, geht es nur um dessen Zeiten. Eine andere Person wählen kann er selbst, das Team kann übergeben.
  */
-export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: string; startTime: Date; endTime: Date }, options?: { forTeam?: boolean }) {
+export async function loadEventTypeOf(booking: Appointment, options?: { forTeam?: boolean }): Promise<LoadedEventType | null> {
+  const et = await withPresentHost(booking, options);
+  const bound = et && booking.hostWished && takesTurns(et) && (options?.forTeam || !choosesHost(et)) && et.hosts.some((h) => h.userId === booking.hostId);
+  return bound ? onlyAt(et, [booking.hostId]) : et;
+}
+
+/** Hat jemand den Termin übernommen, der sonst nicht dazugehört, zählen auch seine freien Zeiten. Sonst fiele er an den alten Gastgeber zurück. */
+async function withPresentHost(booking: Appointment, options?: { forTeam?: boolean }): Promise<LoadedEventType | null> {
   const usual = await loadEventTypeById(booking.eventTypeId, options);
   const et = usual && { ...usual, durationMin: Math.min(MAX_DURATION_MIN, Math.max(5, minutesOf(booking))), moreDurations: [] };
   if (!et || et.mode === "COLLECTIVE" || et.hosts.some((h) => h.userId === booking.hostId)) return et;
@@ -82,13 +108,14 @@ export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: st
   // Wer nicht mehr im Team ist, nimmt auch keine neuen Zeiten an
   if (!user) return et;
   const host = standIn(user, et.id);
-  return { ...et, hosts: et.mode === "SINGLE" ? [host] : [...et.hosts, host] };
+  return { ...et, timeZone: eventTimeZone(et), hosts: et.mode === "SINGLE" ? [host] : [...et.hosts, host] };
 }
 
 /** Was nur für Kunden gilt, fällt weg, wenn das Team selbst einen Termin einträgt: Vorlauf, Limits und Buchungszeitraum. */
 export const withoutCustomerRules = (et: LoadedEventType): LoadedEventType => ({
   ...et,
   showSeats: true,
+  hostChoice: false,
   minNoticeMin: 0,
   maxDaysAhead: MAX_PERIOD_DAYS,
   bookableFrom: null,
@@ -156,7 +183,7 @@ export async function bookingsByHost(
 /** Zeitzone eines Meeting-Typs: die des ersten Gastgebers. In ihr zählen Tage und Wochen für Limits. */
 export function eventTimeZone(et: LoadedEventType) {
   const host = et.hosts[0]?.user;
-  return host?.schedule?.timeZone ?? host?.timeZone ?? "Europe/Berlin";
+  return et.timeZone ?? host?.schedule?.timeZone ?? host?.timeZone ?? "Europe/Berlin";
 }
 
 type Occupancy = { busy: BusyInterval[]; full: Interval[] };
@@ -220,8 +247,8 @@ export type MovedBooking = IgnoredEvent & {
 };
 
 type SlotOptions = { rules?: NegotiationRules; cached?: boolean; moved?: MovedBooking };
-/** `longerMin` siehe SlotQuery. `block` ist der Zeitraum, für den Kalenderdaten zwischengespeichert werden. */
-type StartOptions = SlotOptions & { longerMin?: number[]; block?: Interval };
+/** `longerMin` und `perHost` siehe SlotQuery. `block` ist der Zeitraum, für den Kalenderdaten zwischengespeichert werden. */
+type StartOptions = SlotOptions & { longerMin?: number[]; perHost?: boolean; block?: Interval };
 
 /**
  * Sammelt Arbeitszeiten + Belegt-Zeiten (Google/Outlook + eigene Buchungen) und berechnet freie Startzeiten.
@@ -282,6 +309,7 @@ async function freeStarts(et: LoadedEventType, wantedFrom: Date, wantedTo: Date,
     mode: et.mode,
     durationMin: et.durationMin,
     longerMin: opts.longerMin,
+    perHost: opts.perHost,
     hours: own.enabled ? { timeZone: typeZone, weekly: widen(own.weekly) } : undefined,
     bufferBeforeMin: et.bufferBeforeMin,
     bufferAfterMin: et.bufferAfterMin,
@@ -356,6 +384,11 @@ export type StartTimes = {
   longer?: string;
   /** Nur bei Gruppen, wenn Kunden das sehen sollen: freie Plätze zu jeder Startzeit */
   seats?: number[];
+  /**
+   * Nur wenn Kunden sich die Person aussuchen: für jede (siehe `hostKey`) zu jeder Startzeit eine Ziffer, wie viele der
+   * wählbaren Längen dann bei ihr passen. 0 = keine Zeit
+   */
+  hosts?: Record<string, string>;
 };
 
 /**
@@ -365,7 +398,8 @@ export type StartTimes = {
 export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, moved?: MovedBooking): Promise<StartTimes> {
   const [durationMin, ...longerMin] = durationsOf(et);
   const latestEnd = new Date(to.getTime() + (longerMin.at(-1) ?? durationMin) * MIN_MS);
-  const free = await offers({ ...et, durationMin }, from, latestEnd, { cached: true, moved, longerMin, block: { start: from, end: to } });
+  const perHost = choosesHost(et);
+  const free = await offers({ ...et, durationMin }, from, latestEnd, { cached: true, moved, longerMin, perHost, block: { start: from, end: to } });
   // Auf die bisherige Zeit lässt sich nicht verschieben
   const starts = free.filter(({ start }) => start < to.getTime() && start !== moved?.start.getTime());
   return {
@@ -374,6 +408,7 @@ export async function getStartTimes(et: LoadedEventType, from: Date, to: Date, m
     starts: starts.map(({ start }) => start / MIN_MS),
     longer: longerMin.length ? starts.map(({ longer }) => longer).join("") : undefined,
     seats: isGroup(et) && et.showSeats ? starts.map(({ seats }) => seats) : undefined,
+    hosts: perHost ? Object.fromEntries(et.hosts.map((h) => [hostKey(h), starts.map(({ fits }) => (fits!.has(h.userId) ? fits!.get(h.userId)! + 1 : 0)).join("")])) : undefined,
   };
 }
 

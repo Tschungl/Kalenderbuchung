@@ -3,8 +3,10 @@ import { calendarLinks } from "@/lib/calendarLinks";
 import { changeDeadline } from "@/lib/deadline";
 import { mailEnabled } from "@/lib/mail";
 
+type Shown = Prisma.BookingGetPayload<{ include: { eventType: true; organization: true; attendees: true; host: { select: { name: true } } } }>;
+
 /** Was die Buchungsseite nach dem Buchen oder Verschieben anzeigt */
-export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { eventType: true; organization: true; attendees: true } }>) {
+export function bookedResult(booking: Shown) {
   // Eine Anfrage kommt erst in die Kalender, wenn ein Gastgeber zugesagt hat
   const pending = booking.status === "PENDING";
   return {
@@ -16,6 +18,8 @@ export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { even
     keepsOldTime: pending && !!booking.rescheduledFromId,
     start: booking.startTime.toISOString(),
     end: booking.endTime.toISOString(),
+    /** Wer aus dem Team es geworden ist. Sonst steht das schon vorher fest. */
+    hostName: booking.eventType.mode === "ROUND_ROBIN" ? booking.host.name : null,
     meetingUrl: booking.meetingUrl,
     /** Hinweise des Gastgebers. Vorher sollen sie nicht zu sehen sein, z.B. wegen eines Türcodes. */
     note: pending ? null : booking.eventType.customerNote,

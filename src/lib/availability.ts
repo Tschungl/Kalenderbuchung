@@ -36,6 +36,8 @@ export type SlotQuery = {
   durationMin: number;
   /** Längere Termine, die auch zur Wahl stehen, aufsteigend. Zu jeder Zeit zählt `longer`, wie viele davon passen. */
   longerMin?: number[];
+  /** Zählt auch für jeden Gastgeber einzeln, wie viele davon passen (siehe Start.fits) */
+  perHost?: boolean;
   /** Wochenzeiten des Meeting-Typs. Gebucht wird nur, wo auch die Gastgeber Zeit haben. */
   hours?: { timeZone: string; weekly: WeeklyHours };
   bufferBeforeMin?: number;
@@ -208,7 +210,7 @@ function candidateStarts(windows: Span[], earliest: number, latestEnd: number, s
 }
 
 /** Buchbare Startzeit (ms seit 1970) mit den Gastgebern, die dann frei sind, und wie viele der längeren Termine auch noch passen */
-export type Start = { start: number; hostIds: string[]; longer: number };
+export type Start = { start: number; hostIds: string[]; longer: number; /** `longer` für jeden freien Gastgeber einzeln */ fits?: Map<string, number> };
 
 /** Alle buchbaren Startzeiten im Zeitraum, aufsteigend */
 export function computeStarts(q: SlotQuery): Start[] {
@@ -245,14 +247,20 @@ export function computeStarts(q: SlotQuery): Start[] {
     return hostIds;
   };
 
+  /** Wie viele der längeren Termine passen. Passt eine Länge nicht, passt auch keine größere. */
+  const countLonger = (start: number, isFree: (start: number, end: number) => boolean) => {
+    let count = 0;
+    while (count < longerMin.length && start + longerMin[count] * MIN <= latest && isFree(start, start + longerMin[count] * MIN)) count++;
+    return count;
+  };
+
   const starts: Start[] = [];
   for (const start of candidateStarts(windows, earliest, latest, stepMs, durationMs)) {
     const hostIds = freeHosts(start, start + durationMs);
     if (!hostIds.length) continue;
-    // Passt eine Länge nicht, passt auch keine größere
-    let longer = 0;
-    while (longer < longerMin.length && start + longerMin[longer] * MIN <= latest && freeHosts(start, start + longerMin[longer] * MIN).length) longer++;
-    starts.push({ start, hostIds, longer });
+    const longer = countLonger(start, (from, to) => freeHosts(from, to).length > 0);
+    const fits = q.perHost ? new Map(hosts.filter((h) => hostIds.includes(h.id)).map((h) => [h.id, countLonger(start, h.isFree)])) : undefined;
+    starts.push({ start, hostIds, longer, fits });
   }
   return starts;
 }

@@ -10,11 +10,13 @@ const CHUNK_DAYS = 42;
 const RELOAD_AFTER_MS = 5 * 60_000;
 
 /** Was zu einer Startzeit bekannt ist */
-type Fit = {
+export type Fit = {
   /** So viele der längeren Termine passen dann auch noch */
   longer: number;
   /** Freie Plätze, nur bei Gruppen */
   seats?: number;
+  /** Nur wenn Kunden sich die Person aussuchen: so viele der Längen passen bei ihr, ab der kürzesten. 0 = keine Zeit */
+  at?: (host: string) => number;
 };
 /** Alle bekannten Startzeiten */
 export type Times = Map<number, Fit>;
@@ -33,7 +35,8 @@ export type TimesQuery = {
   group?: string;
 };
 
-const readTimes = ({ starts, longer, seats }: StartTimes): Times => new Map(starts.map((start, i) => [start, { longer: longer ? Number(longer[i]) : 0, seats: seats?.[i] }]));
+const readTimes = ({ starts, longer, seats, hosts }: StartTimes): Times =>
+  new Map(starts.map((start, i) => [start, { longer: longer ? Number(longer[i]) : 0, seats: seats?.[i], at: hosts && ((host) => Number(hosts[host]?.[i] ?? 0)) }]));
 
 /**
  * Lädt freie Startzeiten blockweise (6 Wochen). Der erste Block kommt schon mit der Seite,

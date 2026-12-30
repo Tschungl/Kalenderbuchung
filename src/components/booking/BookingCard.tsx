@@ -10,10 +10,12 @@ import type { Booked } from "@/lib/bookedResult";
 import { formatDay } from "@/lib/calendarGrid";
 import type { IntakeQuestion } from "@/lib/intake";
 import type { StartTimes } from "@/lib/slots";
+import type { HostOption } from "@/lib/wish";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingForm } from "./BookingForm";
 import { Confirmation } from "./Confirmation";
 import { DurationPicker } from "./DurationPicker";
+import { HostChoice } from "./HostChoice";
 import { RescheduleConfirm } from "./RescheduleConfirm";
 import { PickerSkeleton, TimePicker, type BookablePeriod, type RenderedWith } from "./TimePicker";
 import { useTexts } from "./VoiceProvider";
@@ -51,6 +53,12 @@ export type BookingCardProps = {
     /** Adresse oder Hinweis zum Telefonat */
     place: string | null;
     hostNames: string[];
+    /** Eine dieser Personen übernimmt den Termin, sonst sind alle dabei */
+    oneHost: boolean;
+    /** Unter ihnen wählt der Kunde. Leer = keine Wahl */
+    hosts: HostOption[];
+    /** Schon ausgewählte Person */
+    host?: string;
   };
   /** Freie Zeiten, die der Server schon beim Rendern abfragt */
   initial: Promise<StartTimes | null>;
@@ -70,13 +78,22 @@ export type BookingCardProps = {
   reschedule?: RescheduleInfo;
 };
 
-type Picked = { start: number; timeZone: string; duration: number; /** Freie Plätze, soweit bekannt */ seats?: number };
+type Picked = {
+  start: number;
+  timeZone: string;
+  duration: number;
+  /** Freie Plätze, soweit bekannt */
+  seats?: number;
+  /** Ausgesuchte Person, leer = egal. Fehlt, wenn es nichts zu wählen gibt */
+  host?: string;
+};
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
 export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, asksFollowUp, reschedule }: BookingCardProps) {
   const tx = useTexts();
   const [duration, setDuration] = useState(event.durationMin);
+  const [host, setHost] = useState(event.hosts.length ? (event.host ?? "") : undefined);
   const [picked, setPicked] = useState<Picked | null>(null);
   /** Zeit, für die das Formular ausgefüllt wird. Bleibt stehen, während jemand eine andere sucht. */
   const [formTime, setFormTime] = useState<Picked | null>(null);
@@ -86,6 +103,8 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const mainRef = useRef<HTMLDivElement>(null);
   const step = done ? "done" : negotiating ? "chat" : picked ? "form" : "time";
   const followUpFrom = asksFollowUp ? org.name : undefined;
+  const chosen = event.hosts.find((h) => h.id === host);
+  const withWhom = done?.hostName ?? chosen?.name ?? (event.oneHost ? tx.oneOf(event.hostNames) : event.hostNames.join(", "));
 
   function goToStep(update: () => void) {
     update();
@@ -125,12 +144,12 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const later = () => {
     if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} followUpFrom={followUpFrom} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
+      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} host={host} followUpFrom={followUpFrom} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
     if (reschedule) {
-      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} group={!!event.group} onBack={chooseOtherTime} onDone={finish} />;
+      return <RescheduleConfirm token={reschedule.token} start={start} host={picked.host} pending={reschedule.pending} asRequest={asRequest} group={!!event.group} onBack={chooseOtherTime} onDone={finish} />;
     }
     if (intake) {
       return (
@@ -139,6 +158,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
           org={org.slug}
           event={event.slug}
           duration={picked.duration}
+          host={picked.host}
           start={new Date(start).toISOString()}
           startLabel={`${formatDay(dayInZone(start, timeZone), tx.locale)}, ${tx.time(formatTime(start, timeZone))}`}
           intro={intake.intro}
@@ -167,7 +187,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
               {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
             </Fact>
             {event.group && <Fact icon="people">{tx.groupOf(event.group.seats)}</Fact>}
-            {event.hostNames.length > 0 && <Fact icon="user">{event.hostNames.join(", ")}</Fact>}
+            {withWhom && <Fact icon="user">{withWhom}</Fact>}
             {asRequest && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
           </ul>
         </div>
@@ -197,18 +217,20 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
         {/* Bleibt im Hintergrund erhalten, damit beim Zurückgehen Monat, Tag und Zeiten noch da sind */}
         <Activity mode={step === "time" ? "visible" : "hidden"}>
           <h2 className="text-xl font-bold">{reschedule ? tx.chooseNewTime : tx.chooseTime}</h2>
+          {host !== undefined && <HostChoice hosts={event.hosts} value={host} onChange={setHost} />}
           {event.durations.length > 1 && <DurationPicker durations={event.durations} value={duration} onChange={setDuration} />}
           <Suspense fallback={<PickerSkeleton />}>
             <TimePicker
               query={{ org: org.slug, event: event.slug, move: reschedule?.token }}
               durations={event.durations}
               duration={duration}
+              host={chosen}
               period={event.period}
               maxDaysAhead={event.maxDaysAhead}
               initial={initial}
               rendered={rendered}
               reloadSignal={reloads}
-              onPick={(start, timeZone, seats) => pick({ start, timeZone, duration, seats })}
+              onPick={(start, timeZone, seats) => pick({ start, timeZone, duration, seats, host })}
             />
           </Suspense>
           {negotiationEnabled && !reschedule && (
@@ -229,6 +251,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
                 event={event.slug}
                 start={formTime.start}
                 duration={formTime.duration}
+                host={formTime.host}
                 timeZone={formTime.timeZone}
                 maxGuests={Math.min(event.maxGuests, (formTime.seats ?? Infinity) - 1)}
                 group={!!event.group}

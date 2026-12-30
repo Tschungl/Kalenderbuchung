@@ -3,11 +3,15 @@
 import type { SchedulingMode } from "@prisma/client";
 import { useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
 
 export type Member = { id: string; name: string; calendar: boolean; timeZone: string };
 export type Host = { userId: string; required: boolean; weight: number };
+/** Buchungsseite, auf der diese Person schon ausgewählt ist */
+export type PersonalLink = { name: string; url: string };
 
 const MODES: { mode: SchedulingMode; label: string; text: string }[] = [
   { mode: "SINGLE", label: "Eine Person", text: "Alle Termine finden mit derselben Person statt." },
@@ -17,8 +21,25 @@ const MODES: { mode: SchedulingMode; label: string; text: string }[] = [
 const SEARCH_FROM = 9;
 
 /** Wer die Termine annimmt. Zusätze wie „optional“ und Anteil erscheinen nur, wo sie etwas bewirken. */
-export function HostPicker({ members, mode: savedMode, hosts: savedHosts }: { members: Member[]; mode: SchedulingMode; hosts: Host[] }) {
+export function HostPicker({
+  members,
+  mode: savedMode,
+  hosts: savedHosts,
+  hostChoice,
+  links,
+  group,
+}: {
+  members: Member[];
+  mode: SchedulingMode;
+  hosts: Host[];
+  /** Kunden suchen sich die Person aus */
+  hostChoice: boolean;
+  links: PersonalLink[];
+  /** Bei Gruppenterminen steht fest, wer sie hält */
+  group: boolean;
+}) {
   const [mode, setMode] = useState(savedMode);
+  const [choice, setChoice] = useState(hostChoice);
   const [hosts, setHosts] = useState(savedHosts);
   const [search, setSearch] = useState("");
   // Beim Öffnen stehen die Gewählten oben, danach springt beim Anklicken nichts mehr um
@@ -87,6 +108,33 @@ export function HostPicker({ members, mode: savedMode, hosts: savedHosts }: { me
           <p className="hint flex items-center gap-1.5 text-warn"><Icon name="user" className="h-4 w-4" />Wähle mindestens eine Person aus.</p>
         )}
       </fieldset>
+      {mode === "ROUND_ROBIN" && !group && (
+        <div className="space-y-3">
+          <Switch
+            name="hostChoice"
+            label="Kunden können sich aussuchen, bei wem der Termin ist"
+            hint="Auf der Buchungsseite stehen dann die Namen zur Wahl. Wem es egal ist, der kommt reihum zu jemandem, der Zeit hat."
+            checked={choice}
+            onChange={(e) => setChoice(e.target.checked)}
+          />
+          {choice && links.length > 0 && (
+            <details className="text-sm">
+              <summary className="font-medium">Persönliche Links, zum Beispiel für die eigene Signatur</summary>
+              <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+                {links.map(({ name, url }) => (
+                  <li key={url} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Avatar name={name} className="h-7 w-7 text-[0.6875rem]" />
+                      <span className="truncate font-medium">{name}</span>
+                    </span>
+                    <CopyButton value={url} label="Kopieren" className="btn-secondary btn-sm" />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
     </>
   );
 }

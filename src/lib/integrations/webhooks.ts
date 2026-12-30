@@ -48,6 +48,7 @@ type BookingForPayload = {
   notes: string | null;
   language: Language;
   hostId: string;
+  hostWished: boolean;
   eventTypeId: string;
   attendees?: { name: string; email: string | null; phone: string | null; isGuest: boolean }[];
   intakeAnswers?: unknown;
@@ -65,6 +66,8 @@ export function bookingPayload(b: BookingForPayload) {
     id: b.id,
     eventTypeId: b.eventTypeId,
     hostId: b.hostId,
+    /** Der Kunde hat sich diese Person ausgesucht */
+    hostWished: b.hostWished,
     start: b.startTime.toISOString(),
     end: b.endTime.toISOString(),
     status: b.status,

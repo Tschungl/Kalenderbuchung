@@ -55,7 +55,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
               {name}
               <span className="align-middle"><StatusBadges booking={booking} info={info} /></span>
             </h1>
-            <p className="mt-1 text-soft [overflow-wrap:anywhere]">{eventType.title} bei {hosts}</p>
+            <p className="mt-1 text-soft [overflow-wrap:anywhere]">{eventType.title} bei {hosts}{booking.hostWished && ", vom Kunden ausgesucht"}</p>
           </div>
           <BookingActions booking={booking} info={info} editable={editable} loneHost={loneHost} />
         </div>

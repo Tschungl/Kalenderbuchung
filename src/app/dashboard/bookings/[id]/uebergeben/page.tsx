@@ -37,6 +37,7 @@ export default async function HandoverPage({ params }: { params: Promise<{ id: s
         <h1 className="page-title mt-3">{groupId ? "Gruppentermin übergeben" : "Termin übergeben"}</h1>
         <p className="mt-1 text-soft [overflow-wrap:anywhere]">
           {booking.eventType.title}{!groupId && ` mit ${customer}`} am {formatDateTime(booking.startTime, user.timeZone)}, bisher bei {booking.hostId === user.id ? "dir" : (booking.host.name ?? booking.host.email)}
+          {booking.hostWished && ". Diese Person hat sich der Kunde ausgesucht."}
         </p>
       </div>
       <div className="card">

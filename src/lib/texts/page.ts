@@ -2,6 +2,9 @@ import type { ClosedBy, LocationType } from "@prisma/client";
 import type { Locale, Voice } from "./voice";
 
 /** Alle festen Texte auf Buchungsseiten, Verwaltungsseiten und im Chat. Ohne Abhängigkeiten, weil auch der Browser sie lädt. */
+/** „Anna, Ben oder Clara“ */
+const listed = (names: string[], or: string) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} ${or} ${names.at(-1)}` : (names[0] ?? ""));
+
 const DE = {
   locale: "de-DE" as Locale,
   optional: "(optional)",
@@ -35,6 +38,10 @@ const DE = {
   } as Record<LocationType, string>,
   groupOf: (seats: number | null) => (seats ? `Gruppentermin mit ${seats} Plätzen` : "Gruppentermin"),
   confirmedByHost: "Wird vom Gastgeber bestätigt",
+  withWhom: "Bei wem?",
+  anyone: "Egal",
+  /** Eine dieser Personen übernimmt den Termin */
+  oneOf: (names: string[]) => (names.length > 4 ? "Jemand aus dem Team" : listed(names, "oder")),
   requestedFor: (when: string) => `Angefragt: ${when}`,
   previously: (when: string) => `Bisher: ${when}`,
   keepRequest: "Anfrage so lassen",
@@ -59,6 +66,7 @@ const DE = {
   timesFailed: "Die freien Zeiten konnten nicht geladen werden.",
   monthFull: "In diesem Monat ist nichts mehr frei.",
   monthFullFor: (minutes: number) => `Für ${minutes} Minuten ist in diesem Monat nichts mehr frei.`,
+  monthFullWith: (name: string, minutes: number) => `Für ${minutes} Minuten ist bei ${name} in diesem Monat nichts mehr frei.`,
   lastDayWas: (day: string) => `Der letzte buchbare Tag war ${day}.`,
   nextFree: (day: string) => `Nächster freier Tag: ${day}`,
   nothingSuits: "Keine passende Zeit dabei?",
@@ -89,6 +97,7 @@ const DE = {
   // Nach der Buchung
   booked: "Der Termin steht",
   moved: "Der Termin ist verschoben",
+  yourHost: (name: string) => `Er ist bei ${name}.`,
   requestIsSent: "Die Anfrage ist gesendet",
   newTimeRequested: "Die neue Zeit ist angefragt",
   invitationSent: "Eine Kalendereinladung ist unterwegs.",
@@ -238,6 +247,9 @@ const EN: PageTexts = {
   },
   groupOf: (seats) => (seats ? `Group session with ${seats} places` : "Group session"),
   confirmedByHost: "Needs to be confirmed by the host",
+  withWhom: "With whom?",
+  anyone: "Anyone",
+  oneOf: (names) => (names.length > 4 ? "Someone from the team" : listed(names, "or")),
   requestedFor: (when) => `Requested: ${when}`,
   previously: (when) => `Current time: ${when}`,
   keepRequest: "Keep the request as it is",
@@ -261,6 +273,7 @@ const EN: PageTexts = {
   timesFailed: "The available times could not be loaded.",
   monthFull: "Nothing is available this month.",
   monthFullFor: (minutes) => `There is no time left for ${minutes} minutes this month.`,
+  monthFullWith: (name, minutes) => `${name} has no time left for ${minutes} minutes this month.`,
   lastDayWas: (day) => `The last day to book was ${day}.`,
   nextFree: (day) => `Next available day: ${day}`,
   nothingSuits: "No suitable time?",
@@ -289,6 +302,7 @@ const EN: PageTexts = {
 
   booked: "Your appointment is booked",
   moved: "Your appointment has been moved",
+  yourHost: (name) => `It is with ${name}.`,
   requestIsSent: "Your request has been sent",
   newTimeRequested: "The new time has been requested",
   invitationSent: "A calendar invitation is on its way.",

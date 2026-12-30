@@ -28,9 +28,10 @@ import { inTurn } from "@/lib/parallel";
 import { phoneKey } from "@/lib/phone";
 import { declineRequest, originalOf } from "@/lib/requests";
 import { isGroup, seatsLeft } from "@/lib/seats";
-import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, onlyAt, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
+import { wishAfterMove, type Wish } from "@/lib/wish";
 
 export type BookingRequest = {
   start: Date;
@@ -64,7 +65,7 @@ export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string 
   return out;
 }
 
-type CreateOptions = {
+type CreateOptions = Pick<Wish, "hostWished"> & {
   rules?: NegotiationRules;
   /** Höheres Gäste-Limit, z.B. für Personen, nach denen der Gastgeber fragt */
   maxGuests?: number;
@@ -87,12 +88,12 @@ export async function createBooking(et: LoadedEventType, req: BookingRequest, op
 }
 
 /** Bucht mit den Antworten auf die Fragen des Gastgebers, so wie sie aus Formular und REST-API kommen. */
-export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs) {
+export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, wish: Wish = {}) {
   const intake = parseIntake(et.intake);
-  if (!intakeActive(intake)) return book(et, req, {});
+  if (!intakeActive(intake)) return book(et, req, wish);
   const { answers, participants } = collectAnswers(intake, input);
   // Wer auf eine Frage hin genannt wird, zählt nicht zu den Gästen, die Kunden von sich aus mitbringen dürfen
-  return book(et, { ...req, guests: [...req.guests, ...participants] }, { answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
+  return book(et, { ...req, guests: [...req.guests, ...participants] }, { ...wish, answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
 }
 
 /**
@@ -116,7 +117,7 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
   const { onlyHosts } = opts;
-  const asked = onlyHosts ? { ...et, hosts: et.hosts.filter((h) => onlyHosts.includes(h.userId)) } : et;
+  const asked = onlyAt(et, onlyHosts);
   const tooMany = group && (1 + guests.length > et.seats || (joined === "full" && !mayRunTwice(et)));
   const slots = tooMany ? [] : await getSlotsForEventType(asked, req.start, end, { rules: opts.rules, moved: replaces && (await movedBooking(replaces)) });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
@@ -240,7 +241,7 @@ async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { r
 async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, opts: ReserveOptions) {
   const { replaces, asRequest, group } = opts;
   const [hostId, ...coHostIds] = hostIds;
-  const time = { startTime: req.start, endTime: req.end, hostId, coHostIds };
+  const time = { startTime: req.start, endTime: req.end, hostId, coHostIds, hostWished: !!opts.hostWished };
   return transactionInTurn(group ? et.id : hostId, async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
     // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ
     await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds);
@@ -283,13 +284,13 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
 async function makeWay(
   tx: Prisma.TransactionClient,
   old: BookingDetails,
-  { startTime, endTime, hostId, coHostIds }: { startTime: Date; endTime: Date; hostId: string; coHostIds: string[] },
+  { startTime, endTime, hostId, coHostIds, hostWished = false }: { startTime: Date; endTime: Date; hostId: string; coHostIds: string[]; hostWished?: boolean },
   asRequest: boolean,
   joins = false,
 ) {
   if (old.status === "PENDING") {
     // Eine offene Anfrage bekommt nur eine andere Zeit, der Link des Kunden bleibt gültig. Die Frist beginnt von vorn.
-    const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { startTime, endTime, hostId, coHostIds, createdAt: new Date(), requestRemindedAt: null } });
+    const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { startTime, endTime, hostId, coHostIds, hostWished, createdAt: new Date(), requestRemindedAt: null } });
     if (!count) throw new CustomerError((tx) => tx.requestChanged, 409);
   } else if (asRequest) {
     // Der feste Termin gilt weiter, bis ein Gastgeber der neuen Zeit zustimmt. Hat er eben schon einer anderen zugestimmt,
@@ -370,13 +371,15 @@ type MoveOptions = {
   byTeam?: boolean;
   /** Auch zu Zeiten, die Kunden nicht angeboten bekommen */
   anyTime?: boolean;
+  /** Der Kunde hat neu gewählt, bei wem der Termin ist. Leer = egal, ohne Angabe bleibt es beim bisherigen Wunsch */
+  host?: string;
 };
 
 /**
  * Verschiebt eine Buchung: Die neue ersetzt die alte in einem Schritt, mit allen Prüfungen.
  * Klappt das nicht, bleibt die alte bestehen.
  */
-export async function rescheduleBooking(manageToken: string, newStart: Date, { by, byTeam = !!by, anyTime = false }: MoveOptions = {}) {
+export async function rescheduleBooking(manageToken: string, newStart: Date, { by, byTeam = !!by, anyTime = false, host }: MoveOptions = {}) {
   const old = await findByToken(manageToken);
   if (!old) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   if (isOver(old)) throw new CustomerError((tx) => tx.bookingCancelled, 409);
@@ -400,6 +403,6 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
       language: old.language,
       followUpAllowed: old.followUpAllowed,
     },
-    { replaces: old, approved: byTeam, movedBy: by, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
+    { ...wishAfterMove(et, old, host), replaces: old, approved: byTeam, movedBy: by, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );
 }

@@ -6,9 +6,10 @@ import { intakeActive, parseIntake } from "@/lib/intake";
 import { negotiationAvailable, runNegotiationTurn } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
 import { pageLanguage, readJson } from "@/lib/security/http";
-import { getSlotsForEventType, loadEventType } from "@/lib/slots";
+import { getSlotsForEventType, loadEventType, onlyAt } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { durationSchema, emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
+import { readWish } from "@/lib/wish";
 
 /** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
 const DAILY_LIMIT = Number(process.env.NEGOTIATION_DAILY_LIMIT) || 200;
@@ -24,6 +25,8 @@ const Body = z.object({
   /** Vorab gewählte Zeit (bei Vorabfragen) */
   start: instantSchema.optional(),
   duration: durationSchema.optional(),
+  /** Vom Kunden ausgesuchte Person */
+  host: z.string().max(100).optional(),
   followUpAllowed: z.boolean().default(false),
 });
 
@@ -32,7 +35,7 @@ export const POST = customerRoute("negotiation", async (req) => {
   if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, name, email, timeZone, message, start, duration, followUpAllowed } = parsed.data;
+  const { org, event, name, email, timeZone, message, start, duration, host, followUpAllowed } = parsed.data;
 
   const found = await loadEventType(org, event);
   const intake = intakeActive(parseIntake(found?.intake));
@@ -40,11 +43,12 @@ export const POST = customerRoute("negotiation", async (req) => {
   const et = withDuration(found, duration);
   if (!et) throw new CustomerError((tx) => tx.durationGone);
   if (!message && !intake) throw new CustomerError((tx) => tx.messageMissing);
+  const { onlyHosts } = readWish(et, host);
 
   // Vorab gewählte Zeit prüfen; nur eine freie reguläre Zeit wird übernommen
   const preferred = intake ? start : undefined;
   if (preferred) {
-    const [slot] = await getSlotsForEventType(et, preferred, new Date(preferred.getTime() + et.durationMin * 60_000));
+    const [slot] = await getSlotsForEventType(onlyAt(et, onlyHosts), preferred, new Date(preferred.getTime() + et.durationMin * 60_000));
     if (!slot) throw new CustomerError((tx) => tx.taken, 409);
   }
   // Höchstens 5 Gespräche pro E-Mail und Tag, dazu eine Obergrenze für die ganze Organisation
@@ -68,6 +72,7 @@ export const POST = customerRoute("negotiation", async (req) => {
       language: pageLanguage(req, et),
       preferredStart: preferred,
       durationMin: et.durationMin,
+      wishedHostId: onlyHosts?.[0],
       followUpAllowed,
     },
   });

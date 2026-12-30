@@ -11,6 +11,7 @@ import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { langOf, voiceOf } from "@/lib/texts/voice";
+import { wishFor } from "@/lib/wish";
 import type { TranscriptEntry } from "./agent";
 import { parseRules } from "./rules";
 
@@ -65,6 +66,7 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
           notes: `Per KI-Assistent vereinbart, vom Gastgeber freigegeben.${neg.pendingReason ? ` Begründung: ${neg.pendingReason}` : ""}`,
         },
         {
+          ...wishFor(et, neg.wishedHostId),
           rules,
           approved: true,
           maxGuests: Math.max(et.maxGuests, 3),

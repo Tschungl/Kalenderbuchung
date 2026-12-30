@@ -11,11 +11,12 @@ export const metadata = { robots: { index: false } };
 /** Schlanke Buchungsseite zum Einbetten per iframe (siehe public/embed.js). */
 export default async function EmbedPage({ params, searchParams }: PageProps<{ org: string; event: string }>) {
   const { org, event } = await params;
-  const et = withDurationFrom((await loadEventType(org, event)) ?? notFound(), await searchParams);
+  const query = await searchParams;
+  const et = withDurationFrom((await loadEventType(org, event)) ?? notFound(), query);
   return (
     <BrandedPage org={et.organization} voice={(await visitorOf(et.organization, searchParams, et)).voice} compact>
       <EmbedBridge />
-      <EventBookingView et={et} embed />
+      <EventBookingView et={et} embed wished={query.host} />
     </BrandedPage>
   );
 }
