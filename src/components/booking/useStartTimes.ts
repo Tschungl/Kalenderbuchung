@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { firstDayToLoad } from "@/lib/calendarGrid";
 import type { StartTimes } from "@/lib/slots";
 
 const DAY_MS = 86_400_000;
@@ -8,8 +9,12 @@ const CHUNK_DAYS = 42;
 /** So lange gelten geladene Zeiten; wer danach zurückkehrt (anderer Tab, langes Ausfüllen), bekommt neue */
 const RELOAD_AFTER_MS = 5 * 60_000;
 
+/** Startzeiten in Minuten seit 1970, jeweils mit der Zahl der längeren Termine, die dann auch noch passen */
+export type Times = Map<number, number>;
 /** loadedAt = Stand der Zeiten, danach richten sich auch „heute“ und der letzte buchbare Tag */
-type State = { starts: number[]; coveredTo: number; loadedAt: number; failed: boolean };
+type State = { times: Times; coveredTo: number; loadedAt: number; failed: boolean };
+
+const readTimes = ({ starts, longer }: StartTimes): Times => new Map(starts.map((start, i) => [start, longer ? Number(longer[i]) : 0]));
 
 /**
  * Lädt freie Startzeiten blockweise (6 Wochen). Der erste Block kommt schon mit der Seite,
@@ -20,6 +25,7 @@ export function useStartTimes({
   event,
   first,
   now,
+  firstBookable,
   neededUntil,
   move,
   reloadSignal,
@@ -30,6 +36,8 @@ export function useStartTimes({
   first: StartTimes | null;
   /** Zeitpunkt, zu dem der Server die Seite gerendert hat */
   now: number;
+  /** Beginn eines festen Zeitraums, davor gibt es nichts zu laden */
+  firstBookable?: number;
   neededUntil: (loadedAt: number) => number;
   /** Verwaltungs-Link des Termins, der verschoben wird */
   move?: string;
@@ -37,7 +45,7 @@ export function useStartTimes({
   reloadSignal: number;
 }) {
   const [state, setState] = useState<State>({
-    starts: first?.starts ?? [],
+    times: first ? readTimes(first) : new Map(),
     coveredTo: first ? Date.parse(first.to) : 0,
     loadedAt: now,
     failed: false,
@@ -52,7 +60,7 @@ export function useStartTimes({
       if (loading.current) return;
       loading.current = true;
       const current = generation.current;
-      const from = coveredTo || Math.floor(Date.now() / DAY_MS) * DAY_MS - DAY_MS;
+      const from = coveredTo || firstDayToLoad(Date.now(), firstBookable);
       const query = new URLSearchParams({
         org,
         event,
@@ -65,7 +73,7 @@ export function useStartTimes({
         const res = await fetch(`/api/slots?${query}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const chunk = (await res.json()) as StartTimes;
-        next = (s) => ({ ...s, starts: [...new Set([...s.starts, ...chunk.starts])], coveredTo: Date.parse(chunk.to), failed: false });
+        next = (s) => ({ ...s, times: new Map([...s.times, ...readTimes(chunk)]), coveredTo: Date.parse(chunk.to), failed: false });
       } catch {
         next = (s) => ({ ...s, failed: true });
       }
@@ -73,7 +81,7 @@ export function useStartTimes({
       // Eine veraltete Antwort ändert nichts, stößt aber das Laden der neuen an
       setState((s) => (current === generation.current ? next(s) : { ...s }));
     },
-    [org, event, move],
+    [org, event, move, firstBookable],
   );
 
   const needed = neededUntil(state.loadedAt);
@@ -83,7 +91,7 @@ export function useStartTimes({
 
   const reload = useCallback(() => {
     generation.current++;
-    setState({ starts: [], coveredTo: 0, loadedAt: Date.now(), failed: false });
+    setState({ times: new Map(), coveredTo: 0, loadedAt: Date.now(), failed: false });
   }, []);
 
   useEffect(() => {

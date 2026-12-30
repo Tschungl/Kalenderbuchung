@@ -12,8 +12,9 @@ import type { StartTimes } from "@/lib/slots";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingForm } from "./BookingForm";
 import { Confirmation } from "./Confirmation";
+import { DurationPicker } from "./DurationPicker";
 import { RescheduleConfirm } from "./RescheduleConfirm";
-import { PickerSkeleton, TimePicker, type RenderedWith } from "./TimePicker";
+import { PickerSkeleton, TimePicker, type BookablePeriod, type RenderedWith } from "./TimePicker";
 import { useTexts } from "./VoiceProvider";
 
 // Der Chat wird erst geladen, wenn ihn jemand öffnet
@@ -36,8 +37,12 @@ export type BookingCardProps = {
     slug: string;
     title: string;
     description: string | null;
+    /** Ausgewählt, solange der Kunde nichts anderes wählt */
     durationMin: number;
+    /** Alle Längen, die zur Wahl stehen, aufsteigend */
+    durations: number[];
     maxGuests: number;
+    period: BookablePeriod | null;
     maxDaysAhead: number;
     locationType: LocationType;
     /** Adresse oder Hinweis zum Telefonat */
@@ -60,12 +65,13 @@ export type BookingCardProps = {
   reschedule?: RescheduleInfo;
 };
 
-type Picked = { start: number; timeZone: string };
+type Picked = { start: number; timeZone: string; duration: number };
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
 export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, reschedule }: BookingCardProps) {
   const tx = useTexts();
+  const [duration, setDuration] = useState(event.durationMin);
   const [picked, setPicked] = useState<Picked | null>(null);
   /** Zeit, für die das Formular ausgefüllt wird. Bleibt stehen, während jemand eine andere sucht. */
   const [formTime, setFormTime] = useState<Picked | null>(null);
@@ -112,7 +118,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const later = () => {
     if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
+      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
@@ -125,6 +131,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
           mode="intake"
           org={org.slug}
           event={event.slug}
+          duration={picked.duration}
           start={new Date(start).toISOString()}
           startLabel={`${formatDay(dayInZone(start, timeZone), tx.locale)}, ${tx.time(formatTime(start, timeZone))}`}
           intro={intake.intro}
@@ -146,7 +153,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{event.title}</h1>
           <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium min-[900px]:flex-col">
-            <Fact icon="clock">{tx.minutes(event.durationMin)}</Fact>
+            <Fact icon="clock">{tx.minutes(picked?.duration ?? duration)}</Fact>
             <Fact icon={LOCATION_ICON[event.locationType] ?? "video"}>
               {tx.location[event.locationType]}
               {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
@@ -172,7 +179,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
             <p className="text-sm font-medium">{formatDay(dayInZone(picked.start, picked.timeZone), tx.locale)}</p>
             <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">
               {formatTime(picked.start, picked.timeZone)}
-              <span className="section-title"> {tx.until(formatTime(picked.start + event.durationMin * 60_000, picked.timeZone))}</span>
+              <span className="section-title"> {tx.until(formatTime(picked.start + picked.duration * 60_000, picked.timeZone))}</span>
             </p>
           </div>
         )}
@@ -181,16 +188,20 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
         {/* Bleibt im Hintergrund erhalten, damit beim Zurückgehen Monat, Tag und Zeiten noch da sind */}
         <Activity mode={step === "time" ? "visible" : "hidden"}>
           <h2 className="text-xl font-bold">{reschedule ? tx.chooseNewTime : tx.chooseTime}</h2>
+          {event.durations.length > 1 && <DurationPicker durations={event.durations} value={duration} onChange={setDuration} />}
           <Suspense fallback={<PickerSkeleton />}>
             <TimePicker
               org={org.slug}
               event={event.slug}
+              durations={event.durations}
+              duration={duration}
+              period={event.period}
               maxDaysAhead={event.maxDaysAhead}
               initial={initial}
               rendered={rendered}
               move={reschedule?.token}
               reloadSignal={reloads}
-              onPick={(start, timeZone) => pick({ start, timeZone })}
+              onPick={(start, timeZone) => pick({ start, timeZone, duration })}
             />
           </Suspense>
           {negotiationEnabled && !reschedule && (
@@ -210,6 +221,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
                 org={org.slug}
                 event={event.slug}
                 start={formTime.start}
+                duration={formTime.duration}
                 timeZone={formTime.timeZone}
                 maxGuests={event.maxGuests}
                 questions={questions}

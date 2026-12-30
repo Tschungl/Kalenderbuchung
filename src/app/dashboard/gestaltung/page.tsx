@@ -11,7 +11,7 @@ export default async function BrandingPage() {
     where: { organizationId: org.id, active: true },
     orderBy: { createdAt: "asc" },
     take: 3,
-    select: { title: true, durationMin: true },
+    select: { title: true, durationMin: true, moreDurations: true },
   });
   const { brandColor, logoUrl, welcomeTitle, welcomeText, confirmationText, fontStyle, buttonStyle, pageTheme, language, salutation } = org;
   return (

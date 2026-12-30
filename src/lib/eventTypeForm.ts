@@ -1,0 +1,140 @@
+import { z } from "zod";
+import { MAX_BUFFER_MIN, MAX_DURATION_MIN } from "@/lib/availability";
+import { DEFAULT_HOURS, MAX_DURATIONS, MAX_PERIOD_DAYS, type OwnHours } from "@/lib/bookable";
+import { addDays, isDay } from "@/lib/calendarGrid";
+import { UserError } from "@/lib/formAction";
+import { IntakeConfigSchema, IntakeQuestionSchema, type IntakeQuestion } from "@/lib/intake";
+import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
+import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
+import { ScheduleError, checkWeekly } from "@/lib/schedule";
+import { slugify } from "@/lib/slug";
+
+const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+/** Leeres Feld = kein Limit */
+export const optionalInt = (min: number, max: number) =>
+  z
+    .string()
+    .default("")
+    .transform((value) => (value.trim() ? Number(value) : null))
+    .pipe(z.number().int().min(min).max(max).nullable());
+
+const checkbox = z.literal("on").optional().transform((value) => value === "on");
+
+export function parseJson(value: FormDataEntryValue | null): unknown {
+  try {
+    return JSON.parse(String(value ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
+const EventTypeForm = z.object({
+  title: z.string().trim().min(1).max(120),
+  slug: z.string().trim().max(60).optional(),
+  description: z.string().max(5000).optional(),
+  durationMin: int(5, MAX_DURATION_MIN),
+  chooseDuration: checkbox,
+  bufferBeforeMin: int(0, MAX_BUFFER_MIN),
+  bufferAfterMin: int(0, MAX_BUFFER_MIN),
+  minNoticeMin: int(0, 60 * 24 * 30),
+  maxDaysAhead: int(1, 365),
+  slotStepMin: int(5, 120),
+  maxPerDay: optionalInt(1, 100),
+  maxPerWeek: optionalInt(1, 500),
+  changeNoticeMin: int(0, 60 * 24 * 30),
+  requiresConfirmation: checkbox,
+  mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
+  locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
+  locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
+  maxGuests: int(0, 20),
+  /** Leer = wie in der Gestaltung */
+  language: z.enum(["", "DE", "EN"]).default("").transform((value) => value || null),
+  visibility: z.enum(["public", "link", "off"]),
+});
+
+function parseQuestions(value: FormDataEntryValue | null): IntakeQuestion[] {
+  const questions = z.array(IntakeQuestionSchema).max(MAX_QUESTIONS).safeParse(parseJson(value) ?? []);
+  if (!questions.success) throw new UserError("Bitte prüfe deine Fragen im Buchungsformular. Eine davon ist zu lang oder unvollständig.");
+  const incomplete = questions.data.find((q) => hasOptions(q.kind) && q.options.length < 2);
+  if (incomplete) throw new UserError(`Gib bei „${incomplete.text}“ mindestens zwei Möglichkeiten zur Auswahl an.`);
+  return questions.data;
+}
+
+/** Weitere Längen neben der üblichen */
+function parseDurations(formData: FormData, usual: number) {
+  const chosen = z.array(int(5, MAX_DURATION_MIN)).parse(formData.getAll("moreDurations"));
+  const more = [...new Set(chosen)].filter((n) => n !== usual).sort((a, b) => a - b);
+  if (!more.length) throw new UserError("Wähle mindestens eine weitere Dauer aus oder schalte „Kunden wählen die Dauer selbst“ ab.");
+  if (more.length >= MAX_DURATIONS) throw new UserError(`Kunden können unter höchstens ${MAX_DURATIONS} Längen wählen.`);
+  return more;
+}
+
+/** Eigene Tage und Uhrzeiten. Ausgeschaltet bleiben sie gespeichert, geprüft werden sie dann erst beim Einschalten. */
+function parseHours(formData: FormData): OwnHours {
+  const { enabled, beyond, weekly } = (parseJson(formData.get("hours")) ?? {}) as Partial<OwnHours>;
+  const hours = { enabled: enabled === true, beyond: beyond === true };
+  try {
+    const checked = checkWeekly(weekly);
+    if (Object.keys(checked).length) return { ...hours, weekly: checked };
+  } catch (err) {
+    if (!(err instanceof ScheduleError)) throw err;
+    if (hours.enabled) throw new UserError(err.message);
+  }
+  if (hours.enabled) throw new UserError("Wähle bei „Nur zu bestimmten Zeiten“ mindestens einen Wochentag aus.");
+  return { ...hours, weekly: DEFAULT_HOURS.weekly };
+}
+
+function parsePeriod(formData: FormData) {
+  if (formData.get("period") !== "fixed") return { bookableFrom: null, bookableUntil: null };
+  const [bookableFrom, bookableUntil] = [formData.get("bookableFrom"), formData.get("bookableUntil")];
+  if (!isDay(bookableFrom) || !isDay(bookableUntil)) throw new UserError("Gib beim festen Zeitraum den ersten und den letzten Tag an.");
+  if (bookableUntil < bookableFrom) throw new UserError("Beim festen Zeitraum liegt der letzte Tag vor dem ersten.");
+  if (bookableUntil > addDays(new Date().toISOString().slice(0, 10), MAX_PERIOD_DAYS)) throw new UserError("Der feste Zeitraum darf höchstens zwei Jahre in der Zukunft enden.");
+  return { bookableFrom, bookableUntil };
+}
+
+/** Prüft das Formular eines Meeting-Typs. Alles darin kommt vom Browser. */
+export function parseEventTypeForm(formData: FormData) {
+  const { visibility, chooseDuration, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
+  const data = {
+    ...fields,
+    moreDurations: chooseDuration ? parseDurations(formData, fields.durationMin) : [],
+    hours: parseHours(formData),
+    ...parsePeriod(formData),
+    active: visibility !== "off",
+    // Pausiert bleibt gespeichert, ob der Meeting-Typ vorher auf der Buchungsseite stand
+    listed: visibility === "off" ? undefined : visibility === "public",
+  };
+  if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue ?? "")) {
+    throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
+  }
+  const picked = formData.getAll("hostIds").map(String);
+  const hosts = (data.mode === "SINGLE" ? picked.slice(0, 1) : picked).map((userId) => ({
+    userId,
+    required: formData.get(`optional_${userId}`) !== "on",
+    weight: Math.min(10, Math.max(1, Math.round(Number(formData.get(`weight_${userId}`))) || 1)),
+  }));
+  if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.");
+  if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
+  const negotiation = NegotiationRulesSchema.parse({
+    enabled: formData.get("neg_enabled") === "on",
+    extendedStart: formData.get("neg_extendedStart") || undefined,
+    extendedEnd: formData.get("neg_extendedEnd") || undefined,
+    allowWeekends: formData.get("neg_allowWeekends") === "on",
+    minNoticeMin: Number(formData.get("neg_minNoticeMin") ?? 120),
+    autoBookExtended: formData.get("neg_autoBook") === "on",
+    maxTurns: Number(formData.get("neg_maxTurns") ?? 12),
+    instructions: String(formData.get("neg_instructions") ?? "").slice(0, 2000),
+  });
+  if (negotiation.enabled && negotiation.extendedStart >= negotiation.extendedEnd) {
+    throw new UserError("Beim Aushandeln muss das späteste Ende nach dem frühesten Beginn liegen.");
+  }
+  const intake = IntakeConfigSchema.parse({
+    enabled: formData.get("intake_enabled") === "on",
+    mode: formData.get("intake_mode") === "chat" ? "chat" : "form",
+    intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
+    questions: parseQuestions(formData.get("intake_questions")),
+  });
+  if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.");
+  return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hosts };
+}

@@ -1,5 +1,6 @@
 import type { ClosedBy, Language } from "@prisma/client";
 import { appUrl, bookAgainUrl } from "@/lib/appUrl";
+import { minutesOf } from "@/lib/bookable";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
@@ -13,6 +14,7 @@ export type MailBooking = {
   /** Link für Gastgeber, um eine Anfrage zu beantworten */
   approvalToken: string | null;
   startTime: Date;
+  endTime: Date;
   createdAt: Date;
   meetingUrl: string | null;
   /** Nachricht des Kunden */
@@ -21,7 +23,7 @@ export type MailBooking = {
   intakeAnswers: unknown;
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
-  eventType: { title: string; slug: string; active: boolean; language: Language | null; locationValue: string | null; changeNoticeMin: number };
+  eventType: { title: string; slug: string; active: boolean; durationMin: number; language: Language | null; locationValue: string | null; changeNoticeMin: number };
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
@@ -102,6 +104,7 @@ function times(b: MailBooking, event: BookingEvent, timeZone: string, tx: MailTe
   return [
     { label: tx.facts.when, value: formatDateTime(b.startTime, timeZone, tx.locale) },
     ...(previous ? [{ label: event.type === "rescheduled" ? tx.facts.previous : tx.facts.current, value: formatDateTime(previous, timeZone, tx.locale) }] : []),
+    { label: tx.facts.duration, value: tx.minutes(minutesOf(b)) },
   ];
 }
 

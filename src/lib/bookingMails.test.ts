@@ -8,11 +8,12 @@ const booking: MailBooking = {
   createdAt: new Date("2026-12-01T09:00:00Z"),
   manageToken: "geheimer-link",
   startTime: new Date("2030-01-14T09:00:00Z"),
+  endTime: new Date("2030-01-14T09:30:00Z"),
   meetingUrl: "https://meet.example/abc",
   notes: "Bitte <b>pünktlich</b>",
   language: "DE",
   intakeAnswers: null,
-  eventType: { title: "Beratung & Angebot", slug: "beratung", language: null, active: true, locationValue: null, changeNoticeMin: 0 },
+  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0 },
   organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
@@ -131,15 +132,25 @@ describe("Mails zu Buchungen", () => {
     expect(mailsFor({ type: "created" })["hanna@example.com"].text).not.toContain("Sprache:");
   });
 
-  it("führt nach einer Absage zur Buchungsseite in derselben Sprache", () => {
-    const again = (language: "DE" | "EN", usual: "DE" | "EN" | null) =>
+  it("führt nach einer Absage zur Buchungsseite in derselben Sprache und mit derselben Dauer", () => {
+    const again = (language: "DE" | "EN", usual: "DE" | "EN" | null, endTime = booking.endTime) =>
       /Neuen Termin buchen: (\S+)|Book a new appointment: (\S+)/.exec(
-        mailsFor({ type: "cancelled" }, { language, organization: { ...booking.organization, language: usual } })["kim@example.com"].text,
+        mailsFor({ type: "cancelled" }, { language, endTime, organization: { ...booking.organization, language: usual } })["kim@example.com"].text,
       )!.slice(1).join("");
+    const anHourLater = new Date("2030-01-14T10:00:00Z");
     expect(again("DE", "DE")).toMatch(/\/muster\/beratung$/);
     expect(again("EN", "EN")).toMatch(/\/muster\/beratung$/);
     expect(again("EN", "DE")).toMatch(/\?lang=en$/);
     expect(again("DE", null)).toMatch(/\?lang=de$/);
+    expect(again("DE", "DE", anHourLater)).toMatch(/\?duration=60$/);
+    expect(again("EN", "DE", anHourLater)).toMatch(/\?lang=en&duration=60$/);
+  });
+
+  it("nennt die Dauer dieses Termins, nicht die übliche", () => {
+    const endTime = new Date("2030-01-14T10:15:00Z");
+    const mails = mailsFor({ type: "created" }, { endTime });
+    for (const to of ["kim@example.com", "gast@example.com", "hanna@example.com"]) expect(mails[to].text).toContain("Dauer: 75 Minuten");
+    expect(mailsFor({ type: "created" }, { endTime, language: "EN" })["kim@example.com"].text).toContain("Duration: 75 minutes");
   });
 
   it("erinnert auch Gastgeber, die sonst keine Mails möchten", () => {

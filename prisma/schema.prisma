@@ -225,10 +225,18 @@ model EventType {
   title           String
   description     String?         @db.Text
   durationMin     Int             @default(30)
+  // Weitere Längen, unter denen Kunden wählen können. Leer = immer durationMin
+  moreDurations   Int[]           @default([])
   bufferBeforeMin Int             @default(0)
   bufferAfterMin  Int             @default(0)
   minNoticeMin    Int             @default(240)
   maxDaysAhead    Int             @default(60)
+  // Nur in diesem Zeitraum buchbar, statt laufend bis maxDaysAhead. Erster und letzter Tag als "JJJJ-MM-TT"
+  // in der Zeitzone des Meeting-Typs. null = laufend
+  bookableFrom    String?
+  bookableUntil   String?
+  // Eigene buchbare Wochenzeiten (siehe src/lib/bookable.ts), null = die Arbeitszeiten der Gastgeber
+  hours           Json?
   slotStepMin     Int             @default(15)
   // Höchstens so viele Termine dieser Art pro Tag und pro Woche (ab Montag). null = beliebig viele
   maxPerDay       Int?
@@ -438,6 +446,8 @@ model Negotiation {
   participants   Json              @default("[]")
   // Vom Kunden vorab gewählte Zeit (bei Vorabfragen)
   preferredStart DateTime?
+  // Vom Kunden gewählte Länge, null = die übliche des Meeting-Typs
+  durationMin    Int?
   pendingStart   DateTime?
   pendingReason  String?
   approvalToken  String?           @unique

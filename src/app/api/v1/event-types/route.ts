@@ -1,5 +1,6 @@
 import type { Language } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { durationsOf } from "@/lib/bookable";
 import { db } from "@/lib/db";
 import { askedQuestions } from "@/lib/intake";
 import { withApiKey } from "@/lib/integrations/api";
@@ -20,6 +21,11 @@ export const GET = withApiKey(async (_req, org) => {
       title: t.title,
       description: t.description,
       durationMin: t.durationMin,
+      /** Alle Längen, unter denen Kunden wählen können */
+      durations: durationsOf(t),
+      /** Fester Zeitraum als erster und letzter Tag, null = laufend */
+      bookableFrom: t.bookableFrom,
+      bookableUntil: t.bookableUntil,
       mode: t.mode,
       locationType: t.locationType,
       active: t.active,

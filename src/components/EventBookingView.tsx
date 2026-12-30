@@ -1,4 +1,5 @@
 import { BookingCard, type RescheduleInfo } from "@/components/booking/BookingCard";
+import { durationsOf, periodOf } from "@/lib/bookable";
 import { nowMs } from "@/lib/clock";
 import { publicPlace } from "@/lib/conference";
 import { intakePlace, parseIntake } from "@/lib/intake";
@@ -22,6 +23,10 @@ export function EventBookingView({
   const intake = parseIntake(et.intake);
   const asked = reschedule ? null : intakePlace(intake, negotiationAvailable());
   const org = et.organization;
+  const now = nowMs();
+  const typeZone = eventTimeZone(et);
+  const period = periodOf(et, typeZone);
+  const open = !period || period.until > now;
   return (
     <BookingCard
       org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, privacyUrl: org.privacyUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
@@ -30,7 +35,9 @@ export function EventBookingView({
         title: et.title,
         description: et.description,
         durationMin: et.durationMin,
+        durations: durationsOf(et),
         maxGuests: et.maxGuests,
+        period: period && { ...period, lastDay: et.bookableUntil! },
         maxDaysAhead: et.maxDaysAhead,
         locationType: et.locationType,
         place: publicPlace(et),
@@ -38,11 +45,11 @@ export function EventBookingView({
       }}
       initial={initialStartTimes(et, reschedule?.moved)}
       // Die meisten Besucher haben dieselbe Zeitzone wie der Gastgeber; bei allen anderen stellt der Browser gleich um
-      rendered={{ now: nowMs(), timeZone: reschedule?.timeZone ?? eventTimeZone(et) }}
+      rendered={{ now, timeZone: reschedule?.timeZone ?? typeZone }}
       confirmationText={org.confirmationText}
       asRequest={reschedule ? reschedule.asRequest : et.requiresConfirmation}
       embed={embed}
-      negotiationEnabled={negotiationAvailable() && parseRules(et.negotiation).enabled}
+      negotiationEnabled={open && negotiationAvailable() && parseRules(et.negotiation).enabled}
       intake={asked === "chat" ? { intro: intake.intro } : undefined}
       questions={asked === "form" ? intake.questions : []}
       reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel, pending: reschedule.pending }}

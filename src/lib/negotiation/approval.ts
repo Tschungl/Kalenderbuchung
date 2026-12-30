@@ -32,8 +32,10 @@ export async function decideApproval(approvalToken: string, approve: boolean): P
   if (!neg || neg.status !== "AWAITING_APPROVAL" || !neg.pendingStart) {
     return "erledigt";
   }
-  const et = await loadEventTypeById(neg.eventTypeId);
-  if (!et) return "erledigt";
+  const found = await loadEventTypeById(neg.eventTypeId);
+  if (!found) return "erledigt";
+  // Zugestimmt wird der angefragten Länge, auch wenn sie sonst niemand mehr wählen kann
+  const et = { ...found, durationMin: neg.durationMin ?? found.durationMin };
   // Nur eine Entscheidung zählt, auch wenn zwei Gastgeber gleichzeitig klicken
   const claimed = await db.negotiation.updateMany({
     where: { id: neg.id, status: "AWAITING_APPROVAL", approvalToken },

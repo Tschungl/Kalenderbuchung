@@ -5,6 +5,7 @@ import { OrgMark } from "@/components/BrandedPage";
 import { LogoField } from "@/components/LogoField";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { SaveBar } from "@/components/ui/SaveBar";
+import { durationRange } from "@/lib/bookable";
 import { BUTTON_STYLES, FONT_FAMILY, FONT_STYLES, PAGE_THEMES, brandingStyle, type Branding } from "@/lib/branding";
 import type { ActionState } from "@/lib/formAction";
 import { pageTexts } from "@/lib/texts/page";
@@ -13,7 +14,7 @@ import { LANGUAGES, SALUTATIONS, voiceOf, type Voice } from "@/lib/texts/voice";
 type Props = {
   initial: Branding;
   orgName: string;
-  sampleEvents: { title: string; durationMin: number }[];
+  sampleEvents: { title: string; durationMin: number; moreDurations: number[] }[];
   disabled: boolean;
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
 };
@@ -50,7 +51,7 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
   const voice = voiceOf(b.language ?? "DE", b.salutation);
   const tx = pageTexts(voice);
   const examples = EXAMPLES[voice];
-  const events = sampleEvents.length ? sampleEvents.slice(0, 3) : [{ title: examples.event, durationMin: 30 }];
+  const events = sampleEvents.length ? sampleEvents.slice(0, 3) : [{ title: examples.event, durationMin: 30, moreDurations: [] }];
 
   return (
     <ActionForm action={action} hideMessage onSuccess={() => setSavedLogo(b.logoUrl)}>
@@ -130,7 +131,7 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
                   {events.map((e) => (
                     <div key={e.title} className="flex items-stretch overflow-hidden rounded-xl bg-surface text-ink shadow-sm">
                       <p className="grid w-16 shrink-0 place-content-center bg-accent py-3 text-center text-on-accent">
-                        <span className="font-bold leading-none">{e.durationMin}</span>
+                        <span className={`font-bold leading-none ${e.moreDurations.length ? "text-sm" : ""}`}>{durationRange(e)}</span>
                         <span className="text-xs">{tx.min}</span>
                       </p>
                       <p className="self-center px-4 font-semibold">{e.title}</p>

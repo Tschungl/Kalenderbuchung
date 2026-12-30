@@ -6,7 +6,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { Select } from "@/components/ui/Select";
 
-export type Member = { id: string; name: string; calendar: boolean };
+export type Member = { id: string; name: string; calendar: boolean; timeZone: string };
 export type Host = { userId: string; required: boolean; weight: number };
 
 const MODES: { mode: SchedulingMode; label: string; text: string }[] = [

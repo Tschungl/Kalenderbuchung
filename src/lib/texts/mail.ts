@@ -10,7 +10,8 @@ const DE = {
     if (min % 60 === 0) return min === 60 ? "in einer Stunde" : `in ${min / 60} Stunden`;
     return `in ${min} Minuten`;
   },
-  facts: { when: "Wann", previous: "Bisher", current: "Bisheriger Termin", video: "Video", place: "Ort", reason: "Grund" },
+  facts: { when: "Wann", previous: "Bisher", current: "Bisheriger Termin", duration: "Dauer", video: "Video", place: "Ort", reason: "Grund" },
+  minutes: (n: number) => `${n} Minuten`,
   change: "Verschieben oder absagen",
   changeUntil: (when: string) => `Verschieben oder absagen ist bis ${when} möglich.`,
   joinVideo: "An der Videokonferenz teilnehmen",
@@ -91,7 +92,8 @@ const EN: MailTexts = {
     if (min % 60 === 0) return min === 60 ? "in one hour" : `in ${min / 60} hours`;
     return `in ${min} minutes`;
   },
-  facts: { when: "When", previous: "Previously", current: "Current time", video: "Video", place: "Location", reason: "Reason" },
+  facts: { when: "When", previous: "Previously", current: "Current time", duration: "Duration", video: "Video", place: "Location", reason: "Reason" },
+  minutes: (n) => `${n} minutes`,
   change: "Reschedule or cancel",
   changeUntil: (when) => `You can reschedule or cancel until ${when}.`,
   joinVideo: "Join the video call",

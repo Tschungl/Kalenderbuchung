@@ -17,6 +17,8 @@ const browserZone = () => (zoneCache ??= Intl.DateTimeFormat().resolvedOptions()
 
 /** Was der Server beim Rendern annimmt, bis der Browser seine eigene Zeitzone einsetzt */
 export type RenderedWith = { now: number; timeZone: string };
+/** Fester Zeitraum, in dem gebucht werden kann. `until` gehört nicht mehr dazu, `lastDay` ist der letzte Tag. */
+export type BookablePeriod = { from: number; until: number; lastDay: string };
 
 /**
  * Kalender und Uhrzeiten. Der Server zeichnet beides schon mit, damit die freien Zeiten mit der
@@ -25,6 +27,9 @@ export type RenderedWith = { now: number; timeZone: string };
 export function TimePicker({
   org,
   event,
+  durations,
+  duration,
+  period,
   maxDaysAhead,
   initial,
   rendered,
@@ -34,6 +39,11 @@ export function TimePicker({
 }: {
   org: string;
   event: string;
+  /** Alle Längen, die zur Wahl stehen, aufsteigend */
+  durations: number[];
+  duration: number;
+  /** Fester Zeitraum. Ohne ihn geht es laufend `maxDaysAhead` Tage im Voraus. */
+  period: BookablePeriod | null;
   maxDaysAhead: number;
   initial: Promise<StartTimes | null>;
   rendered: RenderedWith;
@@ -49,25 +59,29 @@ export function TimePicker({
   const timesRef = useRef<HTMLDivElement>(null);
 
   const timeZone = chosenZone ?? ownZone;
-  const lastBookable = (now: number) => now + maxDaysAhead * DAY_MS;
-  const { starts, coveredTo, loadedAt, failed, reload } = useStartTimes({
+  const firstMonth = (now: number) => monthOf(dayInZone(Math.max(now, period?.from ?? 0), timeZone));
+  const lastBookable = (now: number) => (period ? period.until - 1 : now + maxDaysAhead * DAY_MS);
+  const { times, coveredTo, loadedAt, failed, reload } = useStartTimes({
     org,
     event,
     first: use(initial),
     now: rendered.now,
+    firstBookable: period?.from,
     // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
-    neededUntil: (now) => Math.min(endOfMonth(addMonths(month ?? monthOf(dayInZone(now, timeZone)), 1)), lastBookable(now)),
+    neededUntil: (now) => Math.min(endOfMonth(addMonths(month ?? firstMonth(now), 1)), lastBookable(now)),
     move,
     reloadSignal,
   });
 
   const today = dayInZone(loadedAt, timeZone);
-  const thisMonth = monthOf(today);
+  const startMonth = firstMonth(loadedAt);
   const lastMonth = monthOf(dayInZone(lastBookable(loadedAt), timeZone));
-  const byDay = useMemo(() => groupByDay(starts, timeZone), [starts, timeZone]);
+  // Alle Längen kommen auf einmal, damit die Auswahl ohne Warten wirkt
+  const longer = durations.indexOf(duration);
+  const byDay = useMemo(() => groupByDay([...times].flatMap(([start, fits]) => (fits >= longer ? [start] : [])), timeZone), [times, longer, timeZone]);
   const days = [...byDay.keys()];
   // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
-  const shownMonth = month ?? (days.length ? monthOf(days[0]) : thisMonth);
+  const shownMonth = month ?? (days.length ? monthOf(days[0]) : startMonth);
   const monthLoaded = coveredTo >= Math.min(endOfMonth(shownMonth), lastBookable(loadedAt));
   const shownDay = day && byDay.has(day) && monthOf(day) === shownMonth ? day : days.find((d) => monthOf(d) === shownMonth);
   const nextFree = days.find((d) => monthOf(d) > shownMonth);
@@ -89,7 +103,7 @@ export function TimePicker({
             freeDays={byDay}
             selectedDay={shownDay}
             loading={!monthLoaded && !failed}
-            canGoBack={shownMonth > thisMonth}
+            canGoBack={shownMonth > startMonth}
             canGoForward={shownMonth < lastMonth}
             onMonth={(delta) => {
               setMonth(addMonths(shownMonth, delta));
@@ -112,7 +126,7 @@ export function TimePicker({
             <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, chosenZone ?? browserZone())} />
           ) : monthLoaded ? (
             <div className="space-y-3 text-sm text-soft">
-              <p>{tx.monthFull}</p>
+              <p>{period && period.until <= loadedAt ? tx.lastDayWas(formatDay(period.lastDay, tx.locale)) : durations.length > 1 ? tx.monthFullFor(duration) : tx.monthFull}</p>
               {nextFree && (
                 <button
                   type="button"

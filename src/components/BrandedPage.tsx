@@ -9,14 +9,14 @@ type Org = Branding & { name: string; imprintUrl: string | null; privacyUrl: str
 export function BrandedPage({
   org,
   voice,
-  canSwitch,
+  otherLanguage,
   compact,
   children,
 }: {
   org: Org;
   voice: Voice;
-  /** Bietet am Ende der Seite die andere Sprache an */
-  canSwitch?: boolean;
+  /** Adresse der Seite in der anderen Sprache, steht am Ende */
+  otherLanguage?: string;
   /** Eingebettet in eine fremde Webseite */
   compact?: boolean;
   children: React.ReactNode;
@@ -29,7 +29,7 @@ export function BrandedPage({
       </main>
       {!compact && (
         <LegalLinks {...org} voice={voice} className="px-6 pb-8">
-          {canSwitch && (voice === "EN" ? <a href="?lang=de" lang="de" className="hover:underline">Deutsch</a> : <a href="?lang=en" lang="en" className="hover:underline">English</a>)}
+          {otherLanguage && <a href={otherLanguage} lang={voice === "EN" ? "de" : "en"} className="hover:underline">{voice === "EN" ? "Deutsch" : "English"}</a>}
         </LegalLinks>
       )}
     </div>

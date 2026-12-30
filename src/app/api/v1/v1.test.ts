@@ -11,6 +11,7 @@ describe.skipIf(!hasDb)("REST-API", async () => {
   const list = await import("./bookings/route");
   const one = await import("./bookings/[id]/route");
   const types = await import("./event-types/route");
+  const slots = await import("./slots/route");
   const confirm = await import("./bookings/[id]/confirm/route");
   const decline = await import("./bookings/[id]/decline/route");
   const { createFixture, inDays } = await import("@/test/fixtures");
@@ -104,6 +105,26 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     const texts = Object.fromEntries(mail.sendMail.mock.calls.map(([to, , text]) => [to, text]));
     expect(texts["alex-09@example.com"]).toContain("Hello Alex,");
     expect(texts["alex-11@example.com"]).toContain("Guten Tag Alex,");
+  });
+
+  it("nennt die wählbaren Längen, sucht und bucht danach", async () => {
+    const et = await f.eventType({ moreDurations: [60], slotStepMin: 30, bookableFrom: "2027-01-01", bookableUntil: "2028-01-01" });
+    const { data } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(data.find((t: { id: string }) => t.id === et.id)).toMatchObject({ durationMin: 30, durations: [30, 60], bookableFrom: "2027-01-01", bookableUntil: "2028-01-01" });
+    const at = (time: string) => inDays(26, time).toISOString();
+    const search = async (to: string, durationMin?: string) => {
+      const query = new URLSearchParams({ eventTypeId: et.id, from: at("09:00"), to: at(to), ...(durationMin && { durationMin }) });
+      const res = await slots.GET(req(`slots?${query}`), undefined);
+      return { status: res.status, ...(await res.json()) };
+    };
+    expect((await search("10:00")).data).toEqual([{ start: at("09:00"), end: at("09:30") }, { start: at("09:30"), end: at("10:00") }]);
+    expect((await search("10:00", "60")).data).toEqual([{ start: at("09:00"), end: at("10:00") }]);
+    expect(await search("10:00", "45")).toMatchObject({ status: 400, error: expect.stringContaining("30, 60") });
+    for (const wrong of ["0", "abc", "1e9", "30.5"]) expect((await search("10:00", wrong)).status, wrong).toBe(400);
+    const book = (durationMin: number) => list.POST(req("bookings", { method: "POST", body: JSON.stringify({ eventTypeId: et.id, durationMin, start: at("09:00"), name: "Kim", email: "kim@example.com" }) }), undefined);
+    expect((await book(45)).status).toBe(400);
+    expect((await (await book(60)).json()).data).toMatchObject({ start: at("09:00"), end: at("10:00") });
+    expect((await search("10:00")).data).toEqual([]);
   });
 
   it("zeigt gelöschte Meeting-Typen nicht mehr", async () => {

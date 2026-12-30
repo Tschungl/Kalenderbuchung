@@ -5,13 +5,18 @@ import { db } from "@/lib/db";
 import { pageTexts } from "@/lib/texts/page";
 import type { Voice } from "@/lib/texts/voice";
 
-const withListed = { eventTypes: { where: { active: true, listed: true }, orderBy: { createdAt: "asc" } } } satisfies Prisma.OrganizationInclude;
+/** Meeting-Typen für die Übersicht. Einer mit festem Zeitraum steht dort, bis der letzte Tag überall auf der Welt vorbei ist. */
+function withListed() {
+  const today = new Date(Date.now() - 12 * 3_600_000).toISOString().slice(0, 10);
+  const open = { OR: [{ bookableUntil: null }, { bookableUntil: { gte: today } }] };
+  return { eventTypes: { where: { active: true, listed: true, ...open }, orderBy: { createdAt: "asc" } } } satisfies Prisma.OrganizationInclude;
+}
 
 /** Organisation mit allem, was auf ihrer Übersicht steht. Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide). */
-export const orgBySlug = cache((slug: string) => db.organization.findUnique({ where: { slug }, include: withListed }));
+export const orgBySlug = cache((slug: string) => db.organization.findUnique({ where: { slug }, include: withListed() }));
 
 export const orgByDomain = cache((host: string) =>
-  db.organization.findFirst({ where: { customDomain: host.toLowerCase(), domainVerifiedAt: { not: null } }, include: withListed }),
+  db.organization.findFirst({ where: { customDomain: host.toLowerCase(), domainVerifiedAt: { not: null } }, include: withListed() }),
 );
 
 /** Titel für Browser, Suchmaschinen und geteilte Links */

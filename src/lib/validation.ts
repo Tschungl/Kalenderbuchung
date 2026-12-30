@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_DURATION_MIN } from "@/lib/availability";
 import { MAX_OPTIONS } from "@/lib/questionKinds";
 import { errorTexts, type ErrorText } from "@/lib/texts/errors";
 
@@ -66,6 +67,9 @@ export const instantSchema = toDate(
 
 /** Für Filter reicht auch ein Datum ohne Uhrzeit. */
 export const dayOrInstantSchema = toDate(/^\d{4}-\d{2}-\d{2}(T\S+)?$/, "Datum bitte im ISO-Format angeben, z.B. 2027-01-13");
+
+/** Gewählte Länge in Minuten. Ob es sie bei diesem Meeting-Typ gibt, prüft `withDuration`. */
+export const durationSchema = z.number().int().min(1).max(MAX_DURATION_MIN);
 
 /** Angaben zu einer Buchung, gleich für Buchungsseite und REST-API */
 export const bookingFields = {

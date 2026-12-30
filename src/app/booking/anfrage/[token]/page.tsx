@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { RequestAnswer } from "@/components/RequestAnswer";
+import { minutesOf } from "@/lib/bookable";
 import type { BookingDetails } from "@/lib/bookingEffects";
 import { statusLabel } from "@/lib/bookingStatus";
 import { publicPlace } from "@/lib/conference";
@@ -42,7 +43,7 @@ async function OpenRequest({ request }: { request: BookingDetails }) {
       </div>
       <dl className="grid gap-x-6 gap-y-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-[auto_minmax(0,1fr)]">
         <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(request.startTime, host.timeZone)}</span></Fact>
-        <Fact label="Dauer">{et.durationMin} Minuten</Fact>
+        <Fact label="Dauer">{minutesOf(request)} Minuten</Fact>
         {place && <Fact label="Ort">{place}</Fact>}
         <Fact label="Kunde">{customer.name}, <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Fact>
         {guests.length > 0 && <Fact label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Fact>}

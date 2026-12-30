@@ -16,6 +16,7 @@ export function BookingForm({
   org,
   event,
   start,
+  duration,
   timeZone,
   maxGuests,
   questions,
@@ -27,6 +28,7 @@ export function BookingForm({
   org: string;
   event: string;
   start: number;
+  duration: number;
   timeZone: string;
   maxGuests: number;
   questions: IntakeQuestion[];
@@ -40,9 +42,9 @@ export function BookingForm({
   const postJson = usePostJson();
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<{ start: number; text: string; taken: boolean } | null>(null);
+  const [failed, setFailed] = useState<{ start: number; duration: number; text: string; taken: boolean } | null>(null);
   // Das Formular bleibt erhalten, wenn jemand eine andere Zeit wählt. Der Fehler gehört zur alten.
-  const error = failed?.start === start ? failed : null;
+  const error = failed?.start === start && failed.duration === duration ? failed : null;
 
   const updateGuest = (id: number, change: Partial<Guest>) => setGuests((all) => all.map((g) => (g.id === id ? { ...g, ...change } : g)));
 
@@ -59,6 +61,7 @@ export function BookingForm({
         org,
         event,
         start: new Date(start).toISOString(),
+        duration,
         name: form.get("name"),
         email: form.get("email"),
         notes: form.get("notes") || undefined,
@@ -70,7 +73,7 @@ export function BookingForm({
     );
     setBusy(false);
     if (res.ok) onDone(res.data);
-    else setFailed({ start, text: res.error, taken: res.status === 409 });
+    else setFailed({ start, duration, text: res.error, taken: res.status === 409 });
   }
 
   return (

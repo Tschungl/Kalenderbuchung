@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withDuration } from "@/lib/bookable";
 import { customerRoute } from "@/lib/customerRoute";
 import { db } from "@/lib/db";
 import { intakeActive, parseIntake } from "@/lib/intake";
@@ -7,7 +8,7 @@ import { parseRules } from "@/lib/negotiation/rules";
 import { pageLanguage, readJson } from "@/lib/security/http";
 import { getSlotsForEventType, loadEventType } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
-import { emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
+import { durationSchema, emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
 
 /** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
 const DAILY_LIMIT = Number(process.env.NEGOTIATION_DAILY_LIMIT) || 200;
@@ -22,6 +23,7 @@ const Body = z.object({
   message: z.string().trim().min(1).max(1000).optional(),
   /** Vorab gewählte Zeit (bei Vorabfragen) */
   start: instantSchema.optional(),
+  duration: durationSchema.optional(),
 });
 
 /** POST /api/negotiations?lang=de  ->  Gespräch mit dem Assistenten beginnen (erste Kundennachricht) */
@@ -29,11 +31,13 @@ export const POST = customerRoute("negotiation", async (req) => {
   if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, name, email, timeZone, message, start } = parsed.data;
+  const { org, event, name, email, timeZone, message, start, duration } = parsed.data;
 
-  const et = await loadEventType(org, event);
-  const intake = intakeActive(parseIntake(et?.intake));
-  if (!et || (!parseRules(et.negotiation).enabled && !intake)) throw new CustomerError((tx) => tx.assistantOff, 404);
+  const found = await loadEventType(org, event);
+  const intake = intakeActive(parseIntake(found?.intake));
+  if (!found || (!parseRules(found.negotiation).enabled && !intake)) throw new CustomerError((tx) => tx.assistantOff, 404);
+  const et = withDuration(found, duration);
+  if (!et) throw new CustomerError((tx) => tx.durationGone);
   if (!message && !intake) throw new CustomerError((tx) => tx.messageMissing);
 
   // Vorab gewählte Zeit prüfen; nur eine freie reguläre Zeit wird übernommen
@@ -62,6 +66,7 @@ export const POST = customerRoute("negotiation", async (req) => {
       timeZone,
       language: pageLanguage(req, et),
       preferredStart: preferred,
+      durationMin: et.durationMin,
     },
   });
   try {
