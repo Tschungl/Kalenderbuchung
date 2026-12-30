@@ -7,7 +7,7 @@ vi.mock("@/lib/google", async (original) => ({ ...(await original<typeof import(
 describe.skipIf(!hasDb)("Organisation und Zugang löschen", async () => {
   const { db } = await import("@/lib/db");
   const { revokeGoogleAccess } = await import("@/lib/google");
-  const { countUpcoming, deleteAccount, deleteOrganization, soleMemberships } = await import("./closing");
+  const { countUpcoming, deleteAccount, deleteOrganization, soleMemberships, upcomingByPerson } = await import("./closing");
   const { createFixture, inDays } = await import("@/test/fixtures");
 
   let f: Awaited<ReturnType<typeof createFixture>>;
@@ -68,9 +68,13 @@ describe.skipIf(!hasDb)("Organisation und Zugang löschen", async () => {
     const [owner, member] = f.hosts;
     await expect(deleteAccount(owner.id)).rejects.toThrow("braucht mindestens einen Inhaber");
     const planned = await book(3, owner, [member.id]);
+    await book(-3, member);
+    await book(4, owner);
+    expect(await upcomingByPerson(f.org.id)).toEqual(new Map([[owner.id, 2], [member.id, 1]]));
     await expect(deleteAccount(member.id)).rejects.toThrow("steht noch ein Termin mit dir an");
     expect((await user(1))?.memberships).toHaveLength(1);
     await db.booking.update({ where: { id: planned.id }, data: { status: "CANCELLED" } });
+    await db.booking.deleteMany({ where: { hostId: member.id } });
     await deleteAccount(member.id);
     expect(await user(1)).toBeNull();
   });

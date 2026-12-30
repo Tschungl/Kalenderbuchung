@@ -17,6 +17,15 @@ export async function deleteOrganization(id: string) {
 const upcomingOf = (organizationId: string) => ({ organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() } });
 export const countUpcoming = (organizationId: string) => db.booking.count({ where: upcomingOf(organizationId) });
 
+/** Wie viele kommende Termine jede Person hat, auch solche, bei denen sie nur mit dabei ist */
+export async function upcomingByPerson(organizationId: string): Promise<Map<string, number>> {
+  const people = await db.$queryRaw<{ id: string; count: number }[]>`
+    SELECT person AS id, count(*)::int AS count FROM "Booking", unnest("coHostIds" || "hostId") AS person
+    WHERE "organizationId" = ${organizationId} AND "status" IN ('PENDING', 'CONFIRMED') AND "endTime" > ${new Date()}
+    GROUP BY person`;
+  return new Map(people.map((p) => [p.id, p.count]));
+}
+
 /** Organisationen, die mit dem Zugang verschwinden, weil sonst niemand mehr im Team wäre */
 export async function soleMemberships(userId: string) {
   const memberships = await db.membership.findMany({
@@ -43,7 +52,7 @@ export async function deleteAccount(userId: string) {
       }
       const upcoming = await tx.booking.count({ where: { ...upcomingOf(org.id), ...hostedBy(userId) } });
       if (upcoming) {
-        throw new UserError(`Bei ${org.name} ${upcoming === 1 ? "steht noch ein Termin" : `stehen noch ${upcoming} Termine`} mit dir an. Bitte zuerst absagen oder abwarten.`);
+        throw new UserError(`Bei ${org.name} ${upcoming === 1 ? "steht noch ein Termin" : `stehen noch ${upcoming} Termine`} mit dir an. Bitte zuerst im Team übergeben, absagen oder abwarten.`);
       }
     }
     await tx.eventTypeHost.deleteMany({ where: { userId } });

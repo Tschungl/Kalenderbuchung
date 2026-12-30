@@ -1,6 +1,6 @@
 import type { LocationType } from "@prisma/client";
 import { providerFor } from "@/lib/calendar";
-import { demoCalendar } from "@/lib/calendarAccounts";
+import { demoCalendar, type CalendarProvider } from "@/lib/calendarAccounts";
 import { createZoomMeeting, hasZoom } from "@/lib/zoom";
 
 /**
@@ -22,12 +22,28 @@ export type ConferencePlan = {
   descriptionLine?: string;
 };
 
+type Location = { locationType: LocationType; locationValue: string | null };
+
 /**
  * Ort, den Kunden schon vor der Buchung sehen dürfen: Adresse oder Hinweis zum Telefonat. Feste Links zu
  * Videokonferenzen gehören nicht dazu, die sollen nur gebuchte Teilnehmer kennen.
  */
-export const publicPlace = (et: { locationType: LocationType; locationValue: string | null }) =>
+export const publicPlace = (et: Location) =>
   et.locationType === "IN_PERSON" || et.locationType === "PHONE" ? et.locationValue : null;
+
+const fixedPlace = (et: Location) => et.locationValue?.trim() || undefined;
+const fixedLinkOf = (et: Location) => {
+  const place = fixedPlace(et);
+  return place && /^https?:\/\//i.test(place) ? place : undefined;
+};
+
+/** Was einer Person fehlt, um zu Terminen dieses Meeting-Typs selbst eine Videokonferenz anzulegen */
+export function missingForVideo(et: Location, person: { zoom: boolean; provider: CalendarProvider }) {
+  if (demoCalendar() || fixedLinkOf(et)) return null;
+  if (et.locationType === "ZOOM" && !person.zoom) return "Zoom ist nicht verbunden";
+  if (et.locationType === "MS_TEAMS" && person.provider !== "microsoft") return "Für Teams fehlt ein Outlook-Kalender";
+  return null;
+}
 
 function demoDigits(seed: string, n: number) {
   let h = 0;
@@ -36,15 +52,15 @@ function demoDigits(seed: string, n: number) {
 }
 
 export async function planConference(
-  et: { locationType: LocationType; locationValue: string | null },
+  et: Location,
   organizerId: string,
   /** phone: „Telefon: “ und die Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
   meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string },
   /** Zoom-Meeting, das es für diesen Termin schon gibt */
   zoom?: { meetingId: string; joinUrl: string },
 ): Promise<ConferencePlan> {
-  const fixed = et.locationValue?.trim() || undefined;
-  const fixedLink = fixed && /^https?:\/\//i.test(fixed) ? fixed : undefined;
+  const fixed = fixedPlace(et);
+  const fixedLink = fixedLinkOf(et);
 
   switch (et.locationType) {
     case "GOOGLE_MEET":

@@ -114,7 +114,7 @@ test.describe("Adresse ohne Seite", () => {
   });
 });
 
-const DASHBOARD = ["", "/bookings", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
+const DASHBOARD = ["", "/bookings", "/bookings/…/uebergeben", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -124,10 +124,12 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     for (const path of DASHBOARD) {
       test(`/dashboard${path}`, async ({ page, world }) => {
-        const { type } = await fill(world);
+        const { type, booking } = await fill(world);
         await world.signIn(page);
         const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika") } });
-        await page.goto(`/dashboard${path.replace("…", path.startsWith("/kunden") ? customer.id : type.id)}`);
+        const id = path.startsWith("/kunden") ? customer.id : path.startsWith("/bookings") ? booking.id : type.id;
+        await page.goto(`/dashboard${path.replace("…", id)}`);
+        if (path.endsWith("/uebergeben")) await expect(page.getByRole("radio").first()).toBeVisible();
         await check(page, path, dark);
       });
     }

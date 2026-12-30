@@ -30,12 +30,25 @@ test("Anfragen fremder Organisationen lassen sich nicht über erratene Kennungen
   expect((await db.booking.findUniqueOrThrow({ where: { id: booking.id } })).status).toBe("CONFIRMED");
 });
 
+const ODD = ["%00", "a%00b", "a".repeat(3000), "%F0%9F%98%80", "'%22--", "..%2f..%2fetc"];
+
+test("Unsinnige Adressen führen auch angemeldet nie zu einem Serverfehler", async ({ page, world }) => {
+  await world.signIn(page);
+  const urls = ODD.flatMap((odd) => [
+    `/dashboard/bookings/${odd}/uebergeben`, `/dashboard/kunden/${odd}`, `/dashboard/kunden/${odd}/auskunft`, `/dashboard/event-types/${odd}`,
+    `/dashboard/bookings?host=${odd}&zeit=${odd}&suche=${odd}&anzahl=${odd}`, `/dashboard/bookings/export?host=${odd}&zeit=${odd}&suche=${odd}`,
+    `/dashboard/kunden?suche=${odd}&anzahl=${odd}`, `/dashboard/statistik?tage=${odd}`, `/dashboard/integrationen?zoom=${odd}`,
+  ]);
+  const answers = await Promise.all(urls.map(async (url) => ({ url: url.slice(0, 100), status: (await page.request.get(url)).status() })));
+  expect(answers.filter(({ status }) => status >= 500)).toEqual([]);
+});
+
 test("Unsinnige Angaben führen nie zu einem Serverfehler", async ({ request, world }) => {
   const type = await world.eventType();
   const page = `/${world.org.slug}/${type.slug}`;
   const month = "from=2027-01-01T00:00:00Z&to=2027-01-20T00:00:00Z";
   const slots = `/api/slots?org=${world.org.slug}&event=${type.slug}`;
-  const urls = ["%00", "a%00b", "a".repeat(3000), "%F0%9F%98%80", "'%22--", "..%2f..%2fetc"].flatMap((odd) => [
+  const urls = ODD.flatMap((odd) => [
     `/${odd}`, `/${world.org.slug}/${odd}`, `/embed/${odd}/${odd}`, `/booking/${odd}`, `/booking/${odd}/verschieben`, `/booking/anfrage/${odd}`,
     `/verhandlung/${odd}`, `/verhandlung/freigabe/${odd}`, `/invite/${odd}`, `/site/${odd}`, `/login?error=${odd}`, `${page}?lang=${odd}&lang=en`,
     `/api/bookings/${odd}/termin.ics`, `/api/logo/${odd}/${odd}`, `/api/domains/check?domain=${odd}`, `/api/slots?org=${odd}&event=${odd}&${month}`, `${slots}&${month}&move=${odd}`,

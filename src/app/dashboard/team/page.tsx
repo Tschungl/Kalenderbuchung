@@ -6,8 +6,10 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Menu } from "@/components/ui/Menu";
 import { Select } from "@/components/ui/Select";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
 import { CONNECTION, PROVIDER_LABEL, connectionOf } from "@/lib/calendarAccounts";
+import { upcomingByPerson } from "@/lib/closing";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/roles";
 import { canManage, requireMember } from "@/lib/session";
@@ -18,7 +20,7 @@ export const metadata = { title: "Team" };
 export default async function TeamPage() {
   const { org, membership: me } = await requireMember();
   const manager = canManage(me.role);
-  const [members, invitations] = await Promise.all([
+  const [members, upcoming, invitations] = await Promise.all([
     db.membership.findMany({
       where: { organizationId: org.id },
       include: {
@@ -33,6 +35,7 @@ export default async function TeamPage() {
       },
       orderBy: { createdAt: "asc" },
     }),
+    upcomingByPerson(org.id),
     manager
       ? db.invitation.findMany({
           where: { organizationId: org.id, acceptedAt: null, expiresAt: { gt: new Date() } },
@@ -77,6 +80,8 @@ export default async function TeamPage() {
           // Inhaber dürfen nur von Inhabern geändert werden
           const editable = manager && (m.role !== "OWNER" || me.role === "OWNER");
           const events = m.user.hostOf.length;
+          const bookings = upcoming.get(m.userId) ?? 0;
+          const count = bookings === 1 ? "1 kommender Termin" : `${bookings} kommende Termine`;
           return (
             <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
               <Avatar name={name} className="h-10 w-10 text-sm" />
@@ -90,6 +95,7 @@ export default async function TeamPage() {
                     <span className="badge bg-warn-wash text-warn">{calendar.state === "broken" ? "Kalender nicht lesbar" : "Kalender nicht verbunden"}</span>
                   )}
                   {events === 1 ? "1 Meeting-Typ" : `${events} Meeting-Typen`}
+                  {bookings > 0 && (manager ? <WarmLink href={`/dashboard/bookings?host=${m.userId}`} className="link">{count}</WarmLink> : <span>{count}</span>)}
                 </p>
                 {calendar.state !== "ok" && self && (
                   <Link href="/dashboard/availability#kalender" className="link mt-1.5 inline-block text-xs">Kalender prüfen</Link>
@@ -109,7 +115,9 @@ export default async function TeamPage() {
                       icon={self ? "exit" : "trash"}
                       className="menu-item text-bad"
                       title={self ? `${org.name} verlassen?` : `${name} entfernen?`}
-                      text={`${self ? "Du verlierst den Zugang und wirst" : "Die Person verliert den Zugang und wird"} aus allen Meeting-Typen dieser Organisation ausgetragen. Schon gebuchte Termine bleiben bestehen.`}
+                      text={`${self ? "Du verlierst den Zugang und wirst" : "Die Person verliert den Zugang und wird"} aus allen Meeting-Typen dieser Organisation ausgetragen. ${
+                        bookings ? `${count} ${bookings === 1 ? "bleibt" : "bleiben"} ${self ? "bei dir" : `bei ${name}`}. Am besten vorher im Team übergeben.` : "Vergangene Termine bleiben in der Übersicht."
+                      }`}
                       confirmLabel={self ? "Team verlassen" : "Entfernen"}
                     />
                   </Menu>

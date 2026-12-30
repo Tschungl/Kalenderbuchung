@@ -11,6 +11,7 @@ import type { EventTime } from "@/lib/google";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
+import { inParallel } from "@/lib/parallel";
 
 /**
  * Abgleich mit dem Kalender: Gastgeber verschieben und löschen Termine auch direkt bei Google oder Outlook.
@@ -89,20 +90,14 @@ async function forEachHost(where: Prisma.BookingWhereInput, work: (hostId: strin
   if (demoCalendar()) return;
   const until = Date.now() + MAX_RUN_MS;
   const hosts = await db.booking.groupBy({ by: ["hostId"], where, orderBy: { _min: { startTime: "asc" } } });
-  await inParallel(hosts, HOSTS_AT_ONCE, until, async ({ hostId }) => {
-    await work(hostId, until).catch((err) => console.error(`[abgleich] Termine von ${hostId} nicht verglichen`, err));
-  });
-}
-
-async function inParallel<T>(items: T[], limit: number, until: number, work: (item: T) => Promise<void>) {
-  const queue = items.values();
-  const next = async () => {
-    for (const item of queue) {
-      if (Date.now() > until) return;
-      await work(item);
-    }
-  };
-  await Promise.all(Array.from({ length: limit }, next));
+  await inParallel(
+    hosts,
+    HOSTS_AT_ONCE,
+    async ({ hostId }) => {
+      await work(hostId, until).catch((err) => console.error(`[abgleich] Termine von ${hostId} nicht verglichen`, err));
+    },
+    until,
+  );
 }
 
 const ENTRY = {
@@ -114,9 +109,7 @@ type Entry = Pick<Booking, keyof typeof ENTRY>;
 async function compare(where: Prisma.BookingWhereInput, now: Date, until: number) {
   const entries = await db.booking.findMany({ where, select: ENTRY, orderBy: { startTime: "asc" }, take: MAX_PER_HOST });
   const ids: Record<Outcome, string[]> = { same: [], changed: [], waiting: [] };
-  await inParallel(entries, PER_HOST_AT_ONCE, until, async (b) => {
-    ids[await check(b, now)].push(b.id);
-  });
+  await inParallel(entries, PER_HOST_AT_ONCE, async (b) => void ids[await check(b, now)].push(b.id), until);
   await db.booking.updateMany({ where: { id: { in: [...ids.same, ...ids.changed] } }, data: { calendarCheckedAt: now } });
   // Gleich in der nächsten Minute noch einmal
   if (ids.waiting.length) await db.booking.updateMany({ where: { id: { in: ids.waiting } }, data: { calendarCheckedAt: null } });

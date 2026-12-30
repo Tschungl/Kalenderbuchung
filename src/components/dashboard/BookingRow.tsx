@@ -1,10 +1,11 @@
-import type { Booking } from "@prisma/client";
+import type { Booking, SchedulingMode } from "@prisma/client";
 import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
+import { hasOneHost } from "@/lib/handover";
 import { formatDateTime } from "@/lib/mail";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { dayInZone, formatTime } from "@/lib/zone";
@@ -13,10 +14,10 @@ import { GoneEntry } from "./GoneEntry";
 
 type RowBooking = Pick<
   Booking,
-  | "id" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt"
+  | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds"
 > & {
-  eventType: { title: string };
+  eventType: { title: string; mode: SchedulingMode };
   host: { name: string | null; email: string | null };
   attendees: { id: string; name: string; email: string; isGuest: boolean }[];
 };
@@ -50,10 +51,12 @@ type RowOptions = {
   editable?: boolean;
   /** Alle Termine gehören derselben Person, deren Name schon oben auf der Seite steht */
   oneCustomer?: boolean;
+  /** Diese Person ist allein im Team. Ihre Termine kann niemand übernehmen. */
+  loneHost?: string;
 };
 
 /** Ein Termin in einer Liste */
-export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer }: { booking: RowBooking; timeZone: string } & RowOptions) {
+export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer, loneHost }: { booking: RowBooking; timeZone: string } & RowOptions) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
   const answers = Array.isArray(b.intakeAnswers) ? (b.intakeAnswers as { question: string; answer: string }[]) : [];
@@ -122,6 +125,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             email={customer?.email}
             meetingUrl={b.meetingUrl}
             moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}
+            handoverUrl={b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
           />
         </div>
       )}
@@ -130,13 +134,13 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
 }
 
 /** Termine nach Tagen, mit allen Angaben. `onlyHost`: Ändern lassen sich nur die eigenen dieser Person, sonst alle. */
-export function BookingDays({ bookings, timeZone, onlyHost, oneCustomer }: { bookings: (RowBooking & { hostId: string; coHostIds: string[] })[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer">) {
+export function BookingDays({ bookings, timeZone, onlyHost, ...options }: { bookings: RowBooking[]; timeZone: string; onlyHost?: string } & Pick<RowOptions, "oneCustomer" | "loneHost">) {
   return groupBookingsByDay(bookings, timeZone).map((g) => (
     <section key={g.day}>
       <h2 className="mb-2 text-sm font-semibold text-soft">{g.label}</h2>
       <div className="card divide-y divide-line p-0">
         {g.bookings.map((b) => (
-          <BookingRow key={b.id} booking={b} timeZone={timeZone} details oneCustomer={oneCustomer} editable={!onlyHost || b.hostId === onlyHost || b.coHostIds.includes(onlyHost)} />
+          <BookingRow key={b.id} booking={b} timeZone={timeZone} details {...options} editable={!onlyHost || b.hostId === onlyHost || b.coHostIds.includes(onlyHost)} />
         ))}
       </div>
     </section>

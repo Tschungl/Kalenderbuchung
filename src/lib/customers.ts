@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { visibleBookings, type Access } from "@/lib/bookingFilter";
+import { ROW_DETAILS, visibleBookings, type Access } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 
 /**
@@ -61,7 +61,7 @@ export async function findCustomer(access: Access, id: string) {
   const { email } = person;
   const bookings = await db.booking.findMany({
     where: { ...visibleBookings(access), attendees: { some: { email } } },
-    include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
+    include: ROW_DETAILS,
     orderBy: { startTime: "desc" },
     take: MAX_SHOWN + 1,
   });

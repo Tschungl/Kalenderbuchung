@@ -22,6 +22,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Öffentlich, nur über den Link erreichbar oder pausiert
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
+- **Im Team übergeben:** Ist jemand krank, übernimmt eine andere Person den Termin. Die App zeigt, wer zu dieser Zeit frei ist, trägt ihn dort in den Kalender ein und schreibt dem Kunden, wer jetzt für ihn da ist. Zeit und Link des Kunden bleiben gleich.
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
 - Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
 - **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
@@ -247,10 +248,10 @@ Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Er
 
 ## Webhooks
 
-Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
+Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `booking.reassigned`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
 
-Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich.
+Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich. Dieselbe Buchung bleibt es auch, wenn jemand sie im Team übergibt: `booking.reassigned` nennt in `hostId` die neue und in `previousHostId` die bisherige Person.
 
 ## Aufbau
 
@@ -275,6 +276,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
 | `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
+| `src/lib/handover.ts` | Termine im Team übergeben |
 | `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
 | `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |

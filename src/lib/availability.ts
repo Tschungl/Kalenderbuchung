@@ -189,6 +189,12 @@ function fullChecker(full: Interval[]) {
   };
 }
 
+/** Passt eine Zeit in die Verfügbarkeit einer Person? Hier gilt kein Raster für den Beginn. */
+export function fitsSchedule(host: Omit<HostAvailabilityInput, "id">, slot: Interval & Buffers): boolean {
+  const [start, end] = toSpan(slot);
+  return !isFull(slot.start, host.full ?? []) && freeChecker(workingSpans(host, start, end), host.busy, slot)(start, end);
+}
+
 /**
  * Mögliche Startzeiten. Das Raster beginnt mit jedem Arbeitszeitfenster. An der Weltzeit ausgerichtet
  * lägen z.B. 45-Minuten-Termine bei Arbeitsbeginn um 9:00 Uhr auf 9:15, 10:00 und 10:45.
