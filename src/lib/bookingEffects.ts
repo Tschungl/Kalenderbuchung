@@ -11,6 +11,7 @@ import { OLDEST_FIRST, groupTitle, groupUrl, othersIn, sharing, takenIn } from "
 import { answerLines, answersBesides, phoneAnswer, readAnswers } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
+import { withoutLinks } from "@/lib/links";
 import { lock } from "@/lib/lock";
 import { seatsOf } from "@/lib/seats";
 import { CustomerError } from "@/lib/texts/errors";
@@ -194,6 +195,10 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
   const phone = number && `${pageTexts(voice).location.PHONE}: ${number}`;
   // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
   const details = [booking.notes, phone, answerLines(answersBesides(number, answers)).join("\n")].filter(Boolean).join("\n\n") || undefined;
+  // Google und Microsoft schicken den Eintrag im Namen des Gastgebers an jede Adresse, die im Formular steht. Ohne die
+  // Links lässt sich darüber keine Werbung verschicken. Was das Team selbst einträgt, bleibt, wie es ist.
+  const safe = details && withoutLinks(details, "[Link]");
+  const shown = booking.enteredById || safe === details ? details : `${safe}\n\n${mailTexts(voice).linksHidden}`;
   let conference: ConferencePlan | undefined;
   try {
     conference = await planConference(et, organizer.id, {
@@ -211,7 +216,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       : {
           summary: `${et.title}: ${customer.name}`,
           // Absagen soll nur können, wer gebucht hat
-          details: [et.customerNote, details, guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`],
+          details: [et.customerNote, shown, guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`],
           people: [customer, ...guests, ...coHosts],
         };
     const event = await createCalendarEvent(organizer.id, {

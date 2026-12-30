@@ -28,6 +28,42 @@ describe.skipIf(!hasDb)("REST-API", async () => {
   });
   afterAll(() => f.remove());
 
+  it("zeigt und ändert mit fremdem oder falschem Schlüssel nichts", async () => {
+    const other = await createFixture("fremd");
+    try {
+      const et = await other.eventType();
+      const add = (time: string, more: object) =>
+        db.booking.create({ data: { organizationId: other.org.id, eventTypeId: et.id, hostId: other.hosts[0].id, startTime: inDays(9, time), endTime: inDays(9, "18:00"), attendees: { create: { name: "Kim", email: "kim@example.com" } }, ...more } });
+      const [booking, request] = [await add("09:00", {}), await add("12:00", { status: "PENDING", approvalToken: `t-${other.org.slug}` })];
+      const reschedule = await import("./bookings/[id]/reschedule/route");
+      const start = inDays(9, "15:00").toISOString();
+      const on = (id: string) => ({ params: Promise.resolve({ id }) });
+      const post = (body: object = {}) => req("x", { method: "POST", body: JSON.stringify(body) });
+      const before = await db.booking.findMany({ where: { organizationId: other.org.id }, orderBy: { id: "asc" } });
+      const tryAll = async () => {
+        const answers = await Promise.all([
+          one.GET(req("x"), on(booking.id)),
+          one.DELETE(req("x", { method: "DELETE" }), on(booking.id)),
+          reschedule.POST(post({ start }), on(booking.id)),
+          confirm.POST(post(), on(request.id)),
+          decline.POST(post(), on(request.id)),
+          slots.GET(req(`slots?eventTypeId=${et.id}&from=${start}&to=${inDays(10, "09:00").toISOString()}`), undefined),
+          list.POST(post({ eventTypeId: et.id, start, name: "Kim", email: "kim@example.com" }), undefined),
+        ]);
+        return [...new Set(answers.map((answer) => answer.status))];
+      };
+      expect(await tryAll()).toEqual([404]);
+      for (const answer of [await list.GET(req("bookings"), undefined), await types.GET(req("event-types"), undefined)]) expect(await answer.text()).not.toContain(et.id);
+      const own = key;
+      key = `${own}x`;
+      expect(await tryAll()).toEqual([401]);
+      key = own;
+      expect(await db.booking.findMany({ where: { organizationId: other.org.id }, orderBy: { id: "asc" } })).toEqual(before);
+    } finally {
+      await other.remove();
+    }
+  });
+
   it("blättert lückenlos durch Buchungen, auch bei gleicher Startzeit", async () => {
     const et = await f.eventType();
     const times = ["09:00", "10:00", "10:00", "10:00", "11:00"].map((time) => inDays(20, time));

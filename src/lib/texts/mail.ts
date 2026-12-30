@@ -31,6 +31,8 @@ const DE = {
   takenOver: (title: string, host: string, previous: string) => `der Termin „${title}“ findet zur vereinbarten Zeit statt. ${host} übernimmt ihn für ${previous}.`,
   newVideoLink: "Der Link zur Videokonferenz hat sich geändert.",
   newInvitation: "Im Kalender ersetzt eine neue Einladung die bisherige.",
+  /** Im Kalender-Eintrag, wenn der Kunde Internetadressen angegeben hat */
+  linksHidden: "Links aus diesen Angaben sieht zum Schutz vor Missbrauch nur der Gastgeber, und zwar im Dashboard.",
   /** Der Gastgeber hat eine Zeit abgelehnt, die der KI-Assistent angefragt hat */
   timeDeclined: { subject: (when: string) => `Termin am ${when} leider nicht möglich`, title: "Diese Zeit geht leider nicht", again: "Andere Zeit finden" },
 };
@@ -117,6 +119,7 @@ const EN: MailTexts = {
   takenOver: (title, host, previous) => `The appointment “${title}” will take place at the agreed time. ${host} is taking over from ${previous}.`,
   newVideoLink: "The link to the video call has changed.",
   newInvitation: "A new calendar invitation replaces the previous one.",
+  linksHidden: "To prevent misuse, only the host can see links in these details, in the dashboard.",
   timeDeclined: { subject: (when) => `Appointment on ${when} is unfortunately not possible`, title: "Unfortunately, this time is not possible", again: "Find another time" },
 
   hello: (name) => (name ? `Hello ${name},` : "Hello,"),

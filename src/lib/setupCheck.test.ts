@@ -21,6 +21,8 @@ async function check(testMail?: string) {
   vi.resetModules();
   const { db } = await import("./db");
   vi.spyOn(db.account, "findFirst").mockResolvedValue({ refresh_token: stored } as never);
+  // Gleichzeitig laufende Tests legen Webhooks an, verschlüsselt mit einem anderen AUTH_SECRET
+  vi.spyOn(db.webhook, "findFirst").mockResolvedValue(null);
   const setup = await import("./setupCheck");
   vi.stubGlobal("fetch", async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);

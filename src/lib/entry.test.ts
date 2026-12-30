@@ -85,9 +85,11 @@ describe.skipIf(!hasDb)("Termine selbst eintragen", async () => {
     const { slug } = await f.eventType({
       active: false, minNoticeMin: 40_000, maxDaysAhead: 1, bookableFrom: "2020-01-01", bookableUntil: "2020-01-31", hours: own, maxPerDay: 1, requiresConfirmation: true, durationMin: 30, moreDurations: [60],
     });
-    const { booking } = await enter(anna, slug, inDays(3, "22:35"), { email: "Kim@Example.com", notes: "Rückruf", duration: "60" });
-    expect(booking).toMatchObject({ status: "CONFIRMED", hostId: anna.id, enteredById: anna.id, notes: "Rückruf", startTime: inDays(3, "22:35"), endTime: inDays(3, "23:35") });
+    const { booking } = await enter(anna, slug, inDays(3, "22:35"), { email: "Kim@Example.com", notes: "Plan: https://firma.de/plan", duration: "60" });
+    expect(booking).toMatchObject({ status: "CONFIRMED", hostId: anna.id, enteredById: anna.id, notes: "Plan: https://firma.de/plan", startTime: inDays(3, "22:35"), endTime: inDays(3, "23:35") });
     expect(booking!.attendees).toMatchObject([{ name: "Kim", email: "kim@example.com", phone: null, timeZone: "UTC", isGuest: false }]);
+    // Was das Team selbst einträgt, steht mitsamt Links im Kalender
+    expect(lastEvent().description).toContain("Plan: https://firma.de/plan");
     // Der zweite Termin am selben Tag liegt über dem Limit, das nur für Kunden gilt
     expect((await enter(anna, slug, inDays(3, "08:05"))).booking).toBeDefined();
     expect(mailTo("kim@example.com")[0].subject).toContain("Bestätigt: Beratung am");

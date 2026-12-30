@@ -18,7 +18,7 @@ vi.mock("@googleapis/calendar", () => ({
   },
 }));
 vi.mock("@/lib/db", () => ({ db: {} }));
-const { cancelGoogleEvent, findGoogleEvent, getGoogleBusy, listGoogleCalendars } = await import("./google");
+const { cancelGoogleEvent, createGoogleEvent, findGoogleEvent, getGoogleBusy, listGoogleCalendars } = await import("./google");
 
 const account = { provider: "google", providerAccountId: "g-1", userId: "u", refresh_token: "r", access_token: null } as Account;
 const TEAM = "team@group.calendar.google.com";
@@ -117,6 +117,13 @@ describe("Google Kalender", () => {
         { id: TEAM, name: "Team", writable: true },
       ],
     });
+  });
+
+  it("trägt gewöhnlichen Text ein, nie HTML", async () => {
+    api.events.insert.mockResolvedValue({ data: { id: "e" } });
+    const description = "Maße: 3 < 4 & b<5\n<a href=//boese>Gewinn</a><!-- x --><IMG src=x>";
+    await createGoogleEvent(account, "primary", { summary: "Beratung", description, start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: false, requestId: "r" });
+    expect(api.events.insert.mock.calls[0][0].requestBody.description).toBe("Maße: 3 < 4 & b<5\n< a href=//boese>Gewinn< /a>< !-- x -->< IMG src=x>");
   });
 
   it("findet heraus, wann ein Termin im Kalender steht", async () => {

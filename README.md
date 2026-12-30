@@ -128,6 +128,8 @@ Beim Zurückspielen entsteht zuerst eine neue Datenbank, erst danach wird getaus
 - **Schutz vor Massenanfragen:** Buchen, Absagen, KI-Gespräche, freie Zeiten und REST-API sind pro Anschluss oder Organisation begrenzt (`src/lib/security/rateLimit.ts`). Damit die Adresse der Besucher stimmt, muss `TRUSTED_PROXIES` zur Zahl der Reverse Proxys passen.
 - **Kopfzeilen:** Jede Seite läuft mit strenger Content Security Policy: Nur Skripte der App mit Einmal-Kennung werden ausgeführt. Nur `/embed/…` darf in fremde Webseiten eingebettet werden.
 - **Webhooks** erreichen nur öffentliche https-Adressen. Geprüft wird die tatsächlich benutzte IP-Adresse.
+- **Keine Werbung über Buchungen:** Google und Microsoft schicken die Einladung im Namen des Gastgebers an jede Adresse, die jemand ins Formular schreibt. Namen dürfen deshalb keine Internetadresse enthalten, und Links aus Nachricht und Antworten stehen nicht im Kalender, sondern nur im Dashboard und in der Mail an den Gastgeber.
+- **Berechtigungen** prüfen zwei Tests für jede Aktion und jede Seite des Dashboards, jeweils ohne Anmeldung, als Inhaber einer anderen Organisation und als Mitglied (`src/app/permissions.test.ts`, `e2e/sicherheit.spec.ts`). Neue Aktionen und Seiten sind von selbst dabei.
 - **Einladungen** nimmt die App nur dann von selbst an, wenn die E-Mail-Adresse bewiesen ist. Das ist sie bei Google, bei Microsoft nur mit fester Mandanten-ID in `AUTH_MICROSOFT_ENTRA_ID_ISSUER`. Sonst zählt der Link aus der Einladungsmail.
 
 ## Datenschutz

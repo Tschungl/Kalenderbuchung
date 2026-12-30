@@ -136,6 +136,9 @@ export type NewEvent = {
   requestId: string;
 };
 
+/** Google liest HTML in der Beschreibung. Hier ist alles gewöhnlicher Text, auch das, was Kunden schreiben: Mit einem Leerzeichen dahinter ist „<“ kein Anfang eines Tags mehr. */
+const plain = (text?: string) => text?.replace(/<(?=[a-z/!?])/gi, "< ");
+
 export type CreatedEvent = { eventId: string | null; meetUrl: string | null; uid?: string | null };
 
 /** Legt den Termin im Kalender des Gastgebers an; Google verschickt die Einladungen. */
@@ -149,7 +152,7 @@ export async function createGoogleEvent(account: Account, calendarId: string, ev
         conferenceDataVersion: event.withMeet ? 1 : 0,
         requestBody: {
           summary: event.summary,
-          description: event.description,
+          description: plain(event.description),
           location: event.location,
           start: { dateTime: event.start.toISOString(), timeZone: event.timeZone },
           end: { dateTime: event.end.toISOString(), timeZone: event.timeZone },

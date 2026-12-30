@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_DURATION_MIN } from "@/lib/availability";
+import { mentionsLink } from "@/lib/links";
 import { MAX_OPTIONS } from "@/lib/questionKinds";
 import { errorTexts, type ErrorText } from "@/lib/texts/errors";
 
@@ -17,7 +18,6 @@ export function isTimeZone(value: string) {
 export const timeZoneSchema = z.string().max(64).refine(isTimeZone, "Unbekannte Zeitzone");
 
 /** Namen landen in Mails an Dritte: keine Links und Steuerzeichen, sonst ließe sich darüber Werbung verschicken. */
-const LINK = /https?:|www\.|:\/\/|\b[a-z0-9-]+\.(com|net|org|info|biz|ru|cn|xyz|top|io|link|click|shop|online|site)\b/i;
 const cleanText = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 
 const NAME_WITH_LINK = errorTexts("DE").nameWithLink;
@@ -25,7 +25,7 @@ const NAME_WITH_LINK = errorTexts("DE").nameWithLink;
 export const nameSchema = z
   .string()
   .transform(cleanText)
-  .pipe(z.string().min(1).max(120).refine((s) => !LINK.test(s), NAME_WITH_LINK));
+  .pipe(z.string().min(1).max(120).refine((s) => !mentionsLink(s), NAME_WITH_LINK));
 
 /** Link, der auf öffentlichen Seiten steht: nur http(s), nie javascript: oder data: */
 export const webLinkSchema = z.string().trim().max(500).pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain }));

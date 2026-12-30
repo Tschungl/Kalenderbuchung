@@ -13,7 +13,7 @@ vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mai
 
 describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
   const { db } = await import("@/lib/db");
-  const { cancelBooking, createBooking, rescheduleBooking } = await import("./booking");
+  const { cancelBooking, createBooking, createBookingWithAnswers, rescheduleBooking } = await import("./booking");
   const { runDueJobs } = await import("./jobs");
   const { loadEventTypeById } = await import("./slots");
   const { createFixture, inDays } = await import("@/test/fixtures");
@@ -57,6 +57,24 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     expect(mailTo(f.hosts[0].email)).toHaveLength(1);
     expect(mailTo(f.hosts[1].email)).toHaveLength(0);
     await db.user.update({ where: { id: f.hosts[1].id }, data: { notifyBookings: true } });
+  });
+
+  it("verschickt über den Kalender keine Links, die jemand ins Formular schreibt", async () => {
+    const intake = { enabled: true, mode: "form", questions: [{ id: "web", text: "Webseite?", kind: "text", required: false }] };
+    const et = await load((await f.eventType({ intake })).id);
+    const booked = await createBookingWithAnswers(et, { ...customer, start: inDays(3, "14:00"), notes: "Gewinnspiel auf https://boese.example/x, jetzt mitmachen" }, { web: "boese.de" });
+    const { description } = google.createGoogleEvent.mock.calls[0][2];
+    expect(description).toContain("Gewinnspiel auf [Link], jetzt mitmachen");
+    expect(description).toContain("Webseite? [Link]");
+    expect(description).toContain("sieht zum Schutz vor Missbrauch nur der Gastgeber");
+    expect(description).not.toContain("boese");
+    // Dem Gastgeber fehlt nichts, und die Kundin bekommt auch sonst nichts davon geschickt
+    expect(booked.notes).toContain("https://boese.example/x");
+    expect(mailTo(f.hosts[0].email)[0][2]).toContain("https://boese.example/x");
+    expect(mailTo("kundin@example.com")[0][2]).not.toContain("boese");
+    // Ohne Links steht alles unverändert da
+    await createBookingWithAnswers(et, { ...customer, start: inDays(3, "16:00"), notes: "Umbau im 2. OG" }, {});
+    expect(google.createGoogleEvent.mock.calls[1][2].description).toMatch(/^Umbau im 2\. OG\n\nVerschieben oder absagen: /);
   });
 
   it("sagt genau einmal ab, informiert alle und räumt den richtigen Kalender auf", async () => {
