@@ -38,13 +38,14 @@ const VALID_WHILE: Record<BookingEvent["type"], BookingStatus> = {
   handedOver: "CONFIRMED",
   rescheduled: "CONFIRMED",
   reminder: "CONFIRMED",
+  followUp: "CONFIRMED",
   cancelled: "CANCELLED",
 };
 
 /** Mails an alle Beteiligten */
 export function mailJobs(booking: BookingDetails, hosts: BookingDetails["host"][], event: BookingEvent): NewJob[] {
   const onlyIf = { bookingId: booking.id, status: VALID_WHILE[event.type] };
-  const expiresAt = event.type === "reminder" ? booking.startTime : booking.endTime;
+  const expiresAt = event.type === "followUp" ? undefined : event.type === "reminder" ? booking.startTime : booking.endTime;
   return bookingMails({ ...booking, hosts }, event).map((mail) => ({ kind: "mail", payload: { ...mail, onlyIf }, expiresAt }));
 }
 
@@ -153,6 +154,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       summary: `${et.title}: ${customer.name}`,
       description: [
         conference.descriptionLine,
+        et.customerNote,
         details,
         // Absagen soll nur können, wer gebucht hat
         guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`,

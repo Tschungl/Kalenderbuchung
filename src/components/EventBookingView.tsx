@@ -2,6 +2,7 @@ import { BookingCard, type RescheduleInfo } from "@/components/booking/BookingCa
 import { durationsOf, periodOf } from "@/lib/bookable";
 import { nowMs } from "@/lib/clock";
 import { publicPlace } from "@/lib/conference";
+import { asksFollowUp } from "@/lib/followUp";
 import { intakePlace, parseIntake } from "@/lib/intake";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
@@ -52,6 +53,7 @@ export function EventBookingView({
       negotiationEnabled={open && negotiationAvailable() && parseRules(et.negotiation).enabled}
       intake={asked === "chat" ? { intro: intake.intro } : undefined}
       questions={asked === "form" ? intake.questions : []}
+      asksFollowUp={asksFollowUp(et.followUp)}
       reschedule={reschedule && { token: reschedule.token, currentLabel: reschedule.currentLabel, pending: reschedule.pending }}
     />
   );

@@ -12,6 +12,7 @@ export const WEBHOOK_EVENTS = [
   "booking.cancelled",
   "booking.rescheduled",
   "booking.reassigned",
+  "booking.no_show",
   "negotiation.approval_requested",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -23,6 +24,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEvent, string> = {
   "booking.cancelled": "Termin abgesagt",
   "booking.rescheduled": "Termin verschoben",
   "booking.reassigned": "Termin im Team übergeben",
+  "booking.no_show": "Kunde nicht erschienen",
   "negotiation.approval_requested": "Freigabe für Ausnahmezeit angefragt",
 };
 
@@ -52,6 +54,8 @@ type BookingForPayload = {
   cancelReason: string | null;
   closedBy: ClosedBy | null;
   rescheduledFromId: string | null;
+  followUpAllowed: boolean;
+  noShowAt: Date | null;
 };
 
 export function bookingPayload(b: BookingForPayload) {
@@ -71,6 +75,9 @@ export function bookingPayload(b: BookingForPayload) {
     rescheduledFromId: b.rescheduledFromId,
     cancelReason: b.cancelReason,
     closedBy: b.closedBy,
+    /** Der Kunde ist mit einer Nachricht nach dem Termin einverstanden */
+    followUpAllowed: b.followUpAllowed,
+    noShow: b.noShowAt !== null,
   };
 }
 

@@ -80,6 +80,8 @@ export const bookingFields = {
   guests: guestsSchema,
   notes: z.string().trim().max(2000).optional(),
   answers: answersSchema,
+  /** Der Kunde ist mit einer Nachricht nach dem Termin einverstanden (siehe src/lib/followUp.ts) */
+  followUpAllowed: z.boolean().default(false),
 };
 
 /** Kurze Meldung für Kunden aus einer fehlgeschlagenen Prüfung, z.B. "Bitte Eingaben prüfen: E-Mail" */

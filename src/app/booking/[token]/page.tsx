@@ -5,6 +5,8 @@ import { cache } from "react";
 import { CancelBookingButton } from "@/components/CancelBookingButton";
 import { BrandedPage, OrgMark } from "@/components/BrandedPage";
 import { CalendarLinks } from "@/components/booking/CalendarLinks";
+import { FollowUpStop } from "@/components/booking/FollowUpStop";
+import { HostNote } from "@/components/booking/HostNote";
 import { bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
 import { BOOKING_DETAILS } from "@/lib/bookingEffects";
@@ -12,6 +14,7 @@ import { calendarLinks } from "@/lib/calendarLinks";
 import { publicPlace } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
+import { asksFollowUp } from "@/lib/followUp";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { privateMetadata } from "@/lib/orgPage";
@@ -118,6 +121,7 @@ export default async function ManageBookingPage({ params }: Props) {
               <a href={booking.meetingUrl} target="_blank" rel="noreferrer" className="link break-all text-sm">{booking.meetingUrl}</a>
             </p>
           )}
+          {confirmed && upcoming && et.customerNote && <HostNote>{et.customerNote}</HostNote>}
           {confirmed && upcoming && <CalendarLinks links={calendarLinks(booking)} />}
           {answers.length > 0 && open && (
             <dl className="space-y-2 text-sm">
@@ -150,6 +154,7 @@ export default async function ManageBookingPage({ params }: Props) {
               {host.email && <a className="link" href={`mailto:${host.email}`}>{host.email}</a>}
             </p>
           )}
+          {open && booking.followUpAllowed && !booking.followUpSentAt && asksFollowUp(et.followUp) && <FollowUpStop token={token} org={org.name} />}
         </div>
       </div>
     </BrandedPage>

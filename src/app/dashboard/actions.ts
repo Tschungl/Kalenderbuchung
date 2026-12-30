@@ -11,6 +11,7 @@ import { BOOKING_DETAILS } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
 import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
+import { setNoShow } from "@/lib/noShow";
 import { mayEdit, requireManager, requireMember } from "@/lib/session";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
@@ -81,6 +82,7 @@ export const duplicateEventType = formAction(async (id: string, _formData: FormD
       hours: original.hours ?? undefined,
       negotiation: original.negotiation ?? undefined,
       intake: original.intake ?? undefined,
+      followUp: original.followUp ?? undefined,
       hosts: { create: original.hosts },
     },
   });
@@ -154,6 +156,12 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
   await cancelBooking(booking.manageToken, { by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
   revalidatePath("/dashboard", "layout");
   return "Termin abgesagt";
+});
+
+/** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */
+export const markNoShow = formAction(async (formData: FormData) => {
+  await setNoShow((await editableBooking(formData)).booking, formData.get("missed") === "1");
+  revalidatePath("/dashboard", "layout");
 });
 
 /** Übergibt einen Termin an jemand anderen aus dem Team */

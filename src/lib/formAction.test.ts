@@ -35,6 +35,12 @@ describe("Formular-Aktionen", () => {
     expect(seen).toEqual(["id", "Kim Muster 😀", ["a", "b"], 2]);
   });
 
+  it("zählt einen Zeilenumbruch wie im Eingabefeld als ein Zeichen", async () => {
+    const seen: unknown[] = [];
+    await formAction(async (data: FormData) => void seen.push(data.get("text")))(null, form({ text: "a\r\nb\r\n\r\nc" }));
+    expect(seen).toEqual(["a\nb\n\nc"]);
+  });
+
   it("zeigt nur Fehler, die für Nutzer gedacht sind", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const failing = (err: Error) => formAction(async (_data: FormData) => { throw err; })(null, form({}));

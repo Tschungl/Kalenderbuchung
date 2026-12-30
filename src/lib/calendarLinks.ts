@@ -13,19 +13,23 @@ type BookedEntry = {
   meetingUrl: string | null;
   calendarUid: string | null;
   language: Language;
-  eventType: { title: string; locationValue: string | null };
+  eventType: { title: string; locationValue: string | null; customerNote: string | null };
   organization: { name: string; salutation: string };
 };
 type Entry = { title: string; start: Date; end: Date; place: string; details: string; uid: string };
 
 const voiceFor = (b: BookedEntry) => voiceOf(b.language, b.organization.salutation);
 
-const entryOf = (b: BookedEntry): Entry => ({
+/** So viel von den Hinweisen passt in einen Link, ohne dass er für Google oder Outlook zu lang wird */
+const HINTS_IN_LINK = 500;
+const shortened = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text);
+
+const entryOf = (b: BookedEntry, maxHints = Infinity): Entry => ({
   title: `${b.eventType.title} (${b.organization.name})`,
   start: b.startTime,
   end: b.endTime,
   place: b.meetingUrl ?? b.eventType.locationValue ?? "",
-  details: `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`,
+  details: [shortened(b.eventType.customerNote ?? "", maxHints), `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`].filter(Boolean).join("\n\n"),
   // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht
   uid: b.calendarUid ?? `${b.id}@${new URL(appUrl()).hostname}`,
 });
@@ -33,7 +37,7 @@ const entryOf = (b: BookedEntry): Entry => ({
 export type CalendarLink = { label: string; href: string };
 
 export function calendarLinks(booking: BookedEntry): CalendarLink[] {
-  const entry = entryOf(booking);
+  const entry = entryOf(booking, HINTS_IN_LINK);
   return [
     { label: "Google", href: googleLink(entry) },
     { label: "Outlook.com", href: outlookLink("live", entry) },

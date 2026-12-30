@@ -4,7 +4,8 @@ import type { BookingStatus, ClosedBy } from "@prisma/client";
 export const OPEN_STATUS = ["PENDING", "CONFIRMED"] satisfies BookingStatus[];
 
 /** Stand einer Buchung in einem Wort, für Dashboard und Export */
-export function statusLabel({ status, closedBy }: { status: BookingStatus; closedBy: ClosedBy | null }) {
+export function statusLabel({ status, closedBy, noShowAt }: { status: BookingStatus; closedBy: ClosedBy | null; noShowAt: Date | null }) {
   if (status === "DECLINED") return closedBy === "CUSTOMER" ? "zurückgezogen" : closedBy === "TIMEOUT" ? "verfallen" : "abgelehnt";
+  if (status === "CONFIRMED" && noShowAt) return "nicht erschienen";
   return { PENDING: "angefragt", CONFIRMED: "gebucht", CANCELLED: "abgesagt" }[status];
 }

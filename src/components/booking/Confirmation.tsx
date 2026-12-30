@@ -1,6 +1,8 @@
 import { Icon } from "@/components/ui/Icon";
+import { LinkedText } from "@/components/ui/LinkedText";
 import type { Booked } from "@/lib/bookedResult";
 import { CalendarLinks } from "./CalendarLinks";
+import { HostNote } from "./HostNote";
 import { useTexts } from "./VoiceProvider";
 
 export function Confirmation({
@@ -17,6 +19,12 @@ export function Confirmation({
   embed?: boolean;
 }) {
   const tx = useTexts();
+  // Meist ist diese Seite dann schon auf dem Weg dorthin. Eingebettet ohne aktuelles embed.js bleibt sie stehen.
+  const onward = result.continueAt && (
+    <p className="mt-6">
+      <a href={result.continueAt} target="_top" className="btn [overflow-wrap:anywhere]">{tx.continueTo(new URL(result.continueAt).hostname.replace(/^www\./, ""))}</a>
+    </p>
+  );
   if (result.pending) {
     return (
       <div className="flex min-h-[20rem] max-w-md flex-col justify-center">
@@ -25,6 +33,7 @@ export function Confirmation({
         </span>
         <h2 className="mt-5 text-2xl font-bold">{rescheduled ? tx.newTimeRequested : tx.requestIsSent}</h2>
         <p className="mt-2 text-soft">{tx.waitForConfirmation}{result.keepsOldTime && ` ${tx.oldTimeStands}`}</p>
+        {onward}
         <ManageLink token={result.manageToken} embed={embed}>{tx.changeRequest}</ManageLink>
       </div>
     );
@@ -38,7 +47,9 @@ export function Confirmation({
       <p className="mt-2 text-soft">
         {result.guestNames.length ? tx.invitationSentTo(result.guestNames.join(", ")) : tx.invitationSent}
       </p>
-      {text && <p className="mt-4 whitespace-pre-line">{text}</p>}
+      {text && <LinkedText className="mt-4">{text}</LinkedText>}
+      {onward}
+      {result.note && <div className="mt-6"><HostNote>{result.note}</HostNote></div>}
       {result.meetingUrl && (
         <p className="mt-6">
           <span className="block text-sm font-semibold">{tx.videoLink}</span>

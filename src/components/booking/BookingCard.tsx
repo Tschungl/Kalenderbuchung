@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Activity, Suspense, useRef, useState } from "react";
 import { OrgMark } from "@/components/BrandedPage";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { LinkedText } from "@/components/ui/LinkedText";
 import type { Booked } from "@/lib/bookedResult";
 import { formatDay } from "@/lib/calendarGrid";
 import type { IntakeQuestion } from "@/lib/intake";
@@ -61,6 +62,8 @@ export type BookingCardProps = {
   intake?: { intro: string };
   /** Fragen im Buchungsformular */
   questions: IntakeQuestion[];
+  /** Nach dem Termin soll es eine Nachricht geben, aber nur mit Zustimmung */
+  asksFollowUp?: boolean;
   /** Gesetzt, wenn verschoben statt neu gebucht wird */
   reschedule?: RescheduleInfo;
 };
@@ -69,7 +72,7 @@ type Picked = { start: number; timeZone: string; duration: number };
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
-export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, reschedule }: BookingCardProps) {
+export function BookingCard({ org, event, initial, rendered, confirmationText, asRequest, embed, negotiationEnabled, intake, questions, asksFollowUp, reschedule }: BookingCardProps) {
   const tx = useTexts();
   const [duration, setDuration] = useState(event.durationMin);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -80,6 +83,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const [done, setDone] = useState<Booked | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const step = done ? "done" : negotiating ? "chat" : picked ? "form" : "time";
+  const followUpFrom = asksFollowUp ? org.name : undefined;
 
   function goToStep(update: () => void) {
     update();
@@ -96,10 +100,10 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
       setDone(result);
       setFormTime(null);
     });
-    // Einbettende Seite informieren (z.B. für Tracking oder Weiterleitung)
-    if (embed && window.parent !== window) {
-      window.parent.postMessage({ type: "kalender:booked", start: result.start, event: event.slug, pending: result.pending }, "*");
-    }
+    const { start, pending, continueAt } = result;
+    // Eingebettet erfährt es die Webseite außen herum. Sie leitet auch weiter, sonst käme die nächste Seite in den Rahmen.
+    if (embed && window.parent !== window) window.parent.postMessage({ type: "kalender:booked", start, event: event.slug, pending, continueAt }, "*");
+    else if (continueAt) window.location.assign(continueAt);
   }
 
   function pick(time: Picked) {
@@ -118,7 +122,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
   const later = () => {
     if (done) return <Confirmation result={done} place={event.place} text={confirmationText} rescheduled={!!reschedule} embed={embed} />;
     if (negotiating) {
-      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
+      return <NegotiationChat mode="new" org={org.slug} event={event.slug} duration={duration} followUpFrom={followUpFrom} privacyUrl={org.privacyUrl} onBack={() => goToStep(() => setNegotiating(false))} onBooked={finish} />;
     }
     if (!picked) return null;
     const { start, timeZone } = picked;
@@ -135,6 +139,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
           start={new Date(start).toISOString()}
           startLabel={`${formatDay(dayInZone(start, timeZone), tx.locale)}, ${tx.time(formatTime(start, timeZone))}`}
           intro={intake.intro}
+          followUpFrom={followUpFrom}
           privacyUrl={org.privacyUrl}
           onBack={() => chooseOtherTime(false)}
           onBooked={finish}
@@ -162,7 +167,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
             {asRequest && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
           </ul>
         </div>
-        {event.description && step === "time" && <p className="whitespace-pre-line text-sm">{event.description}</p>}
+        {event.description && step === "time" && <LinkedText className="text-sm">{event.description}</LinkedText>}
         {reschedule && (
           <p className="text-sm">
             {(reschedule.pending ? tx.requestedFor : tx.previously)(reschedule.currentLabel)}
@@ -225,6 +230,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
                 timeZone={formTime.timeZone}
                 maxGuests={event.maxGuests}
                 questions={questions}
+                followUpFrom={followUpFrom}
                 privacyUrl={org.privacyUrl}
                 asRequest={asRequest}
                 onBack={chooseOtherTime}

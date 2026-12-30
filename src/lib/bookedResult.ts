@@ -14,6 +14,10 @@ export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { even
     start: booking.startTime.toISOString(),
     end: booking.endTime.toISOString(),
     meetingUrl: booking.meetingUrl,
+    /** Hinweise des Gastgebers. Vorher sollen sie nicht zu sehen sein, z.B. wegen eines Türcodes. */
+    note: pending ? null : booking.eventType.customerNote,
+    /** Hier geht es nach einer neuen Buchung weiter, z.B. auf der Webseite des Gastgebers */
+    continueAt: booking.rescheduledFromId ? null : booking.eventType.redirectUrl,
     guestNames: booking.attendees.filter((a) => a.isGuest).map((a) => a.name),
     manageToken: booking.manageToken,
     /** Kann der Kunde den Termin noch selbst ändern? */

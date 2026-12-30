@@ -66,7 +66,7 @@ type Ctx = {
   /** `durationMin` ist die Länge, die der Kunde gewählt hat */
   et: LoadedEventType;
   rules: NegotiationRules;
-  customer: { name: string; email: string; timeZone: string; language: Language };
+  customer: { name: string; email: string; timeZone: string; language: Language; followUpAllowed: boolean };
   proposals: { start: string; label: string }[];
   status: "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
   booked?: Booked;
@@ -274,6 +274,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             email: ctx.customer.email,
             timeZone,
             language: ctx.customer.language,
+            followUpAllowed: ctx.customer.followUpAllowed,
             guests: ctx.participants,
             notes: "Per KI-Assistent vereinbart.",
           },
@@ -541,7 +542,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
     negotiationId,
     et,
     rules,
-    customer: { name: neg.customerName, email: neg.customerEmail, timeZone: neg.timeZone, language: neg.language },
+    customer: { name: neg.customerName, email: neg.customerEmail, timeZone: neg.timeZone, language: neg.language, followUpAllowed: neg.followUpAllowed },
     proposals: [],
     status: neg.status,
     intake,

@@ -2,12 +2,14 @@ import { z } from "zod";
 import { MAX_BUFFER_MIN, MAX_DURATION_MIN } from "@/lib/availability";
 import { DEFAULT_HOURS, MAX_DURATIONS, MAX_PERIOD_DAYS, type OwnHours } from "@/lib/bookable";
 import { addDays, isDay } from "@/lib/calendarGrid";
+import { FOLLOW_UP_DELAYS, NO_FOLLOW_UP, type FollowUp } from "@/lib/followUp";
 import { UserError } from "@/lib/formAction";
 import { IntakeConfigSchema, IntakeQuestionSchema, type IntakeQuestion } from "@/lib/intake";
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
 import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
 import { ScheduleError, checkWeekly } from "@/lib/schedule";
 import { slugify } from "@/lib/slug";
+import { webLinkSchema } from "@/lib/validation";
 
 const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 /** Leeres Feld = kein Limit */
@@ -32,6 +34,7 @@ const EventTypeForm = z.object({
   title: z.string().trim().min(1).max(120),
   slug: z.string().trim().max(60).optional(),
   description: z.string().max(5000).optional(),
+  customerNote: z.string().trim().max(2000).optional().transform((value) => value || null),
   durationMin: int(5, MAX_DURATION_MIN),
   chooseDuration: checkbox,
   bufferBeforeMin: int(0, MAX_BUFFER_MIN),
@@ -93,6 +96,39 @@ function parsePeriod(formData: FormData) {
   return { bookableFrom, bookableUntil };
 }
 
+/** Vollständige Internetadresse aus einem freiwilligen Feld */
+function parseLink(value: FormDataEntryValue | null, field: string) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const link = webLinkSchema.safeParse(text);
+  if (!link.success) throw new UserError(`Gib bei „${field}“ die vollständige Adresse an, z.B. https://www.firma.de/danke`);
+  return link.data;
+}
+
+/** Nachricht nach dem Termin. Ausgeschaltet bleibt sie gespeichert, auch wenn noch etwas fehlt. */
+function parseFollowUp(formData: FormData): FollowUp {
+  const text = (name: string, max: number) => String(formData.get(`followUp_${name}`) ?? "").trim().slice(0, max);
+  const enabled = formData.get("followUp_enabled") === "on";
+  const afterMin = Number(formData.get("followUp_afterMin"));
+  const followUp = {
+    enabled,
+    afterMin: FOLLOW_UP_DELAYS.some((d) => d.afterMin === afterMin) ? afterMin : NO_FOLLOW_UP.afterMin,
+    subject: text("subject", 150),
+    text: text("text", 3000),
+    linkLabel: text("linkLabel", 60),
+    linkUrl: "",
+    askFirst: formData.get("followUp_to") !== "all",
+  };
+  if (enabled && !(followUp.subject && followUp.text)) throw new UserError("Schreib bei der Nachricht nach dem Termin einen Betreff und einen Text, oder schalte sie aus.");
+  try {
+    followUp.linkUrl = parseLink(formData.get("followUp_linkUrl"), "Link hinter dem Knopf") ?? "";
+  } catch (err) {
+    if (enabled) throw err;
+  }
+  if (enabled && !followUp.linkUrl !== !followUp.linkLabel) throw new UserError("Der Knopf in der Nachricht nach dem Termin braucht eine Beschriftung und einen Link.");
+  return followUp;
+}
+
 /** Prüft das Formular eines Meeting-Typs. Alles darin kommt vom Browser. */
 export function parseEventTypeForm(formData: FormData) {
   const { visibility, chooseDuration, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
@@ -101,6 +137,8 @@ export function parseEventTypeForm(formData: FormData) {
     moreDurations: chooseDuration ? parseDurations(formData, fields.durationMin) : [],
     hours: parseHours(formData),
     ...parsePeriod(formData),
+    redirectUrl: parseLink(formData.get("redirectUrl"), "Danach weiterleiten"),
+    followUp: parseFollowUp(formData),
     active: visibility !== "off",
     // Pausiert bleibt gespeichert, ob der Meeting-Typ vorher auf der Buchungsseite stand
     listed: visibility === "off" ? undefined : visibility === "public",

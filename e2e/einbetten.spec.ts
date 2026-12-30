@@ -55,6 +55,21 @@ test("Auf der englischen Fassung einer Webseite spricht die Buchungsseite Englis
   await expect(dialog).toHaveCount(0);
 });
 
+test("Nach der Buchung geht es im ganzen Fenster auf der Seite des Gastgebers weiter", async ({ page, world, baseURL }) => {
+  const { slug } = await world.eventType({ redirectUrl: "https://www.firma.example/danke?von=termin" });
+  await page.route("https://www.firma.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Vielen Dank</h1>" }));
+  html = `<!doctype html><title>Praxis</title><div data-kalender="${world.org.slug}/${slug}"></div><script src="${baseURL}/embed.js" async></script>`;
+  await page.goto(siteUrl());
+  const frame = page.frameLocator("iframe").first();
+  await chooseDay(frame);
+  await chooseTime(frame);
+  await fillContact(frame, "Erika Beispiel", world.address("erika"));
+  await frame.getByRole("button", { name: "Termin buchen" }).click();
+  await expect(page.getByRole("heading", { name: "Vielen Dank" })).toBeVisible();
+  // Angaben des Kunden stehen nicht in der Adresse
+  expect(page.url()).toBe("https://www.firma.example/danke?von=termin");
+});
+
 test.describe("Schutz", () => {
   test.use({ expectedErrors: /frame-ancestors|X-Frame-Options/ });
 

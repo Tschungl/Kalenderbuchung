@@ -44,7 +44,7 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
 
   const people = new Map<string, string>();
   const select = {
-    id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, closedBy: true, intakeAnswers: true, hostId: true, coHostIds: true,
+    id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, closedBy: true, noShowAt: true, intakeAnswers: true, hostId: true, coHostIds: true,
     eventType: { select: { title: true } },
     attendees: { select: { name: true, email: true, isGuest: true } },
   } satisfies Prisma.BookingSelect;
