@@ -27,7 +27,7 @@
     return /^de/i.test(lang) ? texts.de : texts.en;
   }
 
-  function makeFrame(el, path) {
+  function makeFrame(el, path, loading) {
     var iframe = document.createElement("iframe");
     var url = new URL(base + "/embed/" + path.replace(/^\/+/, ""));
     ["name", "email", "lang", "duration"].forEach(function (field) {
@@ -36,7 +36,7 @@
     });
     iframe.src = url.href;
     iframe.title = textsFor(el).title;
-    iframe.loading = "lazy";
+    iframe.loading = loading;
     iframe.style.cssText = "width:100%;border:0;min-height:600px;display:block;background:transparent";
     iframe.setAttribute("allow", "clipboard-write");
     frames.push(iframe);
@@ -46,7 +46,7 @@
   function mountInline() {
     document.querySelectorAll("[data-kalender]:not([data-kalender-mounted])").forEach(function (el) {
       el.setAttribute("data-kalender-mounted", "1");
-      el.appendChild(makeFrame(el, el.getAttribute("data-kalender")));
+      el.appendChild(makeFrame(el, el.getAttribute("data-kalender"), "lazy"));
     });
   }
 
@@ -75,7 +75,7 @@
       frames.splice(frames.indexOf(frame), 1);
       dialog.remove();
     };
-    var frame = makeFrame(link, target.pathname + target.search);
+    var frame = makeFrame(link, target.pathname + target.search, "eager");
     box.appendChild(close);
     box.appendChild(frame);
     dialog.appendChild(box);

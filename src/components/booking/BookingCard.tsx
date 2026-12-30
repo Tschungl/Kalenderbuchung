@@ -93,7 +93,8 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
     requestAnimationFrame(() => {
       const top = mainRef.current?.getBoundingClientRect().top ?? 0;
       if (top < 0) mainRef.current?.scrollIntoView({ block: "start" });
-      mainRef.current?.focus({ preventScroll: true });
+      // Wer auf der Webseite außen herum schon weitermacht, behält dort die Tastatur
+      if (!embed || document.hasFocus()) mainRef.current?.focus({ preventScroll: true });
     });
   }
 
