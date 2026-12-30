@@ -29,8 +29,8 @@ function greeting(hour: number, name: string | null) {
   return `${hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend"}${called ? `, ${called}` : ""}`;
 }
 
-/** So viele offene Anfragen zeigt die Startseite */
-const MAX_REQUESTS = 5;
+/** So viele Termine, zu denen eine Antwort fehlt, zeigt die Startseite je Abschnitt */
+const MAX_OPEN = 5;
 
 export default async function OverviewPage() {
   const { org, user, membership } = await requireMember();
@@ -40,13 +40,14 @@ export default async function OverviewPage() {
   const access = { organizationId: org.id, onlyHost: user.id };
   const mine: Prisma.BookingWhereInput = { ...visibleBookings(access), status: "CONFIRMED" };
   const details = { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } } satisfies Prisma.BookingInclude;
-  const [eventTypes, requests, next, leftToday, failed, me] = await Promise.all([
+  const [eventTypes, requests, gone, next, leftToday, failed, me] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
-    db.booking.findMany({ where: openRequests(access, now), include: details, orderBy: { startTime: "asc" }, take: MAX_REQUESTS + 1 }),
+    db.booking.findMany({ where: openRequests(access, now), include: details, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
+    db.booking.findMany({ where: { ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, include: details, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
     db.booking.findMany({
       where: { ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } },
       include: details,
@@ -91,17 +92,8 @@ export default async function OverviewPage() {
         </div>
       )}
 
-      {requests.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="section-title">Wartet auf deine Bestätigung</h2>
-            {requests.length > MAX_REQUESTS && <WarmLink href="/dashboard/bookings?zeit=anfragen" className="link text-sm">Alle Anfragen</WarmLink>}
-          </div>
-          <div className="card border-warn/40 p-0">
-            <DayGroups bookings={requests.slice(0, MAX_REQUESTS)} timeZone={user.timeZone} details />
-          </div>
-        </section>
-      )}
+      <OpenSection title="Wartet auf deine Bestätigung" bookings={requests} timeZone={user.timeZone} more={{ href: "/dashboard/bookings?zeit=anfragen", label: "Alle Anfragen" }} />
+      <OpenSection title="Steht nicht mehr in deinem Kalender" bookings={gone} timeZone={user.timeZone} more={{ href: "/dashboard/bookings", label: "Alle Buchungen" }} />
 
       {manager && next.length === 0 && requests.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
 
@@ -193,8 +185,26 @@ export default async function OverviewPage() {
   );
 }
 
+type Bookings = { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string };
+
+/** Termine, zu denen eine Antwort fehlt */
+function OpenSection({ title, bookings, timeZone, more }: Bookings & { title: string; more: { href: string; label: string } }) {
+  if (!bookings.length) return null;
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="section-title">{title}</h2>
+        {bookings.length > MAX_OPEN && <WarmLink href={more.href} className="link shrink-0 text-sm">{more.label}</WarmLink>}
+      </div>
+      <div className="card border-warn/40 p-0">
+        <DayGroups bookings={bookings.slice(0, MAX_OPEN)} timeZone={timeZone} details />
+      </div>
+    </section>
+  );
+}
+
 /** Eigene Termine nach Tagen, in einer gemeinsamen Karte */
-function DayGroups({ bookings, timeZone, details }: { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string; details?: boolean }) {
+function DayGroups({ bookings, timeZone, details }: Bookings & { details?: boolean }) {
   return groupBookingsByDay(bookings, timeZone).map((g) => (
     <div key={g.day} className="border-line [&+&]:border-t">
       <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>

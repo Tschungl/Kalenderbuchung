@@ -126,7 +126,32 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect(res).toEqual({ eventId: "evt-ms-1", meetUrl: null, uid: undefined });
     expect(calls).toHaveLength(2);
     expect(JSON.parse(String(calls[1].init?.body)).attendees[0].emailAddress.address).toBe("kunde@example.com");
-    await ms.cancelMicrosoftEvent(account, "evt-ms-1");
+    await ms.cancelMicrosoftEvent(account, "fam=", "evt-ms-1");
+    expect(calls.at(-1)?.url).toContain("/me/calendars/fam%3D/events/evt-ms-1/cancel");
+    await ms.cancelMicrosoftEvent(account, "primary", "evt-ms-1");
     expect(calls.at(-1)?.url).toContain("/me/events/evt-ms-1/cancel");
+  });
+
+  it("findet heraus, ob und wann ein Termin im Kalender steht", async () => {
+    const find = (calendarId = "fam=") => ms.findMicrosoftEvent(account, calendarId, "e/1");
+    const kind = () => find().then((found) => (found ? "da" : "gelöscht"), (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));
+    const missing = () => new Response("", { status: 404 });
+    answer([["/me/calendars/fam%3D/events/e%2F1?", () => Response.json({ ...from9to10, lastModifiedDateTime: "2030-03-01T08:00:00Z" })]]);
+    expect(await find()).toEqual({ start: new Date("2030-03-04T09:00:00Z"), end: new Date("2030-03-04T10:00:00Z"), changedAt: new Date("2030-03-01T08:00:00Z") });
+    answer([["/events/e%2F1?", () => Response.json({ ...from9to10, isAllDay: true })]]);
+    expect(await find("primary")).toEqual({ start: null, end: null, changedAt: null });
+    expect(calls[0].url).toContain("/me/events/e%2F1?");
+    answer([["/events/", () => Response.json({ ...from9to10, isCancelled: true })]]);
+    expect(await kind()).toBe("gelöscht");
+
+    answer([["/events/", missing], ["/me/calendars/fam%3D?", () => Response.json({ id: "fam=" })]]);
+    expect(await kind()).toBe("gelöscht");
+    answer([["/events/", missing], ["/me/calendar?", () => Response.json({ id: "haupt" })]]);
+    expect(await find("primary")).toBeNull();
+    // Der ganze Kalender ist weg: Dann hat niemand diesen Termin gelöscht
+    answer([["/events/", missing], ["/me/calendars/", missing]]);
+    expect(await kind()).toBe("calendar");
+    answer([["/events/", () => new Response("", { status: 503 })]]);
+    expect(await kind()).toBe("Störung");
   });
 });

@@ -4,7 +4,7 @@ import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashSessionToken } from "@/lib/security/sessionStore";
 import { createFixture, type Fixture } from "@/test/fixtures";
-import { MOCK_PORT } from "../../playwright.config";
+import { CRON_SECRET, MOCK_PORT } from "../../playwright.config";
 
 type CalendarEvent = { id: string; calendar: string; summary?: string; subject?: string; start: { dateTime: string }; attendees?: { email: string }[] };
 
@@ -15,12 +15,17 @@ export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   mails: (address: string, count?: number) => Promise<string[]>;
   /** Termine in allen Kalendern dieser Person oder, mit einer Kennung wie bei loginAs, eines weiteren Kontos */
   calendar: (host: User | string) => Promise<CalendarEvent[]>;
+  /** Verschiebt einen Termin im Kalender dieser Person, wie sie es selbst täte. Ohne Zeit löscht sie ihn. */
+  changeCalendar: (host: User | string, eventId: string, start?: Date) => Promise<void>;
+  /** Lässt die App in die Kalender dieser Organisation sehen, als wäre der letzte Blick lange her */
+  syncCalendars: () => Promise<void>;
   /** Eine Adresse, die es in keinem anderen Test gibt */
   address: (name: string) => string;
 };
 
 const mock = async (path: string) => (await fetch(`http://127.0.0.1:${MOCK_PORT}/_test/${path}`)).json();
 const secret = (kind: string, id: string) => `${kind}-${id}`;
+const access = (host: User | string) => secret("kalender", typeof host === "string" ? host : host.id);
 const IN_30_DAYS = () => new Date(Date.now() + 30 * 86_400_000);
 
 type Options = {
@@ -48,7 +53,13 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
         await expect.poll(async () => (await mock(`mails?an=${encodeURIComponent(address)}`)).length, { message: `Mails an ${address}` }).toBeGreaterThanOrEqual(count);
         return mock(`mails?an=${encodeURIComponent(address)}`);
       },
-      calendar: (host) => mock(`termine?zugang=${secret("kalender", typeof host === "string" ? host : host.id)}`),
+      calendar: (host) => mock(`termine?zugang=${access(host)}`),
+      changeCalendar: (host, eventId, start) => mock(`aendern?${new URLSearchParams({ zugang: access(host), termin: eventId, ...(start && { beginn: start.toISOString() }) })}`),
+      async syncCalendars() {
+        await db.booking.updateMany({ where: { organizationId: fixture.org.id }, data: { calendarCheckedAt: null } });
+        const answer = await fetch(`${baseURL}/api/cron/reminders`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
+        expect(answer.status).toBe(200);
+      },
       address: (name) => `${name}-${fixture.org.slug}@example.com`,
     });
     await fixture.remove();

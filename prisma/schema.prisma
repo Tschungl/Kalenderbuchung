@@ -314,6 +314,12 @@ model Booking {
   calendarId     String        @default("primary")
   // Kalenderweite Kennung (iCalUID), in allen Kalendern der Teilnehmer gleich
   calendarUid    String?
+  // Zuletzt nachgesehen, ob der Termin noch so im Kalender steht (siehe src/lib/calendarSync.ts)
+  calendarCheckedAt DateTime?
+  // Dort gelöscht, und der Gastgeber hat noch nicht entschieden, ob der Termin ausfällt
+  calendarGoneAt DateTime?
+  // Danach gefragt wurde er per Mail
+  calendarGoneMailedAt DateTime?
   meetingUrl     String?
   // Zoom-Meeting-ID (zum Löschen bei Absage)
   zoomMeetingId  String?

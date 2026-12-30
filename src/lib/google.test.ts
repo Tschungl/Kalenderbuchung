@@ -5,7 +5,8 @@ import { CalendarProblem } from "./calendarProblems";
 const api = vi.hoisted(() => ({
   calendarList: { list: vi.fn() },
   freebusy: { query: vi.fn() },
-  events: { list: vi.fn(), delete: vi.fn(), insert: vi.fn() },
+  calendars: { get: vi.fn() },
+  events: { get: vi.fn(), list: vi.fn(), delete: vi.fn(), insert: vi.fn() },
 }));
 vi.mock("@googleapis/calendar", () => ({
   calendar: () => api,
@@ -17,7 +18,7 @@ vi.mock("@googleapis/calendar", () => ({
   },
 }));
 vi.mock("@/lib/db", () => ({ db: {} }));
-const { cancelGoogleEvent, getGoogleBusy, listGoogleCalendars } = await import("./google");
+const { cancelGoogleEvent, findGoogleEvent, getGoogleBusy, listGoogleCalendars } = await import("./google");
 
 const account = { provider: "google", providerAccountId: "g-1", userId: "u", refresh_token: "r", access_token: null } as Account;
 const TEAM = "team@group.calendar.google.com";
@@ -116,6 +117,32 @@ describe("Google Kalender", () => {
         { id: TEAM, name: "Team", writable: true },
       ],
     });
+  });
+
+  it("findet heraus, wann ein Termin im Kalender steht", async () => {
+    api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { dateTime: "2030-01-14T11:00:00+01:00" }, end: { dateTime: "2030-01-14T11:30:00+01:00" }, updated: at(8).toISOString() } });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: at(10), end: at(10, 30), changedAt: at(8) });
+    expect(api.events.get.mock.calls[0][0]).toMatchObject({ calendarId: TEAM, eventId: "e1" });
+    // Ganztägig gemacht: ohne Uhrzeit
+    api.events.get.mockResolvedValueOnce({ data: { status: "confirmed", start: { date: "2030-01-14" }, end: { date: "2030-01-15" } } });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toEqual({ start: null, end: null, changedAt: null });
+    // Im Papierkorb
+    api.events.get.mockResolvedValueOnce({ data: { status: "cancelled" } });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toBeNull();
+  });
+
+  it("hält einen Termin nur für gelöscht, wenn es seinen Kalender noch gibt", async () => {
+    api.events.get.mockRejectedValue(failure(404, "notFound"));
+    api.calendars.get.mockResolvedValueOnce({ data: { id: TEAM } });
+    expect(await findGoogleEvent(account, TEAM, "e1")).toBeNull();
+    api.calendars.get.mockRejectedValueOnce(failure(404, "notFound"));
+    expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("calendar");
+    api.calendars.get.mockRejectedValueOnce(failure(503, "backendError"));
+    expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("Störung");
+    api.events.get.mockRejectedValue(failure(500, "backendError"));
+    expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("Störung");
+    api.events.get.mockRejectedValue(failure(401, "authError"));
+    expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("access");
   });
 
   it("ist zufrieden, wenn der Termin schon gelöscht ist, und meldet echte Fehler", async () => {

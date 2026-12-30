@@ -6,6 +6,8 @@
  * was passiert ist:
  *   /_test/mails?an=<Adresse>       verschickte Mails als Text
  *   /_test/termine?zugang=<Token>   Termine in den Kalendern dieses Kontos
+ *   /_test/aendern?zugang=<Token>&termin=<Kennung>&beginn=<Zeit>
+ *                                   verschiebt einen Termin wie die Person selbst im Kalender, ohne `beginn` löscht es ihn
  */
 const crypto = require("node:crypto");
 const http = require("node:http");
@@ -49,8 +51,16 @@ function addEvent(token, calendar, event) {
   const saved = { ...event, id, iCalUID: `${id}@example.com`, iCalUId: `${id}@example.com`, calendar };
   // Outlook schickt Zeiten in UTC ohne „Z“
   const at = ({ dateTime }) => Date.parse(/Z|[+-]\d\d:\d\d$/.test(dateTime) ? dateTime : `${dateTime}Z`);
-  eventsOf(token).set(id, { ...saved, startsAt: at(event.start), endsAt: at(event.end) });
+  eventsOf(token).set(id, { ...saved, startsAt: at(event.start), endsAt: at(event.end), changedAt: Date.now() });
   return saved;
+}
+
+/** Was die Person selbst in ihrem Kalender tut. Verschoben hat sie schon vor einer Stunde. */
+function changeEvent(token, id, start) {
+  const event = eventsOf(token).get(id);
+  if (!start) return eventsOf(token).delete(id);
+  const startsAt = Date.parse(start);
+  Object.assign(event, { startsAt, endsAt: startsAt + event.endsAt - event.startsAt, changedAt: Date.now() - HOUR });
 }
 
 async function googleApi({ url, method, token, body }) {
@@ -77,8 +87,14 @@ async function googleApi({ url, method, token, body }) {
   if (/\/events$/.test(pathname) && method === "POST") {
     return json({ ...addEvent(token, calendar, body), hangoutLink: body.conferenceData ? "https://meet.google.com/abc-defg-hij" : undefined });
   }
-  if (method === "DELETE") {
-    eventsOf(token).delete(pathname.split("/").pop());
+  const eventId = pathname.match(/\/events\/([^/]+)$/)?.[1];
+  if (eventId && method === "GET") {
+    const event = eventsOf(token).get(eventId);
+    // Gelöschte Termine liegen bei Google im Papierkorb
+    return json(event ? { status: "confirmed", start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, updated: iso(event.changedAt) } : { status: "cancelled" });
+  }
+  if (eventId && method === "DELETE") {
+    eventsOf(token).delete(eventId);
     return json({}, 204);
   }
   return json({ error: { message: `Nicht simuliert: ${method} ${pathname}` } }, 501);
@@ -102,6 +118,12 @@ async function outlookApi(url, init) {
     const event = JSON.parse(init.body);
     return json({ ...addEvent(token, calendar, event), onlineMeeting: event.isOnlineMeeting ? { joinUrl: "https://teams.microsoft.com/l/meetup-join/test" } : null });
   }
+  if (/\/events\/[^/]+$/.test(path) && method === "GET") {
+    const event = eventsOf(token).get(path.split("/").pop());
+    if (!event) return json({ error: { code: "ErrorItemNotFound" } }, 404);
+    return json({ start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, lastModifiedDateTime: iso(event.changedAt) });
+  }
+  if (path === "/calendar" || /^\/calendars\/[^/]+$/.test(path)) return json({ id: calendar });
   if (path.endsWith("/cancel")) {
     eventsOf(token).delete(path.split("/").at(-2));
     return json({}, 204);
@@ -253,9 +275,9 @@ https.request = function (first, second, third) {
 // ---------- Mails ----------
 
 const mails = [];
-/** Macht aus dem übertragenen Text wieder lesbaren (Umlaute, umbrochene Zeilen) */
+/** Macht aus dem übertragenen Text wieder lesbaren (doppelte Punkte am Zeilenanfang, Umlaute, umbrochene Zeilen) */
 const readable = (raw) =>
-  Buffer.from(raw.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString();
+  Buffer.from(raw.replace(/\r\n\.\./g, "\r\n.").replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString();
 
 net
   .createServer((socket) => {
@@ -297,6 +319,7 @@ http
     let answer;
     if (pathname === "/_test/mails") answer = json(mails.filter((m) => m.to.includes(searchParams.get("an")?.toLowerCase())).map((m) => m.text));
     else if (pathname === "/_test/termine") answer = json([...eventsOf(searchParams.get("zugang")).values()]);
+    else if (pathname === "/_test/aendern") answer = json(changeEvent(searchParams.get("zugang"), searchParams.get("termin"), searchParams.get("beginn")) ?? null);
     else {
       const text = Buffer.concat(chunks).toString();
       answer = await googleApi({
