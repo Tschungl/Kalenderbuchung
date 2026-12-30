@@ -19,6 +19,9 @@ export function Confirmation({
   embed?: boolean;
 }) {
   const tx = useTexts();
+  const names = result.guestNames.join(", ");
+  const invited = names ? tx.invitationSentTo(names) : tx.invitationSent;
+  const mailed = names ? tx.mailSentTo(names) : tx.mailSent;
   // Meist ist diese Seite dann schon auf dem Weg dorthin. Eingebettet ohne aktuelles embed.js bleibt sie stehen.
   const onward = result.continueAt && (
     <p className="mt-6">
@@ -44,9 +47,7 @@ export function Confirmation({
         <Icon name="check" className="h-7 w-7" pathClassName="check-draw" />
       </span>
       <h2 className="mt-5 text-2xl font-bold">{rescheduled ? tx.moved : tx.booked}</h2>
-      <p className="mt-2 text-soft">
-        {result.guestNames.length ? tx.invitationSentTo(result.guestNames.join(", ")) : tx.invitationSent}
-      </p>
+      {(!result.group || result.group.mailed) && <p className="mt-2 text-soft">{result.group ? mailed : invited}</p>}
       {text && <LinkedText className="mt-4">{text}</LinkedText>}
       {onward}
       {result.note && <div className="mt-6"><HostNote>{result.note}</HostNote></div>}

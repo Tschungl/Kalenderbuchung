@@ -12,12 +12,15 @@ export function IntakeFields({
   questions,
   onChange,
   assistantReady,
+  onlyForm,
 }: {
   intake: IntakeConfig;
   enabled: boolean;
   questions: IntakeQuestion[];
   onChange: (change: { enabled?: boolean; questions?: IntakeQuestion[] }) => void;
   assistantReady: boolean;
+  /** Im Chat lassen sich die Fragen hier nicht stellen */
+  onlyForm: boolean;
 }) {
   const [mode, setMode] = useState(intake.mode);
   const choice = (value: IntakeConfig["mode"], label: string, hint: string) => (
@@ -40,7 +43,7 @@ export function IntakeFields({
       />
       <div hidden={!enabled} className="space-y-5">
         <IntakeEditor questions={questions} onChange={(next) => onChange({ questions: next })} />
-        <fieldset>
+        <fieldset hidden={onlyForm}>
           <legend className="label">Wo werden die Fragen gestellt?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {choice("form", "Im Formular", "Kunden füllen sie zusammen mit Name und E-Mail aus.")}
@@ -50,7 +53,7 @@ export function IntakeFields({
             <p className="hint">Der Assistent ist auf diesem Server noch nicht eingerichtet. Bis dahin stehen die Fragen im Formular.</p>
           )}
         </fieldset>
-        <div hidden={mode !== "chat"}>
+        <div hidden={onlyForm || mode !== "chat"}>
           <label className="label" htmlFor="intake_intro">
             Einleitung über dem Chat <span className="font-normal text-muted">(optional)</span>
           </label>

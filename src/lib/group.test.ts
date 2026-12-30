@@ -10,6 +10,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 describe.skipIf(!hasDb)("Gruppentermine buchen", async () => {
   const { db } = await import("@/lib/db");
+  const { bookedResult } = await import("./bookedResult");
   const { cancelBooking, createBooking, rescheduleBooking } = await import("./booking");
   const { getOffers, getStartTimes, loadEventTypeById } = await import("./slots");
   const { createFixture, inDays } = await import("@/test/fixtures");
@@ -65,6 +66,15 @@ describe.skipIf(!hasDb)("Gruppentermine buchen", async () => {
     expect(second.manageToken).not.toBe(first.manageToken);
     // Der Gastgeber erfährt bei jeder Buchung, wie voll es ist
     expect(mailsTo(f.hosts[0].email).map((m) => /Plätze: .*/.exec(m.text)?.[0])).toEqual(["Plätze: 1 von 3 belegt", "Plätze: 2 von 3 belegt"]);
+  });
+
+  it("kündigt nur dann eine E-Mail an, wenn auch eine kommt", async () => {
+    const booking = await book(await course(), "Anna");
+    expect(bookedResult(booking).group).toEqual({ mailed: false });
+    vi.stubEnv("SMTP_HOST", "mail.example.com");
+    expect(bookedResult(booking).group).toEqual({ mailed: true });
+    vi.unstubAllEnvs();
+    expect(bookedResult(await book(await course({ seats: 1 }), "Bernd", { start: inDays(5, "10:00") })).group).toBeUndefined();
   });
 
   it("verrät Kunden nichts voneinander", async () => {

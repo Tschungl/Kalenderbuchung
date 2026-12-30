@@ -9,8 +9,15 @@ const CHUNK_DAYS = 42;
 /** So lange gelten geladene Zeiten; wer danach zurückkehrt (anderer Tab, langes Ausfüllen), bekommt neue */
 const RELOAD_AFTER_MS = 5 * 60_000;
 
-/** Startzeiten in Minuten seit 1970, jeweils mit der Zahl der längeren Termine, die dann auch noch passen */
-export type Times = Map<number, number>;
+/** Was zu einer Startzeit bekannt ist */
+type Fit = {
+  /** So viele der längeren Termine passen dann auch noch */
+  longer: number;
+  /** Freie Plätze, nur bei Gruppen */
+  seats?: number;
+};
+/** Alle bekannten Startzeiten */
+export type Times = Map<number, Fit>;
 /** loadedAt = Stand der Zeiten, danach richten sich auch „heute“ und der letzte buchbare Tag */
 type State = { times: Times; coveredTo: number; loadedAt: number; failed: boolean };
 
@@ -26,7 +33,7 @@ export type TimesQuery = {
   group?: string;
 };
 
-const readTimes = ({ starts, longer }: StartTimes): Times => new Map(starts.map((start, i) => [start, longer ? Number(longer[i]) : 0]));
+const readTimes = ({ starts, longer, seats }: StartTimes): Times => new Map(starts.map((start, i) => [start, { longer: longer ? Number(longer[i]) : 0, seats: seats?.[i] }]));
 
 /**
  * Lädt freie Startzeiten blockweise (6 Wochen). Der erste Block kommt schon mit der Seite,

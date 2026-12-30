@@ -7,19 +7,20 @@ import { durationsOf } from "@/lib/bookable";
 import { nowMs } from "@/lib/clock";
 import { ANYONE, asksLanguage, enterableTypes, findContact, hostsFor, suggestedTimes } from "@/lib/entry";
 import { askedQuestions } from "@/lib/intake";
+import { instantSchema } from "@/lib/validation";
 import { storable } from "@/lib/security/input";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 import { initialStartTimes, loadEventTypeForTeam } from "@/lib/slots";
 
 export const metadata = { title: "Termin eintragen" };
 
-type Search = { /** Kürzel des Meeting-Typs */ typ?: string | string[]; /** Gewählter Gastgeber */ bei?: string | string[]; /** Eintrag eines Kunden, der schon einmal da war */ kunde?: string | string[] };
+type Search = { /** Kürzel des Meeting-Typs */ typ?: string | string[]; /** Gewählter Gastgeber */ bei?: string | string[]; /** Eintrag eines Kunden, der schon einmal da war */ kunde?: string | string[]; /** Schon gewählte Zeit, z.B. eines Gruppentermins */ start?: string | string[] };
 const first = (value?: string | string[]) => storable([value].flat()[0] ?? "");
 
 export default async function EntryPage({ searchParams }: { searchParams: Promise<Search> }) {
   const ctx = await requireMember();
   const { org, user, membership } = ctx;
-  const { typ, bei, kunde } = await searchParams;
+  const { typ, bei, kunde, start } = await searchParams;
   const [types, contact] = await Promise.all([enterableTypes(org.id, user.id, membership.role), first(kunde) ? findContact(accessOf(ctx), first(kunde)) : null]);
   // Wer schon da war, kommt meistens für dasselbe
   const chosen = [first(typ), contact?.booking.eventType.slug].flatMap((slug) => types.find((t) => t.slug === slug) ?? [])[0] ?? types[0];
@@ -28,6 +29,8 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
   const hosts = et?.mode === "ROUND_ROBIN" && allowed.length > 1 ? et.hosts : [];
   const host = hosts.find((h) => h.userId === first(bei))?.userId;
   const times = et && suggestedTimes(et, allowed, host);
+  const now = nowMs();
+  const picked = instantSchema.safeParse(first(start)).data?.getTime();
   return (
     <div className="space-y-8">
       <div>
@@ -54,7 +57,8 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
             durations={durationsOf(et)}
             durationMin={et.durationMin}
             initial={initialStartTimes(times)}
-            rendered={{ now: nowMs(), timeZone: user.timeZone }}
+            picked={picked && picked > now ? picked : undefined}
+            rendered={{ now, timeZone: user.timeZone }}
           />
         </EntryForm>
       ) : (

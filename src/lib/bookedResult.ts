@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { calendarLinks } from "@/lib/calendarLinks";
 import { changeDeadline } from "@/lib/deadline";
+import { mailEnabled } from "@/lib/mail";
 
 /** Was die Buchungsseite nach dem Buchen oder Verschieben anzeigt */
 export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { eventType: true; organization: true; attendees: true } }>) {
@@ -9,6 +10,8 @@ export function bookedResult(booking: Prisma.BookingGetPayload<{ include: { even
   return {
     id: booking.id,
     pending,
+    /** Ein Platz in einem Gruppentermin. Dazu lädt der Kalender nicht ein, sonst sähen sich alle Kunden gegenseitig. */
+    group: booking.groupId ? { mailed: mailEnabled() } : undefined,
     /** Der bisherige Termin gilt, bis die neue Zeit bestätigt ist */
     keepsOldTime: pending && !!booking.rescheduledFromId,
     start: booking.startTime.toISOString(),

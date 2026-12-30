@@ -19,7 +19,7 @@ describe.skipIf(!hasDb)("Termine selbst eintragen", async () => {
   const { bookingsWhere } = await import("./bookingFilter");
   const { eraseCustomer } = await import("./customerData");
   const { findCustomer, listCustomers } = await import("./customers");
-  const { hostsFor, enterableTypes } = await import("./entry");
+  const { hostsFor, enterableTypes, joinPath } = await import("./entry");
   const { sendFollowUps } = await import("./reminders");
   const { resetRateLimits } = await import("./security/rateLimit");
   const { enterBookingFromDashboard, moveBookingFromDashboard } = await import("@/app/dashboard/actions");
@@ -68,7 +68,7 @@ describe.skipIf(!hasDb)("Termine selbst eintragen", async () => {
     try {
       return { error: (await action(null, form))?.message };
     } catch (err) {
-      const id = /bookings\?(?:eingetragen|verschoben)=(\w+)/.exec((err as { digest?: string }).digest ?? "")?.[1];
+      const id = /bookings(?:\/gruppe\/\w+)?\?(?:eingetragen|verschoben)=(\w+)/.exec((err as { digest?: string }).digest ?? "")?.[1];
       if (!id) throw err;
       return { booking: await db.booking.findUniqueOrThrow({ where: { id }, include: BOOKING_DETAILS }) };
     }
@@ -136,6 +136,44 @@ describe.skipIf(!hasDb)("Termine selbst eintragen", async () => {
     const second = (await enter(anna, slug, inDays(3, "10:00"))).booking!.hostId;
     expect([first, second].sort()).toEqual([anna.id, ben.id].sort());
     expect((await enter(anna, slug, inDays(3, "10:00"))).error).toBe("Zu dieser Zeit hat niemand Zeit. Wähle eine andere.");
+  });
+
+  it("trägt in einen Kurs ein, solange Plätze frei sind", async () => {
+    const et = await f.eventType({ title: "Yoga", seats: 2, active: false, maxPerDay: 1 });
+    const start = inDays(4, "10:00");
+    const { booking: kim } = await enter(anna, et.slug, start);
+    const { booking: alex } = await enter(anna, et.slug, start, { name: "Alex", email: "alex@example.com" });
+    expect(kim!.groupId).toBeTruthy();
+    expect(alex!.groupId).toBe(kim!.groupId);
+    expect(google.createGoogleEvent).toHaveBeenCalledTimes(1);
+    expect(await enter(anna, et.slug, start, { name: "Toni" })).toEqual({ error: "Zu dieser Zeit sind alle 2 Plätze belegt. Wähle eine andere." });
+    // Kurz danach läuft der Kurs noch, einen zweiten kann dieselbe Person nicht halten
+    expect((await enter(anna, et.slug, inDays(4, "10:15"), { name: "Toni" })).error).toContain("Du hast zu dieser Zeit schon etwas vor.");
+  });
+
+  it("führt vom Kurs zum Eintragen bei genau dieser Person", async () => {
+    const start = inDays(4, "10:00");
+    const [round, solo, both] = [{ mode: "ROUND_ROBIN" as const, slug: "kurs", hosts: [{ userId: anna.id }, { userId: ben.id }] }, { mode: "SINGLE" as const, slug: "kurs", hosts: [{ userId: ben.id }] }, { mode: "COLLECTIVE" as const, slug: "kurs", hosts: [{ userId: anna.id }, { userId: ben.id }] }];
+    const at = (hostId: string) => ({ hostId, startTime: start });
+    const path = `/dashboard/bookings/neu?typ=kurs&start=${encodeURIComponent(start.toISOString())}`;
+    expect(joinPath(round, at(ben.id), anna.id, "OWNER")).toBe(`${path}&bei=${ben.id}`);
+    expect(joinPath(round, at(ben.id), ben.id, "MEMBER")).toBe(`${path}&bei=${ben.id}`);
+    expect(joinPath(round, at(anna.id), ben.id, "MEMBER")).toBeNull();
+    expect(joinPath(both, at(anna.id), ben.id, "MEMBER")).toBe(path);
+    // Cem vertritt Ben: Das Team kommt an den Termin, ohne eine Person zu wählen
+    expect(joinPath(solo, at(cem.id), anna.id, "OWNER")).toBe(path);
+    expect(joinPath(round, at(cem.id), anna.id, "OWNER")).toBe(path);
+    expect(joinPath(round, at(cem.id), ben.id, "MEMBER")).toBeNull();
+    expect(joinPath(solo, at(cem.id), cem.id, "MEMBER")).toBeNull();
+
+    const et = await f.eventType({ mode: "ROUND_ROBIN", seats: 3 });
+    const { booking } = await enter(anna, et.slug, start, { bei: ben.id });
+    const { booking: next } = await enter(ben, et.slug, start, { name: "Alex", bei: ben.id });
+    expect(next).toMatchObject({ hostId: ben.id, groupId: booking!.groupId });
+    // Cem fängt zur selben Zeit seinen eigenen Kurs an
+    const { booking: other } = await enter(cem, et.slug, start, { name: "Toni", bei: cem.id });
+    expect(other!.hostId).toBe(cem.id);
+    expect(other!.groupId).not.toBe(booking!.groupId);
   });
 
   it("lässt Mitglieder nur für sich selbst eintragen", async () => {

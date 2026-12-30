@@ -22,6 +22,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 **Meeting-Typen und Teams**
 - Pro Meeting-Typ einstellbar: Dauer, Puffer, Vorlauf, Zeitraster, Ort, Gäste und höchstens so viele Termine pro Tag und Woche
 - **Kunden wählen die Dauer:** auf Wunsch stehen bis zu acht Längen zur Wahl. Zu jeder erscheinen sofort die passenden Zeiten, ein Link kann eine davon vorauswählen.
+- **Gruppentermine:** Mehrere Kunden buchen denselben Termin, zum Beispiel einen Kurs mit zehn Plätzen. Freie Plätze stehen auf Wunsch bei jeder Zeit. Im Kalender gibt es dafür einen Eintrag, und Kunden erfahren nicht, wer noch kommt. Die Teilnehmerliste zeigt alle auf einen Blick, von dort lässt sich allen schreiben oder der Termin für alle verschieben, übergeben und absagen.
 - **Nur zu bestimmten Zeiten:** eigene Wochentage und Uhrzeiten pro Meeting-Typ, auf Wunsch auch außerhalb der Arbeitszeit der Gastgeber. Laufend buchbar oder nur in einem festen Zeitraum, zum Beispiel für eine Messe.
 - Öffentlich, nur über den Link erreichbar oder pausiert
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
@@ -135,6 +136,7 @@ Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeic
 
 - **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Telefonnummer, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
 - **Nachricht nach dem Termin:** Für Werbung ist in Deutschland eine ausdrückliche Zustimmung nötig, auch für die Bitte um eine Bewertung. Das Kästchen dafür ist nie vorausgewählt, die Antwort steht an der Buchung und in der Auskunft. Zurücknehmen lässt sie sich über den Link in der Bestätigung. „Alle Kunden“ ist nur für Nachrichten gedacht, die zum Termin selbst gehören.
+- **Gruppentermine:** Kunden sehen höchstens, wie viele Plätze frei sind. Der Kalendereintrag enthält keine Namen und lädt nur die Gastgeber ein, der Termin für den eigenen Kalender hängt an der Bestätigung.
 - **Weiterleitung nach der Buchung:** Die nächste Seite erfährt nichts über Kunde oder Termin.
 - **Buchungsseiten** setzen keine Cookies, laden nichts von fremden Servern und zählen keine Besuche. Cookies gibt es nur für die Anmeldung im Dashboard.
 - **Auskunft und Löschen:** Unter „Kunden“ laden Inhaber und Admins alles über eine Person als Text herunter oder löschen es. Das geht erst, wenn kein Termin mit ihr mehr ansteht.
@@ -238,8 +240,8 @@ Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: 
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern, eigenen Fragen (`questions`), wählbaren Längen (`durations`) und festem Zeitraum (`bookableFrom`, `bookableUntil`) |
-| GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) für die übliche Dauer, mit `durationMin=60` für eine andere wählbare |
+| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern, eigenen Fragen (`questions`), wählbaren Längen (`durations`), Plätzen pro Termin (`seats`, ab 2 ein Gruppentermin) und festem Zeitraum (`bookableFrom`, `bookableUntil`) |
+| GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) für die übliche Dauer, mit `durationMin=60` für eine andere wählbare. Bei Gruppen steht bei jeder Zeit `seatsLeft` |
 | GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
 | POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `durationMin`, `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`, `followUpAllowed`) |
 | GET | `/api/v1/bookings/:id` | Eine Buchung |
@@ -254,6 +256,8 @@ Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting
 
 In `attendees` steht die Telefonnummer als `phone`, wenn sie bekannt ist. `email` ist `null`, wenn das Team einen Termin für jemanden ohne Adresse eingetragen hat.
 
+Bei Gruppenterminen hat jeder Kunde eine eigene Buchung, und jede Person in `attendees` belegt einen Platz. Welche Buchungen zusammengehören, steht in `groupId`. Über die Schnittstelle lässt sich immer nur eine davon absagen oder verschieben, für die anderen bleibt der Termin bestehen.
+
 `followUpAllowed: true` heißt, dass der Kunde einer Nachricht nach dem Termin zugestimmt hat. Ohne die Angabe bekommt er keine, wenn der Meeting-Typ nach Zustimmung fragt.
 
 Sprachen sind `de` und `en`. Bei einem Meeting-Typ heißt `language: null`, dass der Browser des Kunden entscheidet.
@@ -266,6 +270,8 @@ Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
 
 Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich. Dieselbe Buchung bleibt es auch, wenn jemand sie im Team übergibt: `booking.reassigned` nennt in `hostId` die neue und in `previousHostId` die bisherige Person. `booking.no_show` kommt, wenn jemand den Kunden als nicht erschienen vermerkt (`noShow: true`) oder das zurücknimmt (`noShow: false`).
+
+Ändert jemand einen Gruppentermin für alle, kommt das Ereignis für jede Buchung einmal, alle mit derselben `groupId`.
 
 ## Aufbau
 
@@ -294,6 +300,8 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
 | `src/lib/entry.ts` | Termine, die das Team selbst einträgt oder verschiebt |
 | `src/lib/handover.ts` | Termine im Team übergeben |
+| `src/lib/group.ts`, `src/lib/groupActions.ts`, `src/lib/seats.ts` | Gruppentermine: wer zusammengehört, freie Plätze, für alle absagen und verschieben |
+| `src/lib/appointments.ts` | Termine für Listen, ein Gruppentermin steht nur einmal da |
 | `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
 | `src/lib/calendarLinks.ts` | Links und Datei für den Kalender des Kunden |

@@ -43,6 +43,8 @@ export type BookingCardProps = {
     /** Alle Längen, die zur Wahl stehen, aufsteigend */
     durations: number[];
     maxGuests: number;
+    /** Mehrere Kunden buchen denselben Termin. Die Plätze fehlen, wenn Kunden sie nicht sehen sollen. */
+    group: { seats: number | null } | null;
     period: BookablePeriod | null;
     maxDaysAhead: number;
     locationType: LocationType;
@@ -68,7 +70,7 @@ export type BookingCardProps = {
   reschedule?: RescheduleInfo;
 };
 
-type Picked = { start: number; timeZone: string; duration: number };
+type Picked = { start: number; timeZone: string; duration: number; /** Freie Plätze, soweit bekannt */ seats?: number };
 
 const LOCATION_ICON: Partial<Record<LocationType, IconName>> = { IN_PERSON: "pin", PHONE: "phone", CUSTOM_LINK: "link" };
 
@@ -127,7 +129,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
     if (!picked) return null;
     const { start, timeZone } = picked;
     if (reschedule) {
-      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} onBack={chooseOtherTime} onDone={finish} />;
+      return <RescheduleConfirm token={reschedule.token} start={start} pending={reschedule.pending} asRequest={asRequest} group={!!event.group} onBack={chooseOtherTime} onDone={finish} />;
     }
     if (intake) {
       return (
@@ -163,6 +165,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
               {tx.location[event.locationType]}
               {event.place && <span className="block font-normal [overflow-wrap:anywhere]">{event.place}</span>}
             </Fact>
+            {event.group && <Fact icon="people">{tx.groupOf(event.group.seats)}</Fact>}
             {event.hostNames.length > 0 && <Fact icon="user">{event.hostNames.join(", ")}</Fact>}
             {asRequest && !done && <Fact icon="check">{tx.confirmedByHost}</Fact>}
           </ul>
@@ -204,7 +207,7 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
               initial={initial}
               rendered={rendered}
               reloadSignal={reloads}
-              onPick={(start, timeZone) => pick({ start, timeZone, duration })}
+              onPick={(start, timeZone, seats) => pick({ start, timeZone, duration, seats })}
             />
           </Suspense>
           {negotiationEnabled && !reschedule && (
@@ -226,7 +229,8 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
                 start={formTime.start}
                 duration={formTime.duration}
                 timeZone={formTime.timeZone}
-                maxGuests={event.maxGuests}
+                maxGuests={Math.min(event.maxGuests, (formTime.seats ?? Infinity) - 1)}
+                group={!!event.group}
                 questions={questions}
                 followUpFrom={followUpFrom}
                 privacyUrl={org.privacyUrl}

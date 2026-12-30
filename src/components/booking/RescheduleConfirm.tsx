@@ -11,6 +11,7 @@ export function RescheduleConfirm({
   start,
   pending,
   asRequest,
+  group,
   onBack,
   onDone,
 }: {
@@ -20,6 +21,8 @@ export function RescheduleConfirm({
   pending: boolean;
   /** Ein Gastgeber muss der neuen Zeit zustimmen */
   asRequest?: boolean;
+  /** Zum selben Termin kommen auch andere Kunden */
+  group?: boolean;
   onBack: (taken: boolean) => void;
   onDone: (result: Booked) => void;
 }) {
@@ -29,7 +32,7 @@ export function RescheduleConfirm({
     ? { ...tx.move.request, text: tx.waitForConfirmation, busy: tx.sending }
     : asRequest
       ? { ...tx.move.asRequest, text: `${tx.waitForConfirmation} ${tx.oldTimeStands}`, busy: tx.sending }
-      : tx.move.booking;
+      : { ...tx.move.booking, ...(group && tx.move.group) };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; taken: boolean } | null>(null);
 

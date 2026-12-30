@@ -113,7 +113,7 @@ describe.skipIf(!hasDb)("Gruppentermine als Ganzes", async () => {
     const { et, bookings, id } = await group();
     await db.reminderLog.create({ data: { bookingId: bookings[0].id, offsetMin: 60 } });
     await db.webhook.update({ where: { id: hook }, data: { active: true } });
-    expect(await submit(actions.moveBookingFromDashboard, { id, start: other.toISOString() })).toBe(`/dashboard/bookings/gruppe/${id}?verschoben=1`);
+    expect(await submit(actions.moveBookingFromDashboard, { id, start: other.toISOString() })).toBe(`/dashboard/bookings/gruppe/${id}?verschoben=${id}`);
     const now = await stored(id);
     expect(now.map((b) => [b.id, b.manageToken, b.googleEventId, b.status])).toEqual(bookings.map((b) => [b.id, b.manageToken, b.googleEventId, "CONFIRMED"]));
     expect(now.every((b) => b.startTime.getTime() === other.getTime() && b.endTime.getTime() === other.getTime() + 30 * MIN && !b.calendarBusyUntil)).toBe(true);

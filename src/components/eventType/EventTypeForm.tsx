@@ -14,11 +14,13 @@ import type { FollowUp } from "@/lib/followUp";
 import type { ActionState } from "@/lib/formAction";
 import type { IntakeConfig } from "@/lib/intake";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
+import { isGroup } from "@/lib/seats";
 import { slugify } from "@/lib/slug";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { AfterBookingFields, FollowUpFields } from "./AfterBookingFields";
 import { AssistantFields } from "./AssistantFields";
 import { DurationFields } from "./DurationFields";
+import { GroupFields } from "./GroupFields";
 import { HostPicker, type Host, type Member } from "./HostPicker";
 import { newQuestion } from "./IntakeEditor";
 import { IntakeFields } from "./IntakeFields";
@@ -29,7 +31,7 @@ export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
-  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl"
+  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl" | "seats" | "showSeats"
 > & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules; followUp: FollowUp };
 
 const BREAKS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -64,6 +66,8 @@ export function EventTypeForm({
   assistantReady: boolean;
 }) {
   const [title, setTitle] = useState(et.title);
+  // Bestätigung, wählbare Dauer und der KI-Assistent gehen nur mit einzelnen Kunden, siehe parseEventTypeForm
+  const [group, setGroup] = useState(isGroup(et));
   const [asks, setAsks] = useState({ enabled: et.intake.enabled, questions: et.intake.questions });
   const asksPhone = asks.enabled && asks.questions.some((q) => q.kind === "phone");
   const askPhone = () =>
@@ -82,7 +86,8 @@ export function EventTypeForm({
           <label className="label" htmlFor="description">Beschreibung <span className="font-normal text-muted">(optional)</span></label>
           <textarea className="input" id="description" name="description" rows={3} maxLength={5000} defaultValue={et.description ?? ""} placeholder="Worum geht es, und was sollte man mitbringen?" />
         </div>
-        <DurationFields durationMin={et.durationMin} moreDurations={et.moreDurations} />
+        <GroupFields group={group} onChange={setGroup} seats={et.seats} showSeats={et.showSeats} />
+        <DurationFields durationMin={et.durationMin} moreDurations={et.moreDurations} fixed={group} />
         <div>
           <label className="label" htmlFor="slug">Adresse</label>
           <div className="flex flex-wrap items-center gap-x-1 gap-y-2 text-sm text-muted">
@@ -130,7 +135,7 @@ export function EventTypeForm({
 
       <Section title="Gastgeber" text="Wer die Termine annimmt. Freie Zeiten kommen aus den Kalendern dieser Personen.">
         <HostPicker members={members} mode={et.mode} hosts={et.hosts} />
-        <div className="border-t border-line pt-5">
+        <div hidden={group} className="border-t border-line pt-5">
           <Switch
             name="requiresConfirmation"
             label="Jeden Termin erst bestätigen"
@@ -181,7 +186,7 @@ export function EventTypeForm({
       </Section>
 
       <Section title="Buchungsformular" text="Was Kunden beim Buchen angeben. Nach Name und E-Mail wird immer gefragt.">
-        <IntakeFields intake={et.intake} {...asks} onChange={(change) => setAsks((now) => ({ ...now, ...change }))} assistantReady={assistantReady} />
+        <IntakeFields intake={et.intake} {...asks} onChange={(change) => setAsks((now) => ({ ...now, ...change }))} assistantReady={assistantReady} onlyForm={group} />
         <div className="border-t border-line pt-5">
           <label className="label" htmlFor="maxGuests">Kunden dürfen mitbringen</label>
           <Select id="maxGuests" name="maxGuests" defaultValue={et.maxGuests} className="sm:w-64">
@@ -197,14 +202,16 @@ export function EventTypeForm({
         </div>
       </Section>
 
-      <Section title="KI-Assistent" text="Hilft Kunden im Chat, wenn keine freie Zeit passt.">
-        {!assistantReady && (
-          <p className="rounded-lg bg-warn-wash px-3 py-2 text-sm text-warn">
-            Der Assistent ist auf diesem Server noch nicht eingerichtet. Bis dahin buchen Kunden ohne Chat, deine Angaben hier bleiben gespeichert.
-          </p>
-        )}
-        <AssistantFields rules={et.negotiation} />
-      </Section>
+      <div hidden={group}>
+        <Section title="KI-Assistent" text="Hilft Kunden im Chat, wenn keine freie Zeit passt.">
+          {!assistantReady && (
+            <p className="rounded-lg bg-warn-wash px-3 py-2 text-sm text-warn">
+              Der Assistent ist auf diesem Server noch nicht eingerichtet. Bis dahin buchen Kunden ohne Chat, deine Angaben hier bleiben gespeichert.
+            </p>
+          )}
+          <AssistantFields rules={et.negotiation} unused={group} />
+        </Section>
+      </div>
 
       <SaveBar>
         <SubmitButton busy="Wird gespeichert…">{et.slug ? "Änderungen speichern" : "Meeting-Typ anlegen"}</SubmitButton>

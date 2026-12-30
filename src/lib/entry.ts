@@ -52,6 +52,17 @@ export async function enterableTypes(organizationId: string, userId: string, rol
   return types.filter((et) => hostsFor(et, userId, role).length > 0);
 }
 
+/** Seite, um jemanden in diesen Gruppentermin einzutragen. null = nicht erlaubt */
+export function joinPath(et: Team & { slug: string }, session: { hostId: string; startTime: Date }, userId: string, role: string) {
+  const allowed = hostsFor(et, userId, role);
+  const own = allowed.includes(session.hostId);
+  // Wer nur für sich selbst eintragen darf, kommt an den Termin einer Vertretung nicht heran
+  if (!allowed.length || (!own && allowed.length < everyone(et).length)) return null;
+  const query = new URLSearchParams({ typ: et.slug, start: session.startTime.toISOString() });
+  if (own && et.mode === "ROUND_ROBIN") query.set("bei", session.hostId);
+  return `/dashboard/bookings/neu?${query}`;
+}
+
 /** Der Meeting-Typ mit den Gastgebern, unter denen gewählt wird. `hostId` wählt einen davon. null = nicht erlaubt */
 function forHosts(et: LoadedEventType, allowed: string[], hostId?: string): LoadedEventType | null {
   const chosen = hostId ? allowed.filter((id) => id === hostId) : allowed;

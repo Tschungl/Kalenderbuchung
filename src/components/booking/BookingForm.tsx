@@ -21,6 +21,7 @@ export function BookingForm({
   duration,
   timeZone,
   maxGuests,
+  group,
   questions,
   followUpFrom,
   privacyUrl,
@@ -34,6 +35,8 @@ export function BookingForm({
   duration: number;
   timeZone: string;
   maxGuests: number;
+  /** Zum selben Termin kommen auch andere Kunden */
+  group?: boolean;
   questions: IntakeQuestion[];
   /** Name der Firma, die nach dem Termin schreiben möchte. Fehlt, wenn sie nicht danach fragt. */
   followUpFrom?: string;
@@ -52,6 +55,11 @@ export function BookingForm({
   const error = failed?.start === start && failed.duration === duration ? failed : null;
 
   const updateGuest = (id: number, change: Partial<Guest>) => setGuests((all) => all.map((g) => (g.id === id ? { ...g, ...change } : g)));
+  function removeGuest(id: number) {
+    setGuests((all) => all.filter((g) => g.id !== id));
+    // Reichten die Plätze einer Gruppe nicht, klappt es zu weniger vielleicht doch
+    setFailed(null);
+  }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -102,7 +110,8 @@ export function BookingForm({
           </label>
           <textarea className="input" id="notes" name="notes" rows={3} maxLength={2000} />
         </div>
-        {maxGuests > 0 && (
+        {/* Wer Personen einträgt und dann eine vollere Zeit wählt, muss sie weiter sehen */}
+        {(maxGuests > 0 || guests.length > 0) && (
           <fieldset className="space-y-2">
             {guests.length > 0 && <legend className="label">{tx.inviteColleagues}</legend>}
             {guests.map((g, i) => (
@@ -123,7 +132,7 @@ export function BookingForm({
                   value={g.email}
                   onChange={(e) => updateGuest(g.id, { email: e.target.value })}
                 />
-                <button type="button" className="btn-icon" aria-label={tx.removeColleague(i + 1)} onClick={() => setGuests((all) => all.filter((x) => x.id !== g.id))}>
+                <button type="button" className="btn-icon" aria-label={tx.removeColleague(i + 1)} onClick={() => removeGuest(g.id)}>
                   <Icon name="close" className="h-4 w-4" />
                 </button>
               </div>
@@ -134,7 +143,7 @@ export function BookingForm({
                 {guests.length ? tx.anotherPerson : tx.inviteColleagues}
               </button>
             )}
-            {guests.length > 0 && <p className="text-xs text-muted">{tx.colleaguesNote}</p>}
+            {guests.length > 0 && <p className="text-xs text-muted">{group ? tx.placeForEach : tx.colleaguesNote}</p>}
           </fieldset>
         )}
         {followUpFrom && <FollowUpConsent org={followUpFrom} />}

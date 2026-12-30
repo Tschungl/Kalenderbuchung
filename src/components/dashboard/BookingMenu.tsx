@@ -33,6 +33,8 @@ const MOVE = { seat: "Umbuchen", group: "Für alle verschieben" };
 const CANCEL = { seat: "Platz absagen", group: "Für alle absagen" };
 
 export function BookingMenu({ id, label, scope, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
+  // Wer nur zusehen darf, hat bei manchen Terminen nichts zur Auswahl
+  if (![meetingUrl, email, phone, manageUrl, nextUrl, moveUrl].some(Boolean) && missed === undefined) return null;
   return (
     <Menu label={`Weitere Aktionen: ${label}`}>
       {meetingUrl && (

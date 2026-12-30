@@ -5,8 +5,8 @@ import { MAX_DURATION_MIN } from "@/lib/availability";
 const USUAL = [15, 30, 45, 60, 90];
 const CHOICES = [15, 20, 30, 45, 60, 75, 90, 120, 180, 240];
 
-/** Dauer eines Termins, auf Wunsch mit weiteren Längen, unter denen Kunden wählen */
-export function DurationFields({ durationMin, moreDurations }: { durationMin: number; moreDurations: number[] }) {
+/** Dauer eines Termins, auf Wunsch mit weiteren Längen, unter denen Kunden wählen. `fixed`: Bei Gruppen ist sie für alle gleich. */
+export function DurationFields({ durationMin, moreDurations, fixed }: { durationMin: number; moreDurations: number[]; fixed: boolean }) {
   const [duration, setDuration] = useState(String(durationMin));
   const [choose, setChoose] = useState(moreDurations.length > 0);
   const [more, setMore] = useState(moreDurations);
@@ -33,14 +33,16 @@ export function DurationFields({ durationMin, moreDurations }: { durationMin: nu
           </label>
         </div>
       </fieldset>
-      <Switch
-        name="chooseDuration"
-        label="Kunden wählen die Dauer selbst"
-        hint="Auf der Buchungsseite stehen dann mehrere Längen zur Wahl."
-        checked={choose}
-        onChange={(e) => setChoose(e.target.checked)}
-      />
-      {choose && (
+      {!fixed && (
+        <Switch
+          name="chooseDuration"
+          label="Kunden wählen die Dauer selbst"
+          hint="Auf der Buchungsseite stehen dann mehrere Längen zur Wahl."
+          checked={choose}
+          onChange={(e) => setChoose(e.target.checked)}
+        />
+      )}
+      {choose && !fixed && (
         <fieldset>
           <legend className="label">Zur Wahl stehen</legend>
           <div className="flex flex-wrap gap-2">

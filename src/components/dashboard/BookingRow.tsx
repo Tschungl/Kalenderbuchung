@@ -150,32 +150,41 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
   const label = `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`;
   const gone = upcoming && b.calendarGoneAt !== null;
+  const customerPath = customer && `/dashboard/kunden/${customer.id}`;
+  // In der Teilnehmerliste steht das Wichtigste schon in der Zeile
+  const told = !!(b.notes || answers.length || b.language !== "DE" || b.enteredBy || (over && b.cancelReason));
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
         {!oneGroup && <Times booking={b} timeZone={timeZone} over={over} />}
         <div className="min-w-0 flex-1">
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
-            {oneCustomer ? b.eventType.title : name}
+            {oneCustomer ? b.eventType.title : oneGroup && customerPath ? <WarmLink href={customerPath} className="hover:underline">{name}</WarmLink> : name}
             {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
             {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
           </p>
-          <p className="text-sm text-muted">
-            {[
-              !oneCustomer && !oneGroup && b.eventType.title,
-              details && !oneGroup && `bei ${b.host.name ?? b.host.email}`,
-              oneGroup && customer?.email,
-              oneGroup && customer?.phone,
-              guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
-            ].filter(Boolean).join(" · ")}
-          </p>
-          {details && customer && (
+          {oneGroup ? (
+            <p className="flex flex-wrap gap-x-4 text-sm text-muted [overflow-wrap:anywhere]">
+              {customer?.email && <a className="link py-0.5" href={`mailto:${customer.email}`}>{customer.email}</a>}
+              {customer?.phone && <a className="link py-0.5" href={phoneLink(customer.phone)}>{customer.phone}</a>}
+              {guests.length > 0 && <span className="py-0.5">mit {guests.map((g) => g.name).join(", ")}</span>}
+            </p>
+          ) : (
+            <p className="text-sm text-muted">
+              {[
+                !oneCustomer && b.eventType.title,
+                details && `bei ${b.host.name ?? b.host.email}`,
+                guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
+              ].filter(Boolean).join(" · ")}
+            </p>
+          )}
+          {details && customer && (told || !oneGroup) && (
             <details className="mt-1 text-sm">
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
                 {oneCustomer && <Detail label="Termin für">{customer.name}</Detail>}
-                {customer.email && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
-                {customer.phone && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
+                {customer.email && !oneGroup && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
+                {customer.phone && !oneGroup && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
@@ -183,7 +192,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
                 {b.enteredBy && <Detail label="Eingetragen von">{b.enteredBy.name ?? b.enteredBy.email}</Detail>}
                 {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
                 {b.groupId && !oneGroup && <div><WarmLink href={groupPath(b.groupId)} className="link">Alle Teilnehmer dieses Gruppentermins</WarmLink></div>}
-                {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
+                {!oneCustomer && !oneGroup && <div><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
             </details>
           )}

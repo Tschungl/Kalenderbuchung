@@ -31,6 +31,8 @@ export const GET = withApiKey(async (_req, org) => {
       active: t.active,
       listed: t.listed,
       requiresConfirmation: t.requiresConfirmation,
+      /** Plätze pro Termin. Ab zwei ist es ein Gruppentermin, den mehrere Kunden buchen. */
+      seats: t.seats,
       /** null = wie im Browser des Kunden */
       language: languageOf(t.language ?? org.language),
       questions: askedQuestions(t.intake),

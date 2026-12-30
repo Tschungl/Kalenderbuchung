@@ -152,10 +152,13 @@ export const enterBookingFromDashboard = formAction(async (formData: FormData) =
   const { org, user, membership } = ctx;
   if (!take("entry", user.id).ok) throw new UserError("Das waren sehr viele Termine in kurzer Zeit. Bitte warte ein paar Minuten.");
   const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
-  const { id } = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
+  const booking = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
   revalidatePath("/dashboard", "layout");
-  redirect(`/dashboard/bookings?eingetragen=${id}`);
+  redirect(shown(booking, "eingetragen"));
 });
+
+/** Die Liste, in der ein Termin danach steht: bei Gruppen die der Teilnehmer */
+const shown = ({ id, groupId }: { id: string; groupId: string | null }, change: "eingetragen" | "verschoben") => `${groupId ? groupPath(groupId) : "/dashboard/bookings"}?${change}=${id}`;
 
 /** Der Termin aus dem Formular, wenn die angemeldete Person ihn ändern darf. `whole`: ein ganzer Gruppentermin */
 async function editableBooking(formData: FormData) {
@@ -177,9 +180,9 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
 /** Verschiebt einen Termin auf eine beliebige freie Zeit */
 export const moveBookingFromDashboard = formAction(async (formData: FormData) => {
   const { by, ...appointment } = await editableBooking(formData);
-  const { id, groupId } = await moveBooking(appointment, formData.get("start"), by);
+  const booking = await moveBooking(appointment, formData.get("start"), by);
   revalidatePath("/dashboard", "layout");
-  redirect(appointment.whole ? `${groupPath(groupId!)}?verschoben=1` : `/dashboard/bookings?verschoben=${id}`);
+  redirect(shown(appointment.whole ? { ...booking, id: booking.groupId! } : booking, "verschoben"));
 });
 
 /** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */

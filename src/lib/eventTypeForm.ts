@@ -8,6 +8,7 @@ import { IntakeConfigSchema, IntakeQuestionSchema, type IntakeQuestion } from "@
 import { NegotiationRulesSchema } from "@/lib/negotiation/rules";
 import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
 import { ScheduleError, checkWeekly } from "@/lib/schedule";
+import { MAX_SEATS } from "@/lib/seats";
 import { slugify } from "@/lib/slug";
 import { webLinkSchema } from "@/lib/validation";
 
@@ -129,12 +130,26 @@ function parseFollowUp(formData: FormData): FollowUp {
   return followUp;
 }
 
+/** Plätze pro Termin. Einer heißt: Jeder Kunde bekommt seinen eigenen. */
+function parseSeats(formData: FormData) {
+  if (formData.get("kind") !== "group") return { seats: 1, showSeats: true };
+  const seats = int(2, MAX_SEATS).safeParse(formData.get("seats"));
+  if (!seats.success) throw new UserError(`Eine Gruppe braucht zwischen 2 und ${MAX_SEATS} Plätze.`);
+  return { seats: seats.data, showSeats: formData.get("showSeats") === "on" };
+}
+
 /** Prüft das Formular eines Meeting-Typs. Alles darin kommt vom Browser. */
 export function parseEventTypeForm(formData: FormData) {
   const { visibility, chooseDuration, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
+  const places = parseSeats(formData);
+  // Bei Gruppen gilt für alle dasselbe, deshalb verhandelt und bestätigt niemand einzeln
+  const group = places.seats > 1;
   const data = {
     ...fields,
-    moreDurations: chooseDuration ? parseDurations(formData, fields.durationMin) : [],
+    ...places,
+    requiresConfirmation: fields.requiresConfirmation && !group,
+    maxGuests: group ? Math.min(fields.maxGuests, places.seats - 1) : fields.maxGuests,
+    moreDurations: chooseDuration && !group ? parseDurations(formData, fields.durationMin) : [],
     hours: parseHours(formData),
     ...parsePeriod(formData),
     redirectUrl: parseLink(formData.get("redirectUrl"), "Danach weiterleiten"),
@@ -155,7 +170,7 @@ export function parseEventTypeForm(formData: FormData) {
   if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.");
   if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
   const negotiation = NegotiationRulesSchema.parse({
-    enabled: formData.get("neg_enabled") === "on",
+    enabled: formData.get("neg_enabled") === "on" && !group,
     extendedStart: formData.get("neg_extendedStart") || undefined,
     extendedEnd: formData.get("neg_extendedEnd") || undefined,
     allowWeekends: formData.get("neg_allowWeekends") === "on",
@@ -169,7 +184,7 @@ export function parseEventTypeForm(formData: FormData) {
   }
   const intake = IntakeConfigSchema.parse({
     enabled: formData.get("intake_enabled") === "on",
-    mode: formData.get("intake_mode") === "chat" ? "chat" : "form",
+    mode: formData.get("intake_mode") === "chat" && !group ? "chat" : "form",
     intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
     questions: parseQuestions(formData.get("intake_questions")),
   });

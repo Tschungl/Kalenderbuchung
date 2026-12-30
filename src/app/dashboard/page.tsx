@@ -83,7 +83,7 @@ export default async function OverviewPage() {
       {manager && !mailEnabled() && (
         <p className="rounded-xl bg-warn-wash p-4 text-sm text-warn">
           Auf diesem Server ist kein E-Mail-Versand eingerichtet. Kunden bekommen deshalb keine Bestätigungen und Erinnerungen,
-          nur die Einladung aus dem Kalender. Zum Einrichten SMTP_HOST und die zugehörigen Werte setzen.
+          nur die Einladung aus dem Kalender und bei Gruppenterminen gar nichts. Zum Einrichten SMTP_HOST und die zugehörigen Werte setzen.
         </p>
       )}
 

@@ -1,11 +1,11 @@
 import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
+import { Changed, Done } from "@/components/dashboard/Changed";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appointments } from "@/lib/appointments";
 import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, visibleBookings, type View } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
-import { formatDateTime, mailEnabled } from "@/lib/mail";
 import { storable } from "@/lib/security/input";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 
@@ -92,7 +92,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
       {params.uebergeben && <Done>Der Termin ist übergeben. Alle Beteiligten bekommen eine E-Mail.</Done>}
-      {done && <Done><Change booking={done} moved={!!params.verschoben} timeZone={user.timeZone} /></Done>}
+      {done && <Done><Changed booking={done} moved={!!params.verschoben} timeZone={user.timeZone} /></Done>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           {tab("kommend", "Kommend")}
@@ -114,27 +114,5 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         </div>
       )}
     </div>
-  );
-}
-
-const Done = ({ children }: { children: React.ReactNode }) => (
-  <p role="status" className="flex items-start gap-2 rounded-xl bg-good-wash px-4 py-3 text-sm font-medium text-good [overflow-wrap:anywhere]">
-    <Icon name="check" className="h-5 w-5" />
-    <span className="min-w-0">{children}</span>
-  </p>
-);
-
-type Changed = { startTime: Date; eventType: { title: string }; attendees: { id: string; name: string; email: string | null; isGuest: boolean }[] };
-
-/** Zum Vorlesen am Telefon: was jetzt gilt und ob der Kunde davon Post bekommt */
-function Change({ booking, moved, timeZone }: { booking: Changed; moved: boolean; timeZone: string }) {
-  const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
-  if (!customer) return "Der Termin ist gespeichert.";
-  return (
-    <>
-      {booking.eventType.title} mit {customer.name} {moved ? "ist jetzt" : "steht"} am {formatDateTime(booking.startTime, timeZone)}{moved ? "" : " im Kalender"}.{" "}
-      {!customer.email ? "Ohne E-Mail-Adresse geht keine Nachricht raus." : mailEnabled() && `Die ${moved ? "neue Zeit" : "Bestätigung"} geht an ${customer.email}.`}{" "}
-      <WarmLink href={`/dashboard/kunden/${customer.id}`} className="underline underline-offset-4">Alle Termine mit {customer.name}</WarmLink>
-    </>
   );
 }

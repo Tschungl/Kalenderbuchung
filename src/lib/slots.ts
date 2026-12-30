@@ -81,6 +81,7 @@ export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: st
 /** Was nur für Kunden gilt, fällt weg, wenn das Team selbst einen Termin einträgt: Vorlauf, Limits und Buchungszeitraum. */
 export const withoutCustomerRules = (et: LoadedEventType): LoadedEventType => ({
   ...et,
+  showSeats: true,
   minNoticeMin: 0,
   maxDaysAhead: MAX_PERIOD_DAYS,
   bookableFrom: null,

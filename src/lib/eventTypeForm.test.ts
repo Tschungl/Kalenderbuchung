@@ -40,6 +40,35 @@ describe("Dauer zur Wahl", () => {
   });
 });
 
+describe("Gruppen", () => {
+  const group = { kind: "group", seats: "8", showSeats: "on" };
+
+  it("haben mindestens zwei Plätze, ohne Angabe bleibt es bei einem Kunden", () => {
+    expect(parse(group)).toMatchObject({ seats: 8, showSeats: true });
+    expect(parse({ kind: "group", seats: "500" })).toMatchObject({ seats: 500, showSeats: false });
+    // Die Zahl aus dem ausgeblendeten Feld zählt nicht
+    expect(parse()).toMatchObject({ seats: 1, showSeats: true });
+    expect(parse({ kind: "single", seats: "8" })).toMatchObject({ seats: 1, showSeats: true });
+    expect(parse({ seats: "8" }).seats).toBe(1);
+    for (const seats of ["1", "0", "-3", "501", "2.5", "viele", ""]) expect(error({ kind: "group", seats }), seats).toContain("zwischen 2 und 500 Plätze");
+    expect(error({ kind: "group" })).toContain("zwischen 2 und 500 Plätze");
+  });
+
+  it("kennen weder Bestätigung noch wählbare Dauer noch den Assistenten", () => {
+    const wishes = { requiresConfirmation: "on", chooseDuration: "on", moreDurations: ["60"], neg_enabled: "on", neg_instructions: "Nur vormittags", intake_mode: "chat" };
+    expect(parse(wishes)).toMatchObject({ requiresConfirmation: true, moreDurations: [60], negotiation: { enabled: true }, intake: { mode: "chat" } });
+    expect(parse({ ...wishes, ...group })).toMatchObject({ requiresConfirmation: false, moreDurations: [], negotiation: { enabled: false, instructions: "Nur vormittags" }, intake: { mode: "form" } });
+    // Auch ein halb ausgefülltes Feld aus einem ausgeblendeten Abschnitt hält niemanden auf
+    expect(parse({ ...group, chooseDuration: "on", neg_enabled: "on", neg_extendedStart: "20:00", neg_extendedEnd: "08:00" }).seats).toBe(8);
+  });
+
+  it("lassen nur so viele mitbringen, wie Platz ist", () => {
+    expect(parse({ ...group, seats: "3", maxGuests: "10" }).maxGuests).toBe(2);
+    expect(parse({ ...group, maxGuests: "5" }).maxGuests).toBe(5);
+    expect(parse({ maxGuests: "10" }).maxGuests).toBe(10);
+  });
+});
+
 describe("Eigene Zeiten", () => {
   const hours = (value: unknown) => ({ hours: JSON.stringify(value) });
   const weekly = { "2": [{ start: "14:00", end: "16:00" }] };
