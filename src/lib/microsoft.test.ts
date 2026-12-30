@@ -121,7 +121,8 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     answer([["/token", token("invalid_client")]]); // falsch eingerichteter Server
     expect(await kind(expired)).toBe("Störung");
     for (const [status, expected] of [[401, "access"], [403, "access"], [404, "calendar"], [429, "Störung"], [503, "Störung"]] as const) {
-      answer([["calendarView", () => new Response("", { status })]]);
+      // Ohne `Retry-After` wartet die App zufällig lange, zusammen manchmal über 5 Sekunden
+      answer([["calendarView", () => new Response("", { status, headers: { "Retry-After": "0" } })]]);
       expect(await kind(account)).toBe(expected);
     }
   });
