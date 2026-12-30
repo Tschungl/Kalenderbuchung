@@ -11,6 +11,7 @@ import { countUpcoming } from "@/lib/closing";
 import { RETENTION_MONTHS } from "@/lib/retention";
 import { canManage, requireMember } from "@/lib/session";
 import { maySignUp } from "@/lib/signup";
+import { ownCompany } from "@/lib/subject";
 import { createOrganization, updateOrganization } from "../team/actions";
 import { deleteOwnOrganization, saveDataPolicy, saveLegalLinks, saveReminders } from "./actions";
 
@@ -44,6 +45,13 @@ export default async function SettingsPage() {
             <div>
               <label className="label" htmlFor="name">Name</label>
               <input className="input" id="name" name="name" defaultValue={org.name} maxLength={120} required />
+            </div>
+            <div>
+              <label className="label" htmlFor="companyName">Firma im Betreff von Terminen <span className="font-normal text-muted">(optional)</span></label>
+              <input className="input" id="companyName" name="companyName" defaultValue={org.companyName ?? ""} placeholder={org.name} maxLength={120} aria-describedby="companyName-hint" />
+              <p className="hint" id="companyName-hint">
+                So steht sie im Kalender, zum Beispiel „Beratung: {ownCompany(org)} und Musterfirma (Kim Muster)“. Ohne Angabe gilt der Name oben.
+              </p>
             </div>
             <div>
               <label className="label" htmlFor="slug">Adresse der Buchungsseite</label>

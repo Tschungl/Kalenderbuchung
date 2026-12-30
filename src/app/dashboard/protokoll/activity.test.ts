@@ -141,7 +141,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
         await settings.saveLegalLinks(null, form(legal)),
         await settings.saveDataPolicy(null, form({ retention: "12", ownOnly: "on" })),
         await branding.updateBranding(null, form({ ...look, fontStyle, buttonStyle, pageTheme })),
-        await team.updateOrganization(null, form({ name: "Neue Firma", slug: f.org.slug })),
+        await team.updateOrganization(null, form({ name: "Neue Firma", companyName: "Firma AG", slug: f.org.slug })),
       ];
       expect(results.map((r) => r?.ok)).toEqual(results.map(() => true));
     };
@@ -153,6 +153,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
       "Gastgeber 1 hat eingestellt, dass Mitglieder nur ihre eigenen Termine und Kunden sehen",
       "Gastgeber 1 hat die Gestaltung geändert: Farbe, Begrüßung",
       `Gastgeber 1 hat die Organisation umbenannt: „Neue Firma“ statt „${f.org.name}“`,
+      "Gastgeber 1 hat den Firmennamen im Betreff von Terminen geändert: „Firma AG“",
     ]);
     await everything();
     expect(await news()).toEqual([]);

@@ -195,6 +195,11 @@ test("Gestaltung mit Logo erscheint auf der Buchungsseite", async ({ page, world
 test("Einstellungen: Impressum, Erinnerungen und Verfügbarkeit bleiben gespeichert", async ({ page, world }) => {
   await world.eventType();
   await page.goto("/dashboard/settings");
+  await page.getByLabel("Firma im Betreff von Terminen").fill("Sommer GmbH");
+  const organization = page.locator("form", { has: page.getByLabel("Firma im Betreff von Terminen") });
+  await organization.getByRole("button", { name: "Speichern" }).click();
+  await expect(organization.getByRole("status")).toBeVisible();
+  await expect(organization.getByText("„Beratung: Sommer GmbH und Musterfirma (Kim Muster)“")).toBeVisible();
   await page.getByLabel("Impressum").fill("https://example.com/impressum");
   await page.getByLabel("Datenschutz", { exact: false }).fill("https://example.com/datenschutz");
   const legal = page.locator("form", { has: page.getByLabel("Impressum") });

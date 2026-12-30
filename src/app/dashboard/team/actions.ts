@@ -140,19 +140,23 @@ export async function switchOrganization(orgId: string) {
 
 const OrgSettings = z.object({
   name: nameSchema,
+  companyName: z.string().trim().pipe(z.union([z.literal(""), nameSchema])).optional(),
   slug: z.string().trim().min(2).max(40),
 });
 
 export const updateOrganization = formAction(async (formData: FormData) => {
   const { org, user } = await requireManager();
   const data = OrgSettings.parse(Object.fromEntries(formData));
+  // Fehlt das Feld, war die Seite noch von vor einem Update offen
+  const companyName = data.companyName === undefined ? org.companyName : data.companyName || null;
   let slug = slugify(data.slug);
   if (slug !== org.slug) slug = await uniqueOrgSlug(slug, org.id);
   await db.organization.update({
     where: { id: org.id },
-    data: { name: data.name, ...renamed(org, slug) },
+    data: { name: data.name, companyName, ...renamed(org, slug) },
   });
   if (data.name !== org.name) await note(org.id, user, { area: "einstellungen", text: `hat die Organisation umbenannt: „${data.name}“ statt „${org.name}“` });
+  if (companyName !== org.companyName) await note(org.id, user, { area: "einstellungen", text: companyName ? `hat den Firmennamen im Betreff von Terminen geändert: „${companyName}“` : "hat den Firmennamen im Betreff von Terminen entfernt" });
   if (slug !== org.slug) await note(org.id, user, { area: "einstellungen", text: `hat die Adresse der Buchungsseite geändert: /${slug} statt /${org.slug}` });
   revalidatePath("/dashboard", "layout");
 });
