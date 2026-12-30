@@ -37,7 +37,7 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
   };
   const by = (user: typeof anna) => ({ userId: user.id, name: user.name! });
   const mailTo = (address: string | null) => mail.sendMail.mock.calls.filter(([to]) => to === address).map(([, subject, text]) => ({ subject, text }));
-  const notes = async (id: string) => Object.fromEntries((await candidatesFor(await load(id))).map((c) => [c.name, c.note]));
+  const notes = async (id: string) => Object.fromEntries((await candidatesFor(await load(id))).map((c) => [c.name, c.note.de]));
 
   beforeAll(async () => {
     f = await createFixture("uebergabe", 4);
@@ -107,7 +107,7 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
   it("zeigt, wer Zeit hat, und zuerst die üblichen Gastgeber", async () => {
     const booking = await book();
     await db.eventTypeHost.create({ data: { eventTypeId: booking.eventTypeId, userId: dana.id } });
-    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note])).toEqual([
+    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note.de])).toEqual([
       ["Dana", true, "Hat Zeit"],
       ["Ben", true, "Hat Zeit, macht solche Termine sonst nicht"],
       ["Cem", true, "Hat Zeit, macht solche Termine sonst nicht"],
@@ -117,7 +117,7 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
     calendars.set(ben.id, [half(inDays(3, "10:30"))]);
     await db.schedule.update({ where: { userId: cem.id }, data: { weekly: {} } });
     calendars.set(dana.id, [half(inDays(3, "10:15"))]);
-    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note])).toEqual([
+    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note.de])).toEqual([
       ["Ben", true, "Hat Zeit, macht solche Termine sonst nicht"],
       ["Cem", true, "Hat Zeit, aber außerhalb der eigenen Verfügbarkeit, macht solche Termine sonst nicht"],
       ["Dana", false, "Hat zu dieser Zeit schon etwas vor"],

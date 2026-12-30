@@ -18,6 +18,7 @@ import { CustomerError } from "@/lib/texts/errors";
 import { appointmentSubject } from "@/lib/subject";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
+import { teamTexts } from "@/lib/texts/team";
 import { voiceOf } from "@/lib/texts/voice";
 import { inLanguage } from "@/lib/translation";
 
@@ -259,7 +260,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
     if (conference.zoomMeetingId && !zoom) await onZoom?.({ meetingId: conference.zoomMeetingId, joinUrl: conference.meetingUrl! });
     // Bei Gruppen sehen den Eintrag nur die Gastgeber. Wer kommt, steht im Dashboard und bleibt dort aktuell.
     const content = groupId
-      ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0), details: [`Teilnehmer: ${groupUrl(groupId)}`], people: coHosts }
+      ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0, organizer.language), details: [`${teamTexts(organizer.language)("Teilnehmer", "Participants")}: ${groupUrl(groupId)}`], people: coHosts }
       : {
           summary: appointmentSubject(booking),
           // Absagen soll nur können, wer gebucht hat

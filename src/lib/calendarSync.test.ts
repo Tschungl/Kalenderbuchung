@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { teamTexts } from "@/lib/texts/team";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({ getGoogleBusy: vi.fn(async () => []), createGoogleEvent: vi.fn(), cancelGoogleEvent: vi.fn(), findGoogleEvent: vi.fn() }));
@@ -103,7 +104,7 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     expect(mailTo("gast@example.com")[0][2]).not.toContain("separaten Mail");
     expect(mailTo(f.hosts[0].email)[0][2]).toContain("im Kalender verschoben");
     const { readActivity } = await import("@/lib/activity");
-    expect(await readActivity({ bookingId: booking.id }, 10, "UTC")).toMatchObject([{ userId: null, who: "Im Kalender", text: expect.stringMatching(/^wurde der Termin vom .+ um 10:00 Uhr auf den .+ um 15:00 Uhr verschoben$/) }]);
+    expect(await readActivity({ bookingId: booking.id }, 10, "UTC", teamTexts("DE"))).toMatchObject([{ userId: null, who: "Im Kalender", text: expect.stringMatching(/^wurde der Termin vom .+ um 10:00 Uhr auf den .+ um 15:00 Uhr verschoben$/) }]);
     expect(await hooks()).toEqual([
       expect.objectContaining({ event: "booking.rescheduled", data: { from: { id: booking.id, start: booking.startTime.toISOString() }, to: { id: booking.id, start: inDays(1, "15:00").toISOString() } } }),
     ]);
@@ -274,7 +275,7 @@ describe.skipIf(!hasDb)("Abgleich mit dem Kalender", async () => {
     expect([to, subject]).toEqual([f.hosts[0].email, expect.stringMatching(/^Vom Kunden im Kalender abgesagt: .+ mit Kundin am /)]);
     expect(text).toContain("/dashboard");
     const { readActivity } = await import("@/lib/activity");
-    expect(await readActivity({ bookingId: booking.id }, 10, "UTC")).toMatchObject([{ who: "Im Kalender", text: expect.stringMatching(/^hat der Kunde den Termin am .+ abgesagt$/) }]);
+    expect(await readActivity({ bookingId: booking.id }, 10, "UTC", teamTexts("DE"))).toMatchObject([{ who: "Im Kalender", text: expect.stringMatching(/^hat der Kunde den Termin am .+ abgesagt$/) }]);
     expect(await sendDueReminders({ organizationId: f.org.id, now: inDays(3, "09:20") })).toBe(0);
     expect(mailTo("kundin@example.com")).toHaveLength(0);
   });

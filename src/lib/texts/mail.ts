@@ -1,7 +1,7 @@
 import type { ClosedBy } from "@prisma/client";
 import type { Locale, Voice } from "./voice";
 
-/** Mails an Kunden und ihre Gäste. Mails an Gastgeber stehen in src/lib/bookingMails.ts, sie sind immer deutsch. */
+/** Mails an Kunden und ihre Gäste. Mails an Gastgeber stehen in src/lib/bookingMails.ts, in der Sprache, die jede Person unter „Mein Konto“ gewählt hat. */
 const DE = {
   locale: "de-DE" as Locale,
   at: (title: string, when: string) => `${title} am ${when}`,

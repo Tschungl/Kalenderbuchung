@@ -3,6 +3,7 @@ import type { ClosedBy, Language } from "@prisma/client";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import { postToCustomer } from "@/lib/security/outbound";
+import { both, type Both } from "@/lib/texts/team";
 import { langTag } from "@/lib/texts/voice";
 
 export const WEBHOOK_EVENTS = [
@@ -17,15 +18,15 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
-export const WEBHOOK_EVENT_LABEL: Record<WebhookEvent, string> = {
-  "booking.requested": "Termin angefragt",
-  "booking.created": "Termin gebucht",
-  "booking.declined": "Anfrage abgelehnt oder verfallen",
-  "booking.cancelled": "Termin abgesagt",
-  "booking.rescheduled": "Termin verschoben",
-  "booking.reassigned": "Termin im Team übergeben",
-  "booking.no_show": "Kunde nicht erschienen",
-  "negotiation.approval_requested": "Freigabe für Ausnahmezeit angefragt",
+export const WEBHOOK_EVENT_LABEL: Record<WebhookEvent, Both> = {
+  "booking.requested": both("Termin angefragt", "Appointment requested"),
+  "booking.created": both("Termin gebucht", "Appointment booked"),
+  "booking.declined": both("Anfrage abgelehnt oder verfallen", "Request declined or expired"),
+  "booking.cancelled": both("Termin abgesagt", "Appointment cancelled"),
+  "booking.rescheduled": both("Termin verschoben", "Appointment rescheduled"),
+  "booking.reassigned": both("Termin im Team übergeben", "Appointment handed over within the team"),
+  "booking.no_show": both("Kunde nicht erschienen", "Customer did not show up"),
+  "negotiation.approval_requested": both("Freigabe für Ausnahmezeit angefragt", "Approval for exceptional time requested"),
 };
 
 /** Neues Geheimnis, schon verschlüsselt für die Datenbank */

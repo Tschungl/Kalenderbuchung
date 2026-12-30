@@ -8,6 +8,7 @@ import { MS_SCOPES } from "@/lib/microsoft";
 import { bootstrapNewUser } from "@/lib/org";
 import { secureAdapter } from "@/lib/security/sessionStore";
 import { emailIsProven } from "@/lib/signup";
+import { signUpLanguage } from "@/lib/signUpLanguage";
 
 // Auth.js liest seine Adresse aus AUTH_URL. Sie muss dieselbe sein wie die der App, sonst scheitert jede Anmeldung.
 if (process.env.APP_URL) process.env.AUTH_URL = appUrl();
@@ -56,7 +57,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account && user.id) {
         const proven = emailIsProven(account.provider, profile) && !!user.email && profile?.email?.toLowerCase() === user.email.toLowerCase();
         if (proven) await db.user.updateMany({ where: { id: user.id, emailVerified: null }, data: { emailVerified: new Date() } });
-        if (isNewUser) await bootstrapNewUser({ id: user.id, name: user.name, email: user.email }, { emailProven: proven });
+        if (isNewUser) await bootstrapNewUser({ id: user.id, name: user.name, email: user.email }, { emailProven: proven, language: await signUpLanguage() });
         await rememberLogin(account, profile?.email);
       }
     },
@@ -67,7 +68,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     session({ session, user }) {
       // Nur was die Seiten brauchen. Der Rest, vor allem die Sitzungs-Kennung, bleibt auf dem Server.
-      return { user: { id: user.id, name: user.name, email: user.email, image: user.image }, expires: session.expires };
+      return { user: { id: user.id, name: user.name, email: user.email, image: user.image, language: user.language ?? "DE" }, expires: session.expires };
     },
   },
 });

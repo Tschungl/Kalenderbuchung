@@ -3,11 +3,13 @@ import { Icon } from "@/components/ui/Icon";
 import { addMonths, formatDay, formatMonth, isoWeekday, monthGrid, monthOf } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { pageTexts } from "@/lib/texts/page";
+import type { T } from "@/lib/texts/team";
+import { voiceOf } from "@/lib/texts/voice";
 import { dayInZone } from "@/lib/zone";
 
 /** Verkleinerte Buchungsseite als Bild für die Startseite, immer mit dem nächsten Monat */
-export function PhonePage() {
-  const tx = pageTexts("SIE");
+export function PhonePage({ t }: { t: T }) {
+  const tx = pageTexts(voiceOf(t.language, "SIE"));
   const month = addMonths(monthOf(dayInZone(nowMs(), "Europe/Berlin")), 1);
   const days = monthGrid(month);
   const workdays = days.filter((day) => day && Number(isoWeekday(day)) < 6) as string[];
@@ -17,8 +19,8 @@ export function PhonePage() {
   return (
     <div aria-hidden="true" className="flex h-full flex-col">
       <div className="bg-accent px-5 pb-5 pt-7 text-on-accent">
-        <OrgMark name="Praxis am Park" logoUrl={null} inverted />
-        <p className="mt-4 text-2xl font-bold tracking-tight">Erstgespräch</p>
+        <OrgMark name={t("Praxis am Park", "Park Practice")} logoUrl={null} inverted />
+        <p className="mt-4 text-2xl font-bold tracking-tight">{t("Erstgespräch", "Introductory call")}</p>
         <p className="mt-2 flex gap-4 text-sm font-medium">
           <span className="flex items-center gap-1.5"><Icon name="clock" className="h-4 w-4" />{tx.minutes(30)}</span>
           <span className="flex items-center gap-1.5"><Icon name="video" className="h-4 w-4" />{tx.location.GOOGLE_MEET}</span>

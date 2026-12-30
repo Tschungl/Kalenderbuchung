@@ -13,8 +13,9 @@ describe("Woche", () => {
     expect(mondayOf("2027-01-04")).toBe("2027-01-04");
     // 2026 hat 53 Wochen, der 1. Januar 2027 gehört noch zur letzten. 2024 gehört schon der 30. Dezember zum neuen Jahr.
     expect(["2026-12-28", "2027-01-01", "2027-01-04", "2024-12-30", "2024-12-29", "2026-01-01"].map(weekNumber)).toEqual([53, 53, 1, 1, 52, 1]);
-    expect(formatPeriod("2026-12-28", "2027-01-03")).toContain("2027");
-    expect(shortWeekday("2026-12-30")).toBe("Mi");
+    expect(formatPeriod("2026-12-28", "2027-01-03", "de-DE")).toContain("2027");
+    expect(shortWeekday("2026-12-30", "de-DE")).toBe("Mi");
+    expect(shortWeekday("2026-12-30", "en-GB")).toBe("Wed");
   });
 
   it("nimmt bei Unsinn in der Adresse die aktuelle", () => {

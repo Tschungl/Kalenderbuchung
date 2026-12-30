@@ -1,8 +1,9 @@
 import { randomBytes } from "crypto";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Language } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { seatsText } from "@/lib/seats";
+import { teamTexts } from "@/lib/texts/team";
 
 /**
  * Gruppentermine: Meeting-Typen mit mehreren Plätzen, zum Beispiel für Kurse.
@@ -66,8 +67,8 @@ export async function countAppointments(where: Prisma.BookingWhereInput, client:
   return single + groups.length;
 }
 
-/** So heißt ein Gruppentermin im Kalender, z.B. „Yoga (3 von 10)“ */
-export const groupTitle = ({ title, seats }: { title: string; seats: number }, taken: number) => `${title} (${seatsText(seats, taken)})`;
+/** So heißt ein Gruppentermin im Kalender des Gastgebers, z.B. „Yoga (3 von 10)“ */
+export const groupTitle = ({ title, seats }: { title: string; seats: number }, taken: number, language: Language) => `${title} (${seatsText(seats, taken, teamTexts(language))})`;
 
 /** Wie viele andere Kunden noch zum selben Termin kommen. Solange es welche gibt, findet er statt. */
 export async function othersIn(client: Prisma.TransactionClient, { id, groupId }: { id: string; groupId: string | null }) {

@@ -7,7 +7,7 @@ const good = {
   DATABASE_URL: "postgresql://x", AUTH_SECRET: "x".repeat(44), APP_URL: "https://termine.example.com", AUTH_GOOGLE_ID: "id", AUTH_GOOGLE_SECRET: "geheim",
   SMTP_HOST: "smtp.example.com", MAIL_FROM: "termine@firma.de",
 };
-const texts = (env: Record<string, string | undefined>) => environmentFindings(env).map((f) => f.text).join(" ");
+const texts = (env: Record<string, string | undefined>) => environmentFindings(env).map((f) => f.text.de).join(" ");
 
 afterEach(() => vi.unstubAllEnvs());
 

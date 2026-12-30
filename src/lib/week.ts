@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { groupPath, takenByGroup } from "@/lib/group";
 import { holidaysOf } from "@/lib/holidays";
 import { seatsText } from "@/lib/seats";
+import { both, type Both, type T } from "@/lib/texts/team";
 
 /** Was in der Wochenansicht des Dashboards steht. Wo es steht, rechnet src/lib/weekLayout.ts. */
 
@@ -24,7 +25,7 @@ export type WeekAppointment = {
 };
 
 /** Feste Termine und offene Anfragen, die in den Zeitraum hineinreichen, aufsteigend. Ein Gruppentermin steht einmal da. */
-export async function appointmentsBetween(access: Access, host: string | undefined, from: Date, to: Date): Promise<WeekAppointment[]> {
+export async function appointmentsBetween(access: Access, host: string | undefined, from: Date, to: Date, t: T): Promise<WeekAppointment[]> {
   const where = {
     ...visibleBookings(access),
     ...(host ? { AND: hostedBy(host) } : {}),
@@ -48,20 +49,20 @@ export async function appointmentsBetween(access: Access, host: string | undefin
     groups.length ? db.eventType.findMany({ where: { id: { in: groups.map((g) => g.eventTypeId) } }, select: { id: true, title: true, seats: true } }) : [],
     takenByGroup(groups.map((g) => g.groupId!)),
   ]);
-  const typeOf = new Map(types.map((t) => [t.id, t]));
+  const typeOf = new Map(types.map((type) => [type.id, type]));
   const common = (b: { startTime: Date; endTime: Date; hostId: string; coHostIds: string[] }) => ({ start: b.startTime.getTime(), end: b.endTime.getTime(), hostIds: [b.hostId, ...b.coHostIds] });
   return [
     ...single.map((b): WeekAppointment => ({
       ...common(b),
       id: b.id,
       href: bookingPath(b.id),
-      name: b.attendees[0]?.name ?? "Ohne Namen",
+      name: b.attendees[0]?.name ?? t("Ohne Namen", "No name"),
       about: b.eventType.title,
       state: b.status === "PENDING" ? "angefragt" : b.calendarGoneAt ? "geloescht" : b.calendarDeclinedAt ? "abgelehnt" : "fest",
     })),
     ...groups.map((g): WeekAppointment => {
       const { title, seats } = typeOf.get(g.eventTypeId)!;
-      return { ...common(g), id: g.groupId!, href: groupPath(g.groupId!), name: title, about: `${seatsText(seats, taken.get(g.groupId!) ?? 0)} Plätzen`, state: g._max.calendarGoneAt ? "geloescht" : "fest" };
+      return { ...common(g), id: g.groupId!, href: groupPath(g.groupId!), name: title, about: `${seatsText(seats, taken.get(g.groupId!) ?? 0, t)} ${t("Plätzen", "places")}`, state: g._max.calendarGoneAt ? "geloescht" : "fest" };
     }),
   ].sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
 }
@@ -69,8 +70,8 @@ export async function appointmentsBetween(access: Access, host: string | undefin
 type OwnDays = { overrides: Prisma.JsonValue; holidays: string | null } | null;
 
 /** Warum jemand an einem Tag keine Termine annimmt: eigene Ausnahme oder Feiertag. `null`: kein besonderer Tag. */
-export function dayOff(schedule: OwnDays, day: string): string | null {
+export function dayOff(schedule: OwnDays, day: string): Both | null {
   const own = ((schedule?.overrides ?? []) as DateOverride[]).findLast((o) => o.date === day);
-  if (own) return own.intervals.length ? null : "Nicht da";
+  if (own) return own.intervals.length ? null : both("Nicht da", "Away");
   return (schedule?.holidays && holidaysOf(schedule.holidays, Number(day.slice(0, 4))).find((h) => h.date === day)?.name) || null;
 }

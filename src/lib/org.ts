@@ -1,3 +1,4 @@
+import type { Language } from "@prisma/client";
 import { note } from "@/lib/activity";
 import { knownAs } from "@/lib/addresses";
 import { appUrl } from "@/lib/appUrl";
@@ -5,6 +6,7 @@ import { db } from "@/lib/db";
 import { DEFAULT_WEEKLY } from "@/lib/availability";
 import { maySignUp } from "@/lib/signup";
 import { slugify } from "@/lib/slug";
+import { both, teamTexts } from "@/lib/texts/team";
 
 /** Pfade, die nicht als Organisations-Slug vergeben werden dürfen. */
 const RESERVED = new Set(["api", "dashboard", "booking", "login", "invite", "onboarding", "verhandlung", "_next", "favicon.ico", "admin", "embed", "embed.js", "site", "robots.txt"]);
@@ -30,8 +32,10 @@ export async function uniqueOrgSlug(base: string, ownId?: string): Promise<strin
  */
 export async function bootstrapNewUser(
   user: { id: string; name?: string | null; email?: string | null },
-  { emailProven = true }: { emailProven?: boolean } = {},
+  { emailProven = true, language = "DE" }: { emailProven?: boolean; language?: Language } = {},
 ) {
+  const t = teamTexts(language);
+  await db.user.update({ where: { id: user.id }, data: { language } });
   await db.schedule.create({
     data: { userId: user.id, timeZone: "Europe/Berlin", weekly: DEFAULT_WEEKLY, holidays: "DE" },
   });
@@ -45,18 +49,20 @@ export async function bootstrapNewUser(
   }
   if (!maySignUp({ email: user.email, emailVerified: emailProven ? new Date() : null })) return null;
 
-  const displayName = user.name || user.email?.split("@")[0] || "Mein Team";
+  const displayName = user.name || user.email?.split("@")[0] || t("Mein Team", "My team");
   const slug = await uniqueOrgSlug(displayName);
   return db.organization.create({
     data: {
       name: displayName,
       slug,
+      // Wer Englisch spricht, hat meist auch englische Kunden. Ändern lässt es sich unter Gestaltung.
+      ...(language === "EN" && { language }),
       memberships: { create: { userId: user.id, role: "OWNER" } },
       eventTypes: {
         create: {
           slug: "30min",
-          title: "30 Minuten Gespräch",
-          description: "Kurzes Kennenlernen per Videokonferenz.",
+          title: t("30 Minuten Gespräch", "30 minute meeting"),
+          description: t("Kurzes Kennenlernen per Videokonferenz.", "A short introduction by video call."),
           durationMin: 30,
           hosts: { create: { userId: user.id } },
         },
@@ -91,7 +97,7 @@ export async function acceptInvitation(invitationId: string, userId: string) {
       update: {},
     });
   });
-  if (membership) await note(membership.organizationId, { id: userId }, { area: "team", text: "ist dem Team beigetreten" });
+  if (membership) await note(membership.organizationId, { id: userId }, { area: "team", text: both("ist dem Team beigetreten", "joined the team") });
   return membership;
 }
 

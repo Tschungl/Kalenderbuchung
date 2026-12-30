@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import type { ActionState } from "@/lib/formAction";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import { Dialog } from "./Dialog";
@@ -27,6 +28,7 @@ export function ConfirmButton({
   /** Weitere Eingaben im Dialog */
   children?: React.ReactNode;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const close = () => dialog.current?.close();
@@ -42,8 +44,8 @@ export function ConfirmButton({
             <p className="mt-2 whitespace-normal text-sm font-normal text-soft">{text}</p>
             {children}
             <div className="mb-2 mt-6 flex justify-end gap-2">
-              <button type="button" className="btn-secondary" onClick={close}>Abbrechen</button>
-              <SubmitButton className="btn-danger" busy="Einen Moment…">{confirmLabel}</SubmitButton>
+              <button type="button" className="btn-secondary" onClick={close}>{t("Abbrechen", "Cancel")}</button>
+              <SubmitButton className="btn-danger" busy={t("Einen Moment…", "One moment…")}>{confirmLabel}</SubmitButton>
             </div>
           </ActionForm>
         </Dialog>

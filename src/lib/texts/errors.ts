@@ -122,12 +122,12 @@ const TEXTS: Record<Language, ErrorTexts> = { DE, EN };
 
 export const errorTexts = (language: Language) => TEXTS[language];
 
-/** Fehler, den Kunden in ihrer Sprache lesen. `message` ist die deutsche Fassung für Dashboard, REST-API und Protokoll. */
+/** Fehler, den Kunden in ihrer Sprache lesen. `message` ist die deutsche Fassung, `both` enthält beide. */
 export class CustomerError extends UserError {
   constructor(
     readonly text: ErrorText,
     readonly status = 400,
   ) {
-    super(text(DE));
+    super(text(DE), text(EN));
   }
 }

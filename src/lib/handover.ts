@@ -17,6 +17,7 @@ import { enqueue, enqueueAndRun, runSoon, webhookJobs } from "@/lib/jobs";
 import { lock } from "@/lib/lock";
 import { inParallel } from "@/lib/parallel";
 import { bookingsByHost, occupancy, standIn, workingHours } from "@/lib/slots";
+import { both, type Both } from "@/lib/texts/team";
 
 /**
  * Einen Termin an jemand anderen aus dem Team übergeben, zum Beispiel bei Krankheit. Zeit, Buchungsnummer und der Link
@@ -37,14 +38,14 @@ const colleagues = ({ hostId, organizationId }: { hostId: string; organizationId
   });
 type Colleague = Awaited<ReturnType<typeof colleagues>>[number];
 
-const nameOf = (person: { name: string | null; email: string | null }) => person.name ?? person.email ?? "Ohne Namen";
+const nameOf = (person: { name: string | null; email: string | null }) => person.name ?? person.email ?? "–";
 
 /** Wie gut jemand übernehmen kann, die besten zuerst */
-type Fit = { rank: number; able: boolean; note: string };
-const FREE: Fit = { rank: 0, able: true, note: "Hat Zeit" };
-const OUTSIDE: Fit = { rank: 1, able: true, note: "Hat Zeit, aber außerhalb der eigenen Verfügbarkeit" };
-const BUSY: Fit = { rank: 2, able: false, note: "Hat zu dieser Zeit schon etwas vor" };
-const unable = (note: string): Fit => ({ rank: 3, able: false, note });
+type Fit = { rank: number; able: boolean; note: Both };
+const FREE: Fit = { rank: 0, able: true, note: both("Hat Zeit", "Is free") };
+const OUTSIDE: Fit = { rank: 1, able: true, note: both("Hat Zeit, aber außerhalb der eigenen Verfügbarkeit", "Is free, but outside their own availability") };
+const BUSY: Fit = { rank: 2, able: false, note: both("Hat zu dieser Zeit schon etwas vor", "Already has something else at this time") };
+const unable = (note: Both): Fit => ({ rank: 3, able: false, note });
 
 const overlaps = (a: Interval) => (b: Interval) => b.start < a.end && b.end > a.start;
 
@@ -72,7 +73,7 @@ async function fits(booking: BookingDetails, people: Colleague[], busyOf = getBu
   const [from, to] = [new Date(start.getTime() - eventType.bufferBeforeMin * MIN_MS), new Date(end.getTime() + eventType.bufferAfterMin * MIN_MS)];
   const fit = async (person: Colleague): Promise<Fit> => {
     const { state } = connectionOf(person);
-    if (state === "missing" || state === "readonly") return unable(state === "missing" ? "Kein Kalender verbunden" : "Kalender nur lesbar");
+    if (state === "missing" || state === "readonly") return unable(state === "missing" ? both("Kein Kalender verbunden", "No calendar connected") : both("Kalender nur lesbar", "Calendar is read-only"));
     const target = targetOf(person, person.accounts);
     const missing = booking.meetingUrl && missingForVideo(eventType, { zoom: !!person.zoom, provider: target ? providerOf(target.account) : "google" });
     if (missing) return unable(missing);
@@ -83,7 +84,7 @@ async function fits(booking: BookingDetails, people: Colleague[], busyOf = getBu
       calendar = await busyOf(person.id, from, to, { ...time, eventId: booking.googleEventId, uid: booking.calendarUid });
     } catch (err) {
       console.error(`[übergabe] Kalender-Abfrage für ${person.id} fehlgeschlagen`, err);
-      return unable("Der Kalender ist gerade nicht lesbar");
+      return unable(both("Der Kalender ist gerade nicht lesbar", "The calendar can’t be read at the moment"));
     }
     if (calendar.some(overlaps(time))) return BUSY;
     return fitsSchedule({ ...workingHours(person, start, end), busy: [...calendar, ...busy], full }, { ...time, ...eventType }) ? FREE : OUTSIDE;
@@ -115,7 +116,7 @@ async function rank(bookings: BookingDetails[], busyOf: typeof getBusy): Promise
     const options = people.map((p) => {
       const { rank, able, note } = found.get(p.id)!;
       const unusual = able && others && !usual.has(p.id);
-      return { rank, id: p.id, name: sameName(nameOf(p)) ? `${nameOf(p)}, ${p.email}` : nameOf(p), able, note: unusual ? `${note}, macht solche Termine sonst nicht` : note, free: rank === FREE.rank, usual: usual.has(p.id) };
+      return { rank, id: p.id, name: sameName(nameOf(p)) ? `${nameOf(p)}, ${p.email}` : nameOf(p), able, note: unusual ? both(`${note.de}, macht solche Termine sonst nicht`, `${note.en}, doesn’t usually take these appointments`) : note, free: rank === FREE.rank, usual: usual.has(p.id) };
     });
     options.sort((a, b) => a.rank - b.rank || Number(b.usual) - Number(a.usual));
     ranked.set(booking.id, options.map(({ rank: _, ...option }) => option));
@@ -128,26 +129,26 @@ export const hasOneHost = ({ coHostIds, eventType }: { coHostIds: string[]; even
   coHostIds.length === 0 && eventType.mode !== "COLLECTIVE";
 
 /** Warum sich ein Termin gerade nicht übergeben lässt. `null`: Es geht. */
-export async function obstacleFor(booking: BookingDetails): Promise<string | null> {
-  if (booking.status === "PENDING") return "Diese Anfrage ist noch nicht bestätigt.";
-  if (booking.status !== "CONFIRMED") return "Dieser Termin wurde schon abgesagt oder verschoben.";
-  if (booking.startTime <= new Date()) return "Dieser Termin hat schon begonnen.";
-  if (!hasOneHost(booking)) return "Bei diesem Termin sind mehrere Gastgeber dabei. Er lässt sich nur verschieben oder absagen.";
+export async function obstacleFor(booking: BookingDetails): Promise<Both | null> {
+  if (booking.status === "PENDING") return both("Diese Anfrage ist noch nicht bestätigt.", "This request has not been confirmed yet.");
+  if (booking.status !== "CONFIRMED") return both("Dieser Termin wurde schon abgesagt oder verschoben.", "This appointment has already been cancelled or rescheduled.");
+  if (booking.startTime <= new Date()) return both("Dieser Termin hat schon begonnen.", "This appointment has already started.");
+  if (!hasOneHost(booking)) return both("Bei diesem Termin sind mehrere Gastgeber dabei. Er lässt sich nur verschieben oder absagen.", "This appointment has several hosts. It can only be rescheduled or cancelled.");
   // Sonst fiele der Termin mit der Zusage an die bisherige Person zurück
   const sameEntry = await db.booking.findMany({ where: sharing(booking), select: { id: true } });
   const open = await db.booking.count({ where: { rescheduledFromId: { in: sameEntry.map((b) => b.id) }, status: "PENDING" } });
-  return open ? "Der Kunde hat für diesen Termin eine andere Zeit angefragt. Beantworte zuerst die Anfrage." : null;
+  return open ? both("Der Kunde hat für diesen Termin eine andere Zeit angefragt. Beantworte zuerst die Anfrage.", "The customer has requested another time for this appointment. Answer the request first.") : null;
 }
 
-const changed = () => new UserError("Dieser Termin wurde inzwischen geändert. Lade die Seite bitte neu.");
+const changed = () => new UserError("Dieser Termin wurde inzwischen geändert. Lade die Seite bitte neu.", "This appointment has been changed in the meantime. Please reload the page.");
 
 /** Übergibt den Termin. Alle Beteiligten bekommen eine Mail, `note` liest nur, wer übernimmt. */
 export async function handOver(booking: BookingDetails, toId: string, by: Actor, note?: string): Promise<BookingDetails> {
   const obstacle = await obstacleFor(booking);
   if (obstacle) throw new UserError(obstacle);
   const [person] = await colleagues(booking, toId);
-  if (!person) throw new UserError("Wähle aus, wer den Termin übernimmt.");
-  const refuse = (fit: Fit) => new UserError(`${nameOf(person)} kann diesen Termin nicht übernehmen: ${fit.note}.`);
+  if (!person) throw new UserError("Wähle aus, wer den Termin übernimmt.", "Choose who takes over the appointment.");
+  const refuse = (fit: Fit) => new UserError(`${nameOf(person)} kann diesen Termin nicht übernehmen: ${fit.note.de}.`, `${nameOf(person)} can’t take over this appointment: ${fit.note.en}.`);
   const fit = (await fits(booking, [person])).get(person.id)!;
   if (!fit.able) throw refuse(fit);
 
@@ -195,6 +196,6 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   }
   for (const host of [hostId, person.id]) forgetBusy(host);
   await runSoon(jobIds);
-  await noteBooking(booking, by, `hat den Termin am ${at(startTime)} von {0} an {1} übergeben`, [hostId, person.id]);
+  await noteBooking(booking, by, both(`hat den Termin am ${at(startTime)} von {0} an {1} übergeben`, `handed over the appointment on ${at(startTime)} from {0} to {1}`), [hostId, person.id]);
   return taken;
 }

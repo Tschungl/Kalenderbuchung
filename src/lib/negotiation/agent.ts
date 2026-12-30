@@ -36,6 +36,7 @@ import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
+import { teamTexts } from "@/lib/texts/team";
 import { voiceOf } from "@/lib/texts/voice";
 import { translator } from "@/lib/translation";
 import { emailSchema } from "@/lib/validation";
@@ -340,36 +341,43 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const answers = answerLines(storedAnswers(ctx.intake, ctx.answers, ctx.participants));
       const mails = asked(ctx).hosts
         .filter((h) => h.user.email)
-        .map(({ user }): NewJob => ({
+        .map(({ user }): NewJob => {
+          const t = teamTexts(user.language);
+          return {
           kind: "mail",
           payload: {
             to: user.email!,
             replyTo: ctx.customer.email,
             ...renderMail(
               {
-                subject: `Freigabe nötig: ${ctx.et.title} mit ${withCompany(ctx.customer)}`,
-                title: several ? "Such dir eine Zeit aus" : "Eine Zeit wartet auf deine Freigabe",
-                greeting: mailTexts("DU").hello(user.name ?? undefined),
+                lang: t.lang,
+                subject: t(`Freigabe nötig: ${ctx.et.title} mit ${withCompany(ctx.customer)}`, `Approval needed: ${ctx.et.title} with ${withCompany(ctx.customer)}`),
+                title: several ? t("Such dir eine Zeit aus", "Choose a time") : t("Eine Zeit wartet auf deine Freigabe", "A time is waiting for your approval"),
+                greeting: mailTexts(voiceOf(user.language, "DU")).hello(user.name ?? undefined),
                 paragraphs: [
                   several
-                    ? `${ctx.customer.name} möchte „${ctx.et.title}“ buchen und schlägt dir ${starts.length} Zeiten vor. Sie sind noch nicht reserviert.`
-                    : `${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`,
+                    ? t(
+                        `${ctx.customer.name} möchte „${ctx.et.title}“ buchen und schlägt dir ${starts.length} Zeiten vor. Sie sind noch nicht reserviert.`,
+                        `${ctx.customer.name} would like to book “${ctx.et.title}” and suggests ${starts.length} times. They are not reserved yet.`,
+                      )
+                    : t(`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`, `${ctx.customer.name} would like to book “${ctx.et.title}” outside the usual times.`),
                 ],
                 facts: [
-                  { label: "Wann", value: starts.map((s) => formatDateTime(s, user.timeZone)).join("\n") },
-                  { label: "Dauer", value: `${ctx.et.durationMin} Minuten` },
-                  { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
-                  ...(ctx.customer.company ? [{ label: "Firma", value: ctx.customer.company }] : []),
-                  { label: "Begründung", value: reason || "keine angegeben" },
-                  ...(answers.length ? [{ label: "Antworten", value: answers.join("\n") }] : []),
+                  { label: t("Wann", "When"), value: starts.map((s) => formatDateTime(s, user.timeZone, t.locale)).join("\n") },
+                  { label: t("Dauer", "Duration"), value: t(`${ctx.et.durationMin} Minuten`, `${ctx.et.durationMin} minutes`) },
+                  { label: t("Kunde", "Customer"), value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
+                  ...(ctx.customer.company ? [{ label: t("Firma", "Company"), value: ctx.customer.company }] : []),
+                  { label: t("Begründung", "Reason"), value: reason || t("keine angegeben", "none given") },
+                  ...(answers.length ? [{ label: t("Antworten", "Answers"), value: answers.join("\n") }] : []),
                 ],
-                action: { label: several ? "Zeit aussuchen" : "Freigeben oder ablehnen", href: `${appUrl()}/verhandlung/freigabe/${approvalToken}` },
+                action: { label: several ? t("Zeit aussuchen", "Choose a time") : t("Freigeben oder ablehnen", "Approve or decline"), href: `${appUrl()}/verhandlung/freigabe/${approvalToken}${t.language === "EN" ? "?lang=en" : ""}` },
               },
               forTeam(organization),
             ),
           },
           expiresAt: starts[starts.length - 1],
-        }));
+        };
+        });
       const jobIds = await db.$transaction(async (tx) => {
         await tx.negotiation.update({
           where: { id: ctx.negotiationId },

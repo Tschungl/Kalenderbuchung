@@ -1,10 +1,11 @@
 import type { Account, Prisma } from "@prisma/client";
+import { both, type Both } from "@/lib/texts/team";
 
 /** Welche verbundenen Konten einer Person als Kalender zählen. Reine Auswahl, ohne Zugriff auf Google oder Outlook. */
 export const MS_PROVIDER = "microsoft-entra-id";
 export type CalendarProvider = "google" | "microsoft";
 
-export const PROVIDER_LABEL: Record<CalendarProvider, string> = { google: "Google Kalender", microsoft: "Outlook / Microsoft 365" };
+export const PROVIDER_LABEL: Record<CalendarProvider, Both> = { google: both("Google Kalender", "Google Calendar"), microsoft: both("Outlook / Microsoft 365", "Outlook / Microsoft 365") };
 
 /**
  * Demo-Modus (DEMO_CALENDAR=1): kein echter Kalender nötig, es gibt feste belegte Zeiten (siehe src/lib/calendar.ts).

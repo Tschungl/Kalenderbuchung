@@ -1,8 +1,9 @@
 import type { Language } from "@prisma/client";
+import { both } from "@/lib/texts/team";
 
-export const FONT_STYLES = { sans: "Modern", serif: "Klassisch", rounded: "Freundlich" } as const;
-export const BUTTON_STYLES = { rounded: "Abgerundet", square: "Eckig", pill: "Pille" } as const;
-export const PAGE_THEMES = { light: "Hell", tinted: "Getönt", dark: "Dunkel" } as const;
+export const FONT_STYLES = { sans: both("Modern", "Modern"), serif: both("Klassisch", "Classic"), rounded: both("Freundlich", "Friendly") } as const;
+export const BUTTON_STYLES = { rounded: both("Abgerundet", "Rounded"), square: both("Eckig", "Square"), pill: both("Pille", "Pill") } as const;
+export const PAGE_THEMES = { light: both("Hell", "Light"), tinted: both("Getönt", "Tinted"), dark: both("Dunkel", "Dark") } as const;
 
 export type Branding = {
   brandColor: string;

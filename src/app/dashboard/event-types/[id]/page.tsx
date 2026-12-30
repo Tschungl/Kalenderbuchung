@@ -13,13 +13,15 @@ import { parseIntake } from "@/lib/intake";
 import { parseRules } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
 import { loadEventTypeForTeam } from "@/lib/slots";
+import { getT, pageTitle } from "@/lib/teamLanguage";
 import { readTranslation } from "@/lib/translation";
 import { hostOptions, hostParam } from "@/lib/wish";
 import { updateEventType } from "../../actions";
 
-export const metadata = { title: "Meeting-Typ bearbeiten" };
+export const generateMetadata = pageTitle("Meeting-Typ bearbeiten", "Edit meeting type");
 
 export default async function EditEventTypePage({ params }: { params: Promise<{ id: string }> }) {
+  const t = await getT();
   const { id } = await params;
   const { org } = await requireManagerPage();
   const [found, members] = await Promise.all([
@@ -41,9 +43,9 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         <div className="flex items-center gap-2">
           {active && (
             <>
-              <CopyButton value={url} label="Link kopieren" className="btn-secondary" />
+              <CopyButton value={url} label={t("Link kopieren", "Copy link")} className="btn-secondary" />
               <a href={`/${org.slug}/${slug}`} target="_blank" className="btn-secondary">
-                Ansehen
+                {t("Ansehen", "View")}
                 <Icon name="external" className="h-4 w-4" />
               </a>
             </>

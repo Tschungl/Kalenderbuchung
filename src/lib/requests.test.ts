@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { teamTexts } from "@/lib/texts/team";
 
 const hasDb = !!process.env.DATABASE_URL;
 const google = vi.hoisted(() => ({ getGoogleBusy: vi.fn(), createGoogleEvent: vi.fn(), cancelGoogleEvent: vi.fn() }));
@@ -265,13 +266,13 @@ describe.skipIf(!hasDb)("Anfragen, die ein Gastgeber bestätigt", async () => {
   });
 
   it("zählt in der Statistik erst nach der Zusage", async () => {
-    const before = await loadStats(f.org.id, "30", "UTC");
+    const before = await loadStats(f.org.id, "30", "UTC", teamTexts("DE"));
     const et = await type();
     await createBooking(et, { ...customer, start: inDays(13, "09:00") });
     const declined = await createBooking(et, { ...customer, start: inDays(13, "10:00") });
     await declineRequest(declined, { closedBy: "HOST" });
     await confirmRequest(await createBooking(et, { ...customer, start: inDays(13, "11:00") }));
-    const after = await loadStats(f.org.id, "30", "UTC");
+    const after = await loadStats(f.org.id, "30", "UTC", teamTexts("DE"));
     expect(after.booked - before.booked).toBe(1);
     expect(after.cancelled).toBe(before.cancelled);
   });

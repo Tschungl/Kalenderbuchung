@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { writePerson } from "@/lib/personalMail";
 import { retryAfterMs, withPatience } from "@/lib/secondTry";
 import { encryptSecret, readableSecret } from "@/lib/security/crypto";
+import { both } from "@/lib/texts/team";
 
 /**
  * Zoom über OAuth (Zoom Marketplace, "General App", user-managed).
@@ -135,18 +136,18 @@ export async function keepZoomConnected(now = new Date()) {
   }
 }
 
-const BOOKINGS_GO_ON = "Kunden können dich weiter buchen, aber ohne neues Zoom-Meeting. Steht im Meeting-Typ ein fester Link, gilt der. Sonst schick den Link bitte selbst";
+const BOOKINGS_GO_ON = both("Kunden können dich weiter buchen, aber ohne neues Zoom-Meeting. Steht im Meeting-Typ ein fester Link, gilt der. Sonst schick den Link bitte selbst", "Customers can still book you, but without a new Zoom meeting. If the meeting type has a fixed link, that is used. Otherwise, please send the link yourself");
 
 const tellExpired = (userId: string) =>
-  writePerson(userId, {
-    subject: "Bitte prüfen: Zoom ist nicht mehr verbunden",
-    title: "Zoom ist nicht mehr verbunden",
+  writePerson(userId, (t) => ({
+    subject: t("Bitte prüfen: Zoom ist nicht mehr verbunden", "Please check: Zoom is no longer connected"),
+    title: t("Zoom ist nicht mehr verbunden", "Zoom is no longer connected"),
     paragraphs: [
-      "Zoom nimmt die gespeicherte Anmeldung nicht mehr an, zum Beispiel weil der Zugriff dort entzogen wurde.",
-      `${BOOKINGS_GO_ON}, bis du Zoom neu verbunden hast.`,
+      t("Zoom nimmt die gespeicherte Anmeldung nicht mehr an, zum Beispiel weil der Zugriff dort entzogen wurde.", "Zoom no longer accepts the stored sign-in, for example because access was revoked there."),
+      t(`${t(BOOKINGS_GO_ON)}, bis du Zoom neu verbunden hast.`, `${t(BOOKINGS_GO_ON)} until you have reconnected Zoom.`),
     ],
-    action: { label: "Zoom neu verbinden", href: `${appUrl()}/dashboard/integrationen` },
-  });
+    action: { label: t("Zoom neu verbinden", "Reconnect Zoom"), href: `${appUrl()}/dashboard/integrationen` },
+  }));
 
 type ZoomError = { status?: number; reason?: string; retryAfterMs?: number };
 const HOUR = 3_600_000;
@@ -158,13 +159,13 @@ export async function tellZoomFailed(userId: string, err: unknown) {
   console.error(`[zoom] Kein Meeting für ${userId} angelegt:`, err);
   if (Date.now() - (told.get(userId) ?? 0) < HOUR) return;
   told.set(userId, Date.now());
-  await writePerson(userId, {
-    subject: "Bitte prüfen: Zoom-Link fehlt",
-    title: "Zoom legt gerade keine Meetings an",
-    paragraphs: ["Für einen neuen Termin mit dir ist kein Zoom-Meeting entstanden.", `${BOOKINGS_GO_ON}.`],
-    facts: [{ label: "Zoom meldet", value: (err as ZoomError).reason || "keine Antwort" }],
-    action: { label: "Buchungen ansehen", href: `${appUrl()}/dashboard/bookings` },
-  });
+  await writePerson(userId, (t) => ({
+    subject: t("Bitte prüfen: Zoom-Link fehlt", "Please check: Zoom link missing"),
+    title: t("Zoom legt gerade keine Meetings an", "Zoom is not creating meetings at the moment"),
+    paragraphs: [t("Für einen neuen Termin mit dir ist kein Zoom-Meeting entstanden.", "No Zoom meeting was created for a new appointment with you."), `${t(BOOKINGS_GO_ON)}.`],
+    facts: [{ label: t("Zoom meldet", "Zoom reports"), value: (err as ZoomError).reason || t("keine Antwort", "no answer") }],
+    action: { label: t("Buchungen ansehen", "View bookings"), href: `${appUrl()}/dashboard/bookings` },
+  }));
 }
 
 /** Fragt Zoom im Namen dieser Person. Kommen gerade zu viele Anfragen, versucht sie es noch einmal. */

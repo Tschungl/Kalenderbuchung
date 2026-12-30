@@ -1,3 +1,5 @@
+import { both } from "@/lib/texts/team";
+
 /**
  * Nachricht an den Kunden nach dem Termin, je Meeting-Typ. Ausgeschaltet bleibt sie gespeichert, damit der Text
  * nicht verloren geht. Reine Angaben, auch für das Formular im Browser; verschickt wird sie in src/lib/reminders.ts.
@@ -16,11 +18,11 @@ export type FollowUp = {
 };
 
 export const FOLLOW_UP_DELAYS = [
-  { afterMin: 60, label: "Eine Stunde nach dem Termin" },
-  { afterMin: 180, label: "3 Stunden nach dem Termin" },
-  { afterMin: 1440, label: "Am nächsten Tag" },
-  { afterMin: 4320, label: "Nach 3 Tagen" },
-  { afterMin: 10_080, label: "Nach einer Woche" },
+  { afterMin: 60, label: both("Eine Stunde nach dem Termin", "One hour after the appointment") },
+  { afterMin: 180, label: both("3 Stunden nach dem Termin", "3 hours after the appointment") },
+  { afterMin: 1440, label: both("Am nächsten Tag", "The next day") },
+  { afterMin: 4320, label: both("Nach 3 Tagen", "After 3 days") },
+  { afterMin: 10_080, label: both("Nach einer Woche", "After one week") },
 ];
 
 export const NO_FOLLOW_UP: FollowUp = { enabled: false, afterMin: 1440, subject: "", text: "", linkLabel: "", linkUrl: "", askFirst: true };

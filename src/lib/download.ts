@@ -1,10 +1,11 @@
 import { take } from "@/lib/security/rateLimit";
+import type { T } from "@/lib/texts/team";
 
 /** Begrenzt Downloads mit Kundendaten pro Person. Liefert die Absage oder null. */
-export function downloadBlocked(userId: string): Response | null {
+export function downloadBlocked(userId: string, t: T): Response | null {
   const allowed = take("export", userId);
   if (allowed.ok) return null;
-  return new Response("Das waren viele Downloads kurz hintereinander. Bitte warte ein paar Minuten.", {
+  return new Response(t("Das waren viele Downloads kurz hintereinander. Bitte warte ein paar Minuten.", "That was a lot of downloads in quick succession. Please wait a few minutes."), {
     status: 429,
     headers: { "Retry-After": String(allowed.retryAfter), "Content-Type": "text/plain; charset=utf-8" },
   });

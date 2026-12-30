@@ -17,6 +17,16 @@ describe.skipIf(!hasDb)("Einladungen und Onboarding", async () => {
     await db.$disconnect();
   });
 
+  it("wer sich auf Englisch anmeldet, findet alles auf Englisch vor", async () => {
+    const u = await db.user.create({ data: { name: `Test ${suffix}`, email: `en-${suffix}@example.com` } });
+    createdUsers.push(u.id);
+    const org = await bootstrapNewUser(u, { language: "EN" });
+    createdOrgs.push(org!.id);
+    expect(org!.language).toBe("EN");
+    expect(await db.user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({ language: "EN" });
+    expect(await db.eventType.findFirstOrThrow({ where: { organizationId: org!.id } })).toMatchObject({ title: "30 minute meeting" });
+  });
+
   it("neuer User ohne Einladung bekommt eigene Organisation", async () => {
     const u = await db.user.create({ data: { name: `Test ${suffix}`, email: `a-${suffix}@example.com` } });
     createdUsers.push(u.id);

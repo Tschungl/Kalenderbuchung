@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { UserError, formAction } from "./formAction";
+import { both, type Both } from "./texts/team";
 
 const form = (values: Record<string, string>) => {
   const data = new FormData();
@@ -9,7 +10,7 @@ const form = (values: Record<string, string>) => {
 
 describe("Formular-Aktionen", () => {
   it("nimmt als gebundene Werte nur Text an, denn sie kommen vom Browser", async () => {
-    const query = vi.fn(async (_id: string, _data: FormData) => "gefunden");
+    const query = vi.fn(async (_id: string, _data: FormData) => both("gefunden", "found"));
     const action = formAction(query);
     vi.spyOn(console, "error").mockImplementation(() => {});
     // Als Objekt würde die Kennung in der Datenbankabfrage zum Suchfilter
@@ -44,9 +45,17 @@ describe("Formular-Aktionen", () => {
   it("zeigt nur Fehler, die für Nutzer gedacht sind", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const failing = (err: Error) => formAction(async (_data: FormData) => { throw err; })(null, form({}));
-    expect(await failing(new UserError("Der Name fehlt."))).toMatchObject({ ok: false, message: "Der Name fehlt." });
+    expect(await failing(new UserError("Der Name fehlt.", "The name is missing."))).toMatchObject({ ok: false, message: "Der Name fehlt." });
     expect(await failing(new Error("relation \"Booking\" does not exist"))).toMatchObject({ ok: false, message: "Das hat nicht geklappt. Bitte versuche es noch einmal." });
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+
+  it("antwortet in der Sprache, in der das Formular zu sehen war", async () => {
+    const answer = (lang: string, fn: () => Promise<Both | void>) => formAction(async (_data: FormData) => fn())(null, form({ lang })).then((state) => state?.message);
+    const missing = async () => { throw new UserError("Der Name fehlt.", "The name is missing."); };
+    expect([await answer("en", async () => {}), await answer("de", async () => {}), await answer("xx", async () => {})]).toEqual(["Saved", "Gespeichert", "Gespeichert"]);
+    expect(await answer("en", async () => both("Gelöscht", "Deleted"))).toBe("Deleted");
+    expect(await answer("en", missing)).toBe("The name is missing.");
   });
 });

@@ -12,6 +12,7 @@ import { loadEventTypeById } from "@/lib/slots";
 import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
+import { both } from "@/lib/texts/team";
 import { langOf, voiceOf } from "@/lib/texts/voice";
 import { inLanguage } from "@/lib/translation";
 import { wishFor } from "@/lib/wish";
@@ -93,7 +94,9 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
         data: { status: "BOOKED", bookingId: booking.id },
       });
       await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(label(start)));
-      await noteBooking(booking, by, `hat die ${several ? "vorgeschlagene Zeit" : "Ausnahmezeit"} am ${at(start)} freigegeben`);
+      await noteBooking(booking, by, several
+        ? both(`hat die vorgeschlagene Zeit am ${at(start)} freigegeben`, `approved the suggested time on ${at(start)}`)
+        : both(`hat die Ausnahmezeit am ${at(start)} freigegeben`, `approved the exceptional time on ${at(start)}`));
       return "gebucht";
     } catch (err) {
       if (!(err instanceof CustomerError)) {
@@ -129,6 +132,11 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
     et.organization,
   );
   await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, replyTo: et.hosts[0]?.user.email ?? undefined, ...mail } }]);
-  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, several ? `hat die vorgeschlagenen Zeiten von ${neg.customerName} abgelehnt` : `hat die Ausnahmezeit am ${at(start)} abgelehnt`);
+  if (!approve) {
+    const days = starts.map(at).join(", ");
+    await noteBooking({ organizationId: et.organizationId }, by, several
+      ? both(`hat die vorgeschlagenen Zeiten am ${days} abgelehnt`, `declined the suggested times on ${days}`)
+      : both(`hat die Ausnahmezeit am ${days} abgelehnt`, `declined the exceptional time on ${days}`));
+  }
   return approve ? "belegt" : "abgelehnt";
 }

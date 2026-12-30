@@ -10,6 +10,7 @@ import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
 import { ScheduleError, checkWeekly } from "@/lib/schedule";
 import { MAX_SEATS } from "@/lib/seats";
 import { slugify } from "@/lib/slug";
+import { both, type Both } from "@/lib/texts/team";
 import { customerTexts, onlyFor, readTranslation, type Translation } from "@/lib/translation";
 import { webLinkSchema } from "@/lib/validation";
 
@@ -60,9 +61,9 @@ const EventTypeForm = z.object({
 
 function parseQuestions(value: FormDataEntryValue | null): IntakeQuestion[] {
   const questions = z.array(IntakeQuestionSchema).max(MAX_QUESTIONS).safeParse(parseJson(value) ?? []);
-  if (!questions.success) throw new UserError("Bitte prüfe deine Fragen im Buchungsformular. Eine davon ist zu lang oder unvollständig.");
+  if (!questions.success) throw new UserError("Bitte prüfe deine Fragen im Buchungsformular. Eine davon ist zu lang oder unvollständig.", "Please check your questions in the booking form. One of them is too long or incomplete.");
   const incomplete = questions.data.find((q) => hasOptions(q.kind) && q.options.length < 2);
-  if (incomplete) throw new UserError(`Gib bei „${incomplete.text}“ mindestens zwei Möglichkeiten zur Auswahl an.`);
+  if (incomplete) throw new UserError(`Gib bei „${incomplete.text}“ mindestens zwei Möglichkeiten zur Auswahl an.`, `Enter at least two options to choose from for “${incomplete.text}”.`);
   return questions.data;
 }
 
@@ -70,8 +71,8 @@ function parseQuestions(value: FormDataEntryValue | null): IntakeQuestion[] {
 function parseDurations(formData: FormData, usual: number) {
   const chosen = z.array(int(5, MAX_DURATION_MIN)).parse(formData.getAll("moreDurations"));
   const more = [...new Set(chosen)].filter((n) => n !== usual).sort((a, b) => a - b);
-  if (!more.length) throw new UserError("Wähle mindestens eine weitere Dauer aus oder schalte „Kunden wählen die Dauer selbst“ ab.");
-  if (more.length >= MAX_DURATIONS) throw new UserError(`Kunden können unter höchstens ${MAX_DURATIONS} Längen wählen.`);
+  if (!more.length) throw new UserError("Wähle mindestens eine weitere Dauer aus oder schalte „Kunden wählen die Dauer selbst“ ab.", "Choose at least one more duration, or switch off “Customers choose the duration themselves”.");
+  if (more.length >= MAX_DURATIONS) throw new UserError(`Kunden können unter höchstens ${MAX_DURATIONS} Längen wählen.`, `Customers can choose from at most ${MAX_DURATIONS} lengths.`);
   return more;
 }
 
@@ -84,9 +85,9 @@ function parseHours(formData: FormData): OwnHours {
     if (Object.keys(checked).length) return { ...hours, weekly: checked };
   } catch (err) {
     if (!(err instanceof ScheduleError)) throw err;
-    if (hours.enabled) throw new UserError(err.message);
+    if (hours.enabled) throw new UserError(err.both);
   }
-  if (hours.enabled) throw new UserError("Wähle bei „Nur zu bestimmten Zeiten“ mindestens einen Wochentag aus.");
+  if (hours.enabled) throw new UserError("Wähle bei „Nur zu bestimmten Zeiten“ mindestens einen Wochentag aus.", "Choose at least one weekday under “Only at certain times”.");
   return { ...hours, weekly: DEFAULT_HOURS.weekly };
 }
 
@@ -98,7 +99,7 @@ function parseAssistantHours(formData: FormData, enabled: boolean) {
     return checkWeekly(input);
   } catch (err) {
     if (!(err instanceof ScheduleError)) throw err;
-    if (enabled) throw new UserError(`KI-Assistent, ${err.message}`);
+    if (enabled) throw new UserError(`KI-Assistent, ${err.both.de}`, `AI assistant, ${err.both.en}`);
     return undefined;
   }
 }
@@ -106,18 +107,18 @@ function parseAssistantHours(formData: FormData, enabled: boolean) {
 function parsePeriod(formData: FormData) {
   if (formData.get("period") !== "fixed") return { bookableFrom: null, bookableUntil: null };
   const [bookableFrom, bookableUntil] = [formData.get("bookableFrom"), formData.get("bookableUntil")];
-  if (!isDay(bookableFrom) || !isDay(bookableUntil)) throw new UserError("Gib beim festen Zeitraum den ersten und den letzten Tag an.");
-  if (bookableUntil < bookableFrom) throw new UserError("Beim festen Zeitraum liegt der letzte Tag vor dem ersten.");
-  if (bookableUntil > addDays(new Date().toISOString().slice(0, 10), MAX_PERIOD_DAYS)) throw new UserError("Der feste Zeitraum darf höchstens zwei Jahre in der Zukunft enden.");
+  if (!isDay(bookableFrom) || !isDay(bookableUntil)) throw new UserError("Gib beim festen Zeitraum den ersten und den letzten Tag an.", "Enter the first and last day of the fixed period.");
+  if (bookableUntil < bookableFrom) throw new UserError("Beim festen Zeitraum liegt der letzte Tag vor dem ersten.", "The last day of the fixed period is before the first.");
+  if (bookableUntil > addDays(new Date().toISOString().slice(0, 10), MAX_PERIOD_DAYS)) throw new UserError("Der feste Zeitraum darf höchstens zwei Jahre in der Zukunft enden.", "The fixed period can end at most two years in the future.");
   return { bookableFrom, bookableUntil };
 }
 
 /** Vollständige Internetadresse aus einem freiwilligen Feld */
-function parseLink(value: FormDataEntryValue | null, field: string) {
+function parseLink(value: FormDataEntryValue | null, field: Both) {
   const text = String(value ?? "").trim();
   if (!text) return null;
   const link = webLinkSchema.safeParse(text);
-  if (!link.success) throw new UserError(`Gib bei „${field}“ die vollständige Adresse an, z.B. https://www.firma.de/danke`);
+  if (!link.success) throw new UserError(`Gib bei „${field.de}“ die vollständige Adresse an, z.B. https://www.firma.de/danke`, `Enter the full address under “${field.en}”, e.g. https://www.company.com/thanks`);
   return link.data;
 }
 
@@ -135,13 +136,13 @@ function parseFollowUp(formData: FormData): FollowUp {
     linkUrl: "",
     askFirst: formData.get("followUp_to") !== "all",
   };
-  if (enabled && !(followUp.subject && followUp.text)) throw new UserError("Schreib bei der Nachricht nach dem Termin einen Betreff und einen Text, oder schalte sie aus.");
+  if (enabled && !(followUp.subject && followUp.text)) throw new UserError("Schreib bei der Nachricht nach dem Termin einen Betreff und einen Text, oder schalte sie aus.", "Write a subject and a text for the message after the appointment, or switch it off.");
   try {
-    followUp.linkUrl = parseLink(formData.get("followUp_linkUrl"), "Link hinter dem Knopf") ?? "";
+    followUp.linkUrl = parseLink(formData.get("followUp_linkUrl"), both("Link hinter dem Knopf", "Link behind the button")) ?? "";
   } catch (err) {
     if (enabled) throw err;
   }
-  if (enabled && !followUp.linkUrl !== !followUp.linkLabel) throw new UserError("Der Knopf in der Nachricht nach dem Termin braucht eine Beschriftung und einen Link.");
+  if (enabled && !followUp.linkUrl !== !followUp.linkLabel) throw new UserError("Der Knopf in der Nachricht nach dem Termin braucht eine Beschriftung und einen Link.", "The button in the message after the appointment needs a label and a link.");
   return followUp;
 }
 
@@ -149,7 +150,7 @@ function parseFollowUp(formData: FormData): FollowUp {
 function parseSeats(formData: FormData) {
   if (formData.get("kind") !== "group") return { seats: 1, showSeats: true };
   const seats = int(2, MAX_SEATS).safeParse(formData.get("seats"));
-  if (!seats.success) throw new UserError(`Eine Gruppe braucht zwischen 2 und ${MAX_SEATS} Plätze.`);
+  if (!seats.success) throw new UserError(`Eine Gruppe braucht zwischen 2 und ${MAX_SEATS} Plätze.`, `A group needs between 2 and ${MAX_SEATS} places.`);
   return { seats: seats.data, showSeats: formData.get("showSeats") === "on" };
 }
 
@@ -159,7 +160,7 @@ const TranslationForm = z.object({ language: z.enum(["DE", "EN"]), texts: z.reco
 function parseTranslation(formData: FormData): Translation {
   const sent = parseJson(formData.get("translation"));
   const parsed = TranslationForm.safeParse(sent ?? { language: "EN", texts: {} });
-  if (!parsed.success) throw new UserError("Eine deiner Übersetzungen ist zu lang.");
+  if (!parsed.success) throw new UserError("Eine deiner Übersetzungen ist zu lang.", "One of your translations is too long.");
   return { ...parsed.data, auto: formData.get("translation_auto") === "on" };
 }
 
@@ -187,14 +188,14 @@ export function parseEventTypeForm(formData: FormData) {
     moreDurations: chooseDuration && !group ? parseDurations(formData, fields.durationMin) : [],
     hours: parseHours(formData),
     ...parsePeriod(formData),
-    redirectUrl: parseLink(formData.get("redirectUrl"), "Danach weiterleiten"),
+    redirectUrl: parseLink(formData.get("redirectUrl"), both("Danach weiterleiten", "Then redirect to")),
     followUp: parseFollowUp(formData),
     active: visibility !== "off",
     // Pausiert bleibt gespeichert, ob der Meeting-Typ vorher auf der Buchungsseite stand
     listed: visibility === "off" ? undefined : visibility === "public",
   };
   if (data.locationType === "CUSTOM_LINK" && !/^https?:\/\/[^\s]+$/i.test(data.locationValue ?? "")) {
-    throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum");
+    throw new UserError("Bitte beim Ort den vollständigen Link angeben, z.B. https://meet.firma.de/raum", "Please enter the full link under location, e.g. https://meet.company.com/room");
   }
   const picked = formData.getAll("hostIds").map(String);
   const hosts = (data.mode === "SINGLE" ? picked.slice(0, 1) : picked).map((userId) => ({
@@ -202,8 +203,8 @@ export function parseEventTypeForm(formData: FormData) {
     required: formData.get(`optional_${userId}`) !== "on",
     weight: Math.min(10, Math.max(1, Math.round(Number(formData.get(`weight_${userId}`))) || 1)),
   }));
-  if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.");
-  if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.");
+  if (!hosts.length) throw new UserError("Wähle mindestens eine Person als Gastgeber.", "Choose at least one person as host.");
+  if (data.mode === "COLLECTIVE" && hosts.every((h) => !h.required)) throw new UserError("Mindestens eine Person muss bei den Terminen dabei sein.", "At least one person must be at the appointments.");
   const negotiation = NegotiationRulesSchema.parse({
     enabled: formData.get("neg_enabled") === "on" && !group,
     hours: parseAssistantHours(formData, formData.get("neg_enabled") === "on" && !group),
@@ -218,6 +219,6 @@ export function parseEventTypeForm(formData: FormData) {
     intro: String(formData.get("intake_intro") ?? "").slice(0, 500),
     questions: parseQuestions(formData.get("intake_questions")),
   });
-  if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.");
+  if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.", "Enter at least one question in the booking form or switch off your own questions.");
   return { data: { ...data, negotiation, intake, translation: parseTranslation(formData), slug: slugify(data.slug || data.title) }, hosts };
 }

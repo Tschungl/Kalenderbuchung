@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApprovalShape } from "@/lib/integrations/apiShapes";
 import { errorTexts } from "@/lib/texts/errors";
 import { calendarAccount } from "@/test/fixtures";
+import { teamTexts } from "@/lib/texts/team";
 
 /**
  * Integrationstest des Agenten mit echter Datenbank und geskripteten
@@ -324,7 +325,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(after.status).toBe("BOOKED");
     expect(await db.booking.count({ where: { hostId: userId, status: "CONFIRMED" } })).toBe(1);
     const { readActivity } = await import("@/lib/activity");
-    const entries = await readActivity({ bookingId: after.bookingId }, 10, "UTC");
+    const entries = await readActivity({ bookingId: after.bookingId }, 10, "UTC", teamTexts("DE"));
     expect(entries).toMatchObject([{ who: "Jemand mit dem Link aus der E-Mail", text: expect.stringMatching(/^hat die Ausnahmezeit am .+ freigegeben$/) }]);
   });
 
@@ -340,7 +341,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(await decideApproval(approvalToken, false, { userId, name: "Mia" })).toBe("abgelehnt");
     expect(await decideApproval(approvalToken, false, { userId, name: "Mia" })).toBe("erledigt");
     expect(vi.mocked(sendMail).mock.calls.map(([to]) => to)).toEqual([customer.customerEmail]);
-    const [entry, before] = await readActivity({ organizationId: orgId, text: { contains: "Ausnahmezeit" } }, 10, "UTC");
+    const [entry, before] = await readActivity({ organizationId: orgId, text: { contains: "Ausnahmezeit" } }, 10, "UTC", teamTexts("DE"));
     expect(entry).toMatchObject({ userId, text: expect.stringMatching(/ um 20:00 Uhr abgelehnt$/), bookingId: null });
     expect(before.text).toContain("freigegeben");
   });

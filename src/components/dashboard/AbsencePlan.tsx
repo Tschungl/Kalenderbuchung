@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { ActionForm, FormMessage, SubmitButton } from "@/components/ui/ActionForm";
 import { Dialog } from "@/components/ui/Dialog";
 import { SaveBar } from "@/components/ui/SaveBar";
@@ -27,6 +28,7 @@ const PROPOSED = "vorschlag";
 
 /** Was mit den Terminen einer Abwesenheit passiert, jeder für sich oder alle auf einmal */
 export function AbsencePlan({ action, person, days, plan, block }: Props) {
+  const t = useT();
   const [forAll, setForAll] = useState(PROPOSED);
   const [single, setSingle] = useState<Record<string, string>>({});
   const [blocking, setBlocking] = useState(!!block?.checked);
@@ -41,7 +43,7 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
   const cancelled = chosen.filter((to) => to === CANCEL).length;
   const handed = chosen.length - cancelled;
   const colleagues = new Map(cases.flatMap((c) => c.options.filter((o) => o.able)).map((o) => [o.id, o.name]));
-  const what = summary(handed, cancelled);
+  const what = summary(handed, cancelled, t);
 
   return (
     <ActionForm
@@ -58,12 +60,12 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
       <input type="hidden" name="bis" value={days.to} />
       {block && (
         <div className="card">
-          <Switch name="sperren" label="Keine neuen Buchungen in dieser Zeit" hint={block.hint} checked={blocking} onChange={(e) => setBlocking(e.target.checked)} />
+          <Switch name="sperren" label={t("Keine neuen Buchungen in dieser Zeit", "No new bookings during this time")} hint={block.hint} checked={blocking} onChange={(e) => setBlocking(e.target.checked)} />
         </div>
       )}
       {cases.length > 1 && (
         <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-          <span className="font-semibold">Für alle Termine</span>
+          <span className="font-semibold">{t("Für alle Termine", "For all appointments")}</span>
           <Select
             className="min-w-60"
             value={forAll}
@@ -72,14 +74,14 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
               setSingle({});
             }}
           >
-            <option value={PROPOSED}>Vorschlag übernehmen</option>
+            <option value={PROPOSED}>{t("Vorschlag übernehmen", "Use suggestion")}</option>
             {colleagues.size > 0 && (
-              <optgroup label="Vertretung, wo es geht">
+              <optgroup label={t("Vertretung, wo es geht", "Handed to, where possible")}>
                 {[...colleagues].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </optgroup>
             )}
-            <option value="">Noch nichts ändern</option>
-            <option value={CANCEL}>Allen Kunden absagen</option>
+            <option value="">{t("Noch nichts ändern", "Don’t change anything yet")}</option>
+            <option value={CANCEL}>{t("Allen Kunden absagen", "Cancel all customers")}</option>
           </Select>
         </label>
       )}
@@ -115,21 +117,21 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
           {chosen.length > 0 ? (
             <button type="button" className="btn" onClick={() => setAsking(true)}>{what}</button>
           ) : (
-            <SubmitButton disabled={!blocking} busy="Einen Moment…">{block ? "Zeitraum sperren" : "Termine übergeben"}</SubmitButton>
+            <SubmitButton disabled={!blocking} busy={t("Einen Moment…", "One moment…")}>{block ? t("Zeitraum sperren", "Block period") : t("Termine übergeben", "Hand over appointments")}</SubmitButton>
           )}
         </SaveBar>
       )}
       {asking && (
         <Dialog dialog={dialog} title={`${what}?`} onClose={() => setAsking(false)}>
           <p className="mt-2 text-sm text-soft">
-            {handed > 0 && "Die Kunden bekommen eine E-Mail mit der neuen Ansprechperson, die Zeiten bleiben gleich. "}
-            {cancelled > 0 && `${cancelled === 1 && !handed ? "Der Kunde bekommt" : "Wem du absagst, der bekommt"} eine E-Mail mit einem Link für eine neue Buchung. Eine Absage lässt sich nicht zurücknehmen.`}
+            {handed > 0 && t("Die Kunden bekommen eine E-Mail mit der neuen Ansprechperson, die Zeiten bleiben gleich. ", "The customers will receive an email with the new contact person. The times stay the same. ")}
+            {cancelled > 0 && t(`${cancelled === 1 && !handed ? "Der Kunde bekommt" : "Wem du absagst, der bekommt"} eine E-Mail mit einem Link für eine neue Buchung. Eine Absage lässt sich nicht zurücknehmen.`, `${cancelled === 1 && !handed ? "The customer" : "Anyone you cancel on"} will receive an email with a link to make a new booking. A cancellation can’t be undone.`)}
           </p>
-          {handed > 0 && <Message name="note" label="Nachricht an die Vertretung" />}
-          {cancelled > 0 && <Message name="reason" label="Nachricht an Kunden, denen du absagst" />}
+          {handed > 0 && <Message name="note" label={t("Nachricht an die Vertretung", "Message to whoever takes over")} />}
+          {cancelled > 0 && <Message name="reason" label={t("Nachricht an Kunden, denen du absagst", "Message to customers whose appointments you cancel")} />}
           <div className="mt-6 flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Abbrechen</button>
-            <SubmitButton className={handed ? "btn" : "btn-danger"} busy="Einen Moment…">{!cancelled ? "Übergeben" : !handed ? "Absagen" : "Übergeben und absagen"}</SubmitButton>
+            <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>{t("Abbrechen", "Cancel")}</button>
+            <SubmitButton className={handed ? "btn" : "btn-danger"} busy={t("Einen Moment…", "One moment…")}>{!cancelled ? t("Übergeben", "Hand over") : !handed ? t("Absagen", "Cancel appointments") : t("Übergeben und absagen", "Hand over and cancel")}</SubmitButton>
           </div>
         </Dialog>
       )}
@@ -138,32 +140,34 @@ export function AbsencePlan({ action, person, days, plan, block }: Props) {
 }
 
 function Message({ name, label }: { name: string; label: string }) {
+  const t = useT();
   return (
     <label className="mt-4 block">
-      <span className="label">{label} <span className="font-normal text-muted">(optional)</span></span>
+      <span className="label">{label} <span className="font-normal text-muted">{t("(optional)", "(optional)")}</span></span>
       <textarea className="input" name={name} rows={3} maxLength={500} />
     </label>
   );
 }
 
 function ChoiceFor({ appointment: c, value, onChange }: { appointment: Shown; value: string; onChange: (to: string) => void }) {
+  const t = useT();
   const [able, unable] = [true, false].map((yes) => c.options.filter((o) => o.able === yes));
   const picked = able.find((o) => o.id === value);
-  const nobody = able.length ? "Kein Vorschlag, denn regulär hat da niemand Zeit." : "Zu dieser Zeit kann niemand übernehmen.";
-  const hint = picked?.note ?? c.note ?? (c.options.length > 0 && !c.proposal ? nobody : undefined);
+  const nobody = able.length ? t("Kein Vorschlag, denn regulär hat da niemand Zeit.", "No suggestion, as no one is regularly available then.") : t("Zu dieser Zeit kann niemand übernehmen.", "No one can take over at this time.");
+  const hint = t(picked?.note) ?? c.note ?? (c.options.length > 0 && !c.proposal ? nobody : undefined);
   return (
     <div>
-      <Select name={FIELD + c.key} value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${c.time}, ${c.who}: Was soll passieren?`}>
-        <option value="">Noch nichts ändern</option>
+      <Select name={FIELD + c.key} value={value} onChange={(e) => onChange(e.target.value)} aria-label={t(`${c.time}, ${c.who}: Was soll passieren?`, `${c.time}, ${c.who}: What should happen?`)}>
+        <option value="">{t("Noch nichts ändern", "Don’t change anything yet")}</option>
         {able.length > 0 && (
-          <optgroup label="Übergeben an">
+          <optgroup label={t("Übergeben an", "Hand over to")}>
             {able.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </optgroup>
         )}
-        <option value={CANCEL}>Dem Kunden absagen</option>
+        <option value={CANCEL}>{t("Dem Kunden absagen", "Cancel with the customer")}</option>
         {unable.length > 0 && (
-          <optgroup label="Können nicht">
-            {unable.map((o) => <option key={o.id} value={o.id} disabled>{o.name}: {o.note}</option>)}
+          <optgroup label={t("Können nicht", "Not available")}>
+            {unable.map((o) => <option key={o.id} value={o.id} disabled>{o.name}: {t(o.note)}</option>)}
           </optgroup>
         )}
       </Select>

@@ -40,7 +40,7 @@ async function check(testMail?: string) {
   };
   const checks = await setup.checkSetup({ testMail });
   expect(JSON.stringify(checks)).not.toContain("streng-geheim");
-  return Object.fromEntries(checks.map((c) => [c.name, c]));
+  return Object.fromEntries(checks.map((c) => [c.name.de, { ...c, name: c.name.de, text: c.text.de }]));
 }
 
 beforeEach(() => {
@@ -182,7 +182,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Einrichtungsprüfung", () => {
     world = {};
     const { checkSetup } = await import("./setupCheck");
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("Unerwarteter Aufruf"))));
-    const names = (await checkSetup({ remote: false })).map((c) => c.name);
+    const names = (await checkSetup({ remote: false })).map((c) => c.name.de);
     expect(names).toEqual(expect.arrayContaining(["Datenbank", "Hintergrund", "Datensicherung"]));
     expect(names).not.toContain("Google");
     expect(fetch).not.toHaveBeenCalled();

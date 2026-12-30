@@ -1,14 +1,15 @@
 import type { Language } from "@prisma/client";
+import { both, type Both } from "./team";
 
 /**
  * Wie die App mit Kunden spricht: auf Deutsch mit Sie oder Du, sonst auf Englisch. Die Texte dazu stehen in
- * page.ts (Seiten und Chat), mail.ts und errors.ts. Dashboard und Mails an Gastgeber sind immer deutsch.
+ * page.ts (Seiten und Chat), mail.ts und errors.ts. Für das Team gibt es team.ts, dort wählt jede Person die Sprache selbst.
  */
 export type Voice = "SIE" | "DU" | "EN";
 
-export const SALUTATIONS = { SIE: "Sie (förmlich)", DU: "Du (persönlich)" } as const;
+export const SALUTATIONS = { SIE: both("Sie (förmlich)", "Sie (formal)"), DU: both("Du (persönlich)", "Du (informal)") };
 
-export const LANGUAGES = { DE: "Deutsch", EN: "Englisch" } as const satisfies Record<Language, string>;
+export const LANGUAGES = { DE: both("Deutsch", "German"), EN: both("Englisch", "English") } satisfies Record<Language, Both>;
 
 export const voiceOf = (language: Language, salutation: string): Voice => (language === "EN" ? "EN" : salutation === "DU" ? "DU" : "SIE");
 

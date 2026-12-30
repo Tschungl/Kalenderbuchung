@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import { db } from "@/lib/db";
+import { both } from "@/lib/texts/team";
 
 export function hashKey(key: string) {
   return createHash("sha256").update(key).digest("hex");
@@ -12,7 +13,7 @@ export function generateApiKey() {
 }
 
 /** Wie viele Tage ein Schlüssel gelten kann. Ohne Angabe gilt er, bis ihn jemand widerruft. */
-export const KEY_LIFETIMES = { "30": "30 Tage", "90": "90 Tage", "365": "1 Jahr" };
+export const KEY_LIFETIMES = { "30": both("30 Tage", "30 days"), "90": both("90 Tage", "90 days"), "365": both("1 Jahr", "1 year") };
 
 export const isExpired = (key: { expiresAt: Date | null }, now = Date.now()) => !!key.expiresAt && key.expiresAt.getTime() <= now;
 

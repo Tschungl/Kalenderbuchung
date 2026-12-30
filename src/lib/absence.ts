@@ -17,6 +17,7 @@ import { formatDateTime } from "@/lib/mail";
 import { inParallel } from "@/lib/parallel";
 import { MAX_OVERRIDES, groupOverrides } from "@/lib/schedule";
 import { seatsText } from "@/lib/seats";
+import { both, type Both, type T } from "@/lib/texts/team";
 import { dayInZone, instantInZone } from "@/lib/zone";
 
 /**
@@ -31,7 +32,7 @@ const MAX_LISTED = 30;
 
 const PERSON = { id: true, name: true, email: true, timeZone: true, schedule: true, _count: { select: { memberships: true } } } satisfies Prisma.UserSelect;
 export type Person = Prisma.UserGetPayload<{ select: typeof PERSON }>;
-export const nameOf = (person: { name: string | null; email: string | null }) => person.name ?? person.email ?? "Ohne Namen";
+export const nameOf = (person: { name: string | null; email: string | null }) => person.name ?? person.email ?? "–";
 
 /** Ein Tag Abwesenheit dauert von Mitternacht bis Mitternacht, wo die Person arbeitet. */
 const zoneOf = (person: Pick<Person, "timeZone" | "schedule">) => person.schedule?.timeZone ?? person.timeZone;
@@ -96,7 +97,7 @@ export type Case = {
 };
 
 /** Die nächsten Termine dieser Zeit mit einem Vorschlag, wer sie übernimmt. `total` zählt alle, auch die übrigen. */
-export async function casesDuring(organizationId: string, person: Person, days: Days): Promise<{ cases: Case[]; total: number }> {
+export async function casesDuring(organizationId: string, person: Person, days: Days, t: T): Promise<{ cases: Case[]; total: number }> {
   const where = during(organizationId, person, days);
   const [single, singles, groups] = await Promise.all([
     db.booking.findMany({ where: { ...where, groupId: null }, include: BOOKING_DETAILS, orderBy: [{ startTime: "asc" }, { id: "asc" }], take: MAX_SETTLED }),
@@ -114,9 +115,9 @@ export async function casesDuring(organizationId: string, person: Person, days: 
 
   const requestFor = new Map(asked.map((r) => [r.rescheduledFromId, r.id]));
   const first = (b: BookingDetails) => {
-    if (b.status === "PENDING") return { text: "Diese Anfrage wartet noch auf eine Antwort.", label: "Anfrage beantworten", href: bookingPath(b.id) };
+    if (b.status === "PENDING") return { text: t("Diese Anfrage wartet noch auf eine Antwort.", "This request is still waiting for an answer."), label: t("Anfrage beantworten", "Answer request"), href: bookingPath(b.id) };
     const request = requestFor.get(b.id);
-    return request && { text: "Der Kunde hat eine andere Zeit angefragt.", label: "Anfrage beantworten", href: bookingPath(request) };
+    return request && { text: t("Der Kunde hat eine andere Zeit angefragt.", "The customer has requested another time."), label: t("Anfrage beantworten", "Answer request"), href: bookingPath(request) };
   };
   const options = await candidatesForAll(bookings.filter((b) => !first(b) && hasOneHost(b)));
   const found = bookings.map((b): Case => ({
@@ -125,10 +126,10 @@ export async function casesDuring(organizationId: string, person: Person, days: 
     start: b.startTime.getTime(),
     end: b.endTime.getTime(),
     title: b.eventType.title,
-    who: b.groupId ? `${seatsText(b.eventType.seats, taken.get(b.groupId) ?? 0)} Plätzen belegt` : ((b.attendees.find((a) => !a.isGuest) ?? b.attendees[0])?.name ?? "Ohne Namen"),
+    who: b.groupId ? `${seatsText(b.eventType.seats, taken.get(b.groupId) ?? 0, t)} ${t("Plätzen belegt", "places taken")}` : ((b.attendees.find((a) => !a.isGuest) ?? b.attendees[0])?.name ?? t("Ohne Namen", "No name")),
     options: options.get(b.id) ?? [],
     proposal: "",
-    note: !hasOneHost(b) ? "Hier sind mehrere Gastgeber dabei. Eine Absage gilt für alle." : b.hostWished ? "Der Kunde hat sich diese Person ausgesucht." : undefined,
+    note: !hasOneHost(b) ? t("Hier sind mehrere Gastgeber dabei. Eine Absage gilt für alle.", "There are several hosts here. A cancellation applies to everyone.") : b.hostWished ? t("Der Kunde hat sich diese Person ausgesucht.", "The customer chose this person.") : undefined,
     first: first(b) || undefined,
   }));
   const plan = propose(found);
@@ -151,11 +152,11 @@ type Settle = {
 
 /** Übergibt oder sagt ab, was gewählt wurde. Ein Termin, bei dem es nicht klappt, hält die anderen nicht auf. */
 export async function settle(organizationId: string, person: { id: string }, choices: { key: string; to: string }[], { by, note, reason, timeZone }: Settle): Promise<Omit<Outcome, "blocked">> {
-  const outcome = { handed: 0, cancelled: 0, failed: [] as string[] };
+  const outcome = { handed: 0, cancelled: 0, failed: [] as Both[] };
   await inParallel(choices, AT_ONCE, async ({ key, to }) => {
     const found = await findAppointment(organizationId, key);
     if (!found || ![found.booking.hostId, ...found.booking.coHostIds].includes(person.id)) {
-      outcome.failed.push("Ein Termin wurde inzwischen geändert.");
+      outcome.failed.push(both("Ein Termin wurde inzwischen geändert.", "An appointment has been changed in the meantime."));
       return;
     }
     const { booking, whole } = found;
@@ -169,7 +170,8 @@ export async function settle(organizationId: string, person: { id: string }, cho
       }
     } catch (err) {
       if (!(err instanceof UserError)) console.error(`[abwesenheit] Termin ${key}`, err);
-      outcome.failed.push(`${formatDateTime(booking.startTime, timeZone)}: ${err instanceof UserError ? err.message : "Das hat nicht geklappt."}`);
+      const reason = err instanceof UserError ? err.both : both("Das hat nicht geklappt.", "That didn’t work.");
+      outcome.failed.push(both(`${formatDateTime(booking.startTime, timeZone, "de-DE")}: ${reason.de}`, `${formatDateTime(booking.startTime, timeZone, "en-GB")}: ${reason.en}`));
     }
   });
   return outcome;
@@ -200,7 +202,7 @@ async function changeDays(person: Person, change: (own: DateOverride[]) => DateO
     if (!row) return;
     const today = todayOf(person);
     const overrides = change((row.overrides ?? []).filter((o) => o.date >= today)).sort((a, b) => a.date.localeCompare(b.date));
-    if (overrides.length > MAX_OVERRIDES) throw new UserError("Das sind zu viele Tage auf einmal. Wähle bitte einen kürzeren Zeitraum.");
+    if (overrides.length > MAX_OVERRIDES) throw new UserError("Das sind zu viele Tage auf einmal. Wähle bitte einen kürzeren Zeitraum.", "That is too many days at once. Please choose a shorter period.");
     await tx.schedule.update({ where: { userId: person.id }, data: { overrides } });
   });
 }

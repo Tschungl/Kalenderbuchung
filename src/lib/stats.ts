@@ -5,9 +5,11 @@
 import { addDays, addMonths, formatDay, formatMonth, monthOf } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { dateFormat } from "@/lib/format";
+import { both, type T } from "@/lib/texts/team";
+import type { Locale } from "@/lib/texts/voice";
 import { dayInZone, instantInZone } from "@/lib/zone";
 
-export const PERIODS = { "30": "30 Tage", "84": "12 Wochen", "365": "12 Monate" } as const;
+export const PERIODS = { "30": both("30 Tage", "30 days"), "84": both("12 Wochen", "12 weeks"), "365": both("12 Monate", "12 months") } as const;
 export type PeriodKey = keyof typeof PERIODS;
 
 const DAY_MS = 86_400_000;
@@ -16,15 +18,15 @@ const DAY_MS = 86_400_000;
 type Section = { from: string; to: string; label: string; title: string };
 export type Period = { sections: Section[]; from: string; previous: { from: string; to: string } };
 
-const short = (day: string) => dateFormat("de-DE", { day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
-const shortMonth = (month: string) => dateFormat("de-DE", { month: "short", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`)).replace(".", "");
+const short = (day: string, locale: Locale) => dateFormat(locale, { day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+const shortMonth = (month: string, locale: Locale) => dateFormat(locale, { month: "short", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`)).replace(".", "");
 
 /** Teilt den Zeitraum bis einschließlich heute auf und bestimmt den gleich langen Zeitraum davor. */
-export function periodUntil(today: string, key: PeriodKey): Period {
+export function periodUntil(today: string, key: PeriodKey, t: T): Period {
   if (key === "365") {
     const sections = Array.from({ length: 12 }, (_, i) => {
       const month = addMonths(monthOf(today), i - 11);
-      return { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, label: shortMonth(month), title: formatMonth(month) };
+      return { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, label: shortMonth(month, t.locale), title: formatMonth(month, t.locale) };
     });
     const { from } = sections[0];
     // Der laufende Monat ist noch nicht vorbei, deshalb endet auch der Vergleich im Vorjahr am heutigen Tag
@@ -37,7 +39,7 @@ export function periodUntil(today: string, key: PeriodKey): Period {
   const sections = Array.from({ length: count }, (_, i) => {
     const from = addDays(today, -(count - i) * length + 1);
     const last = addDays(from, length - 1);
-    return { from, to: addDays(from, length), label: short(from), title: length === 1 ? formatDay(from) : `${short(from)} bis ${short(last)}` };
+    return { from, to: addDays(from, length), label: short(from, t.locale), title: length === 1 ? formatDay(from, t.locale) : t(`${short(from, t.locale)} bis ${short(last, t.locale)}`, `${short(from, t.locale)} to ${short(last, t.locale)}`) };
   });
   const from = sections[0].from;
   return { sections, from, previous: { from: addDays(from, -Number(key)), to: from } };
@@ -92,8 +94,8 @@ export function summarize(period: Period, groups: Group[], days: Day[], replaced
   };
 }
 
-export async function loadStats(organizationId: string, key: PeriodKey, timeZone: string, now = Date.now()) {
-  const period = periodUntil(dayInZone(now, timeZone), key);
+export async function loadStats(organizationId: string, key: PeriodKey, timeZone: string, t: T, now = Date.now()) {
+  const period = periodUntil(dayInZone(now, timeZone), key, t);
   const midnight = (day: string) => new Date(instantInZone(day, "00:00", timeZone));
   const since = midnight(period.from);
   const [groups, days, replaced, negotiations] = await Promise.all([

@@ -3,29 +3,31 @@
 import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import "./install";
+import { both, type Both } from "@/lib/texts/team";
 
-type Item = { href: string; label: string; icon: IconName };
+type Item = { href: string; label: Both; icon: IconName };
 
 const DAILY: Item[] = [
-  { href: "/dashboard", label: "Übersicht", icon: "home" },
-  { href: "/dashboard/bookings", label: "Buchungen", icon: "calendar" },
-  { href: "/dashboard/availability", label: "Verfügbarkeit", icon: "clock" },
+  { href: "/dashboard", label: both("Übersicht", "Overview"), icon: "home" },
+  { href: "/dashboard/bookings", label: both("Buchungen", "Bookings"), icon: "calendar" },
+  { href: "/dashboard/availability", label: both("Verfügbarkeit", "Availability"), icon: "clock" },
 ];
 const MORE: Item[] = [
-  { href: "/dashboard/kunden", label: "Kunden", icon: "contact" },
-  { href: "/dashboard/verhandlungen", label: "Verhandlungen", icon: "chat" },
-  { href: "/dashboard/statistik", label: "Statistik", icon: "chart" },
-  { href: "/dashboard/team", label: "Team", icon: "people" },
-  { href: "/dashboard/gestaltung", label: "Gestaltung", icon: "brush" },
-  { href: "/dashboard/integrationen", label: "Integrationen", icon: "plug" },
-  { href: "/dashboard/settings", label: "Einstellungen", icon: "settings" },
+  { href: "/dashboard/kunden", label: both("Kunden", "Customers"), icon: "contact" },
+  { href: "/dashboard/verhandlungen", label: both("Verhandlungen", "Negotiations"), icon: "chat" },
+  { href: "/dashboard/statistik", label: both("Statistik", "Statistics"), icon: "chart" },
+  { href: "/dashboard/team", label: both("Team", "Team"), icon: "people" },
+  { href: "/dashboard/gestaltung", label: both("Gestaltung", "Design"), icon: "brush" },
+  { href: "/dashboard/integrationen", label: both("Integrationen", "Integrations"), icon: "plug" },
+  { href: "/dashboard/settings", label: both("Einstellungen", "Settings"), icon: "settings" },
 ];
 
 /** Nur für die Person, die den Server betreibt */
-const OPERATOR: Item = { href: "/dashboard/betrieb", label: "Betrieb", icon: "server" };
+const OPERATOR: Item = { href: "/dashboard/betrieb", label: both("Betrieb", "Operations"), icon: "server" };
 
 /** Seiten, die zu einem Menüpunkt gehören, obwohl ihre Adresse anders beginnt */
 const ALSO: Record<string, string> = { "/dashboard": "/dashboard/event-types", "/dashboard/availability": "/dashboard/abwesenheit", "/dashboard/settings": "/dashboard/protokoll" };
@@ -38,10 +40,11 @@ type Props = Requests & { operator: boolean };
 const hasRequests = (href: string, requests: number) => href === "/dashboard/bookings" && requests > 0;
 
 function Count({ requests, className }: Requests & { className: string }) {
+  const t = useT();
   return (
     <span className={`badge bg-warn-wash px-2 text-warn ${className}`}>
       {requests > 99 ? "99+" : requests}
-      <span className="sr-only">{requests === 1 ? "offene Anfrage" : "offene Anfragen"}</span>
+      <span className="sr-only">{requests === 1 ? t("offene Anfrage", "open request") : t("offene Anfragen", "open requests")}</span>
     </span>
   );
 }
@@ -75,6 +78,7 @@ export function NavLinks({ requests, operator }: Props) {
 
 /** Leiste am unteren Rand auf dem Handy. Alles Seltenere steht unter „Mehr“, zusammen mit `children`. */
 export function MobileNav({ requests, operator, children }: Props & { children: React.ReactNode }) {
+  const t = useT();
   const pathname = usePathname();
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -103,7 +107,7 @@ export function MobileNav({ requests, operator, children }: Props & { children: 
         <li>
           <button type="button" popoverTarget="mehr" className={tab(inMore)}>
             <span className={mark(inMore)}><Icon name="menu" /></span>
-            Mehr
+            {t("Mehr", "More")}
           </button>
         </li>
       </ul>
@@ -124,7 +128,7 @@ export function MobileNav({ requests, operator, children }: Props & { children: 
         <div className="mt-3 border-t border-line pt-3">{children}</div>
         <WarmLink href="/dashboard/konto#app" className="menu-item browser-only mt-1 min-h-11 text-soft">
           <Icon name="download" />
-          Als App auf den Startbildschirm
+          {t("Als App auf den Startbildschirm", "Add to home screen as an app")}
         </WarmLink>
       </div>
     </>
@@ -132,7 +136,8 @@ export function MobileNav({ requests, operator, children }: Props & { children: 
 }
 
 /** Pulsiert, solange die Seite noch lädt */
-function Label({ text }: { text: string }) {
+function Label({ text }: { text: Both }) {
+  const t = useT();
   const { pending } = useLinkStatus();
-  return <span className={pending ? "animate-pulse" : undefined}>{text}</span>;
+  return <span className={pending ? "animate-pulse" : undefined}>{t(text)}</span>;
 }

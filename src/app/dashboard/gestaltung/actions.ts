@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { formAction } from "@/lib/formAction";
 import { decodeLogo, saveLogo } from "@/lib/logo";
 import { requireManager } from "@/lib/session";
+import { both } from "@/lib/texts/team";
 
 const BrandingSchema = z.object({
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -37,7 +38,7 @@ export const updateBranding = formAction(async (formData: FormData) => {
   };
   await db.organization.update({ where: { id: org.id }, data: look });
   const changed = changes(LOOK_FIELDS, org, look);
-  if (changed) await note(org.id, user, { area: "einstellungen", text: `hat die Gestaltung geändert: ${changed}` });
+  if (changed) await note(org.id, user, { area: "einstellungen", text: both(`hat die Gestaltung geändert: ${changed.de}`, `changed the design: ${changed.en}`) });
   if (logo === "entfernen") await db.organizationLogo.deleteMany({ where: { organizationId: org.id } });
   revalidatePath("/dashboard", "layout");
   revalidatePath(`/${org.slug}`, "layout");

@@ -11,6 +11,7 @@ import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/in
 import { sendMail } from "@/lib/mail";
 import type { AddressedMail } from "@/lib/mailLayout";
 import { inTurn } from "@/lib/parallel";
+import { both, type Both } from "@/lib/texts/team";
 
 /**
  * Nacharbeiten: Mails, Webhooks und das Aufräumen in fremden Kalendern.
@@ -66,11 +67,11 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number, attempts: number) 
     // Kommen viele auf einmal dazu, stimmt die Zahl meistens schon, wenn der Nächste dran ist
     await inTurn<number | undefined>(`seats ${groupId}`, async (written) => {
       for (let tries = 0; tries < 5; tries++) {
-        const booking = await db.booking.findFirst({ where: { groupId, status: "CONFIRMED", googleEventId: { not: null }, calendarGoneAt: null }, include: { eventType: true } });
+        const booking = await db.booking.findFirst({ where: { groupId, status: "CONFIRMED", googleEventId: { not: null }, calendarGoneAt: null }, include: { eventType: true, host: { select: { language: true } } } });
         const taken = await takenIn(db, { groupId });
         // Kommt währenddessen jemand dazu, stünde sonst vielleicht die ältere Zahl im Kalender
         if (!booking || !taken || taken === written) break;
-        await updateCalendarEvent(placeOf(booking)!, { summary: groupTitle(booking.eventType, taken) });
+        await updateCalendarEvent(placeOf(booking)!, { summary: groupTitle(booking.eventType, taken, booking.host.language) });
         written = taken;
       }
       return written;
@@ -149,16 +150,19 @@ export async function failedJobs(organizationId: string) {
   return jobs.map((job) => ({ id: job.id, text: describe(job.kind as Kind, job.payload), error: job.lastError }));
 }
 
-function describe(kind: Kind, payload: unknown): string {
+function describe(kind: Kind, payload: unknown): Both {
   if (kind === "mail") {
     const { to, subject } = payload as Work["mail"];
-    return `E-Mail an ${to}: ${subject}`;
+    return both(`E-Mail an ${to}: ${subject}`, `Email to ${to}: ${subject}`);
   }
-  if (kind === "webhook") return `Webhook „${WEBHOOK_EVENT_LABEL[(payload as Work["webhook"]).event]}“`;
-  if (kind === "seats") return "Anzahl der Teilnehmer im Kalender ändern";
-  if (kind === "finish") return "Unterbrochene Buchung in den Kalender eintragen";
-  if (kind === "series") return "E-Mail zu einer Serie von Terminen";
-  return kind === "zoom" ? "Zoom-Meeting eines abgesagten Termins löschen" : "Abgesagten Termin aus dem Kalender löschen";
+  if (kind === "webhook") {
+    const event = WEBHOOK_EVENT_LABEL[(payload as Work["webhook"]).event];
+    return both(`Webhook „${event.de}“`, `Webhook “${event.en}”`);
+  }
+  if (kind === "seats") return both("Anzahl der Teilnehmer im Kalender ändern", "Change the number of participants in the calendar");
+  if (kind === "finish") return both("Unterbrochene Buchung in den Kalender eintragen", "Add an interrupted booking to the calendar");
+  if (kind === "series") return both("E-Mail zu einer Serie von Terminen", "Email about a series of appointments");
+  return kind === "zoom" ? both("Zoom-Meeting eines abgesagten Termins löschen", "Delete the Zoom meeting of a cancelled appointment") : both("Abgesagten Termin aus dem Kalender löschen", "Delete a cancelled appointment from the calendar");
 }
 
 /** Beginnt mit einer aufgegebenen Nacharbeit von vorn. */

@@ -1,18 +1,18 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import type { Access } from "@/lib/bookingFilter";
 import type { Actor } from "@/lib/bookingMails";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { CURRENT_ORG_COOKIE } from "@/lib/org";
 import { hashSessionToken } from "@/lib/security/sessionStore";
+import { signedIn } from "@/lib/teamLanguage";
 
 /** Für Dashboard-Seiten: angemeldeter User + aktuelle Organisation, sonst Weiterleitung zum Login.
  * Layout und Seite teilen sich das Ergebnis pro Anfrage. */
 export const requireMember = cache(async () => {
-  const session = await auth();
+  const session = await signedIn();
   if (!session?.user?.id) redirect("/login");
   const found = await db.user.findUnique({
     where: { id: session.user.id },
@@ -50,7 +50,7 @@ export const mayEdit = (booking: { hostId: string; coHostIds: string[] }, userId
 
 /** Die angemeldete Person, wenn sie den Termin fürs Team ändern darf. Ohne Anmeldung ist es ein Kunde. */
 export async function editorOf(booking: { organizationId: string; hostId: string; coHostIds: string[] }): Promise<Actor | null> {
-  const userId = (await auth())?.user?.id;
+  const userId = (await signedIn())?.user?.id;
   if (!userId) return null;
   const membership = await db.membership.findUnique({
     where: { userId_organizationId: { userId, organizationId: booking.organizationId } },
@@ -70,6 +70,6 @@ export async function requireManagerPage() {
 /** Für Aktionen, die nur Inhaber und Admins ausführen dürfen */
 export async function requireManager() {
   const ctx = await requireMember();
-  if (!canManage(ctx.membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
+  if (!canManage(ctx.membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.", "You don’t have permission to do this.");
   return ctx;
 }

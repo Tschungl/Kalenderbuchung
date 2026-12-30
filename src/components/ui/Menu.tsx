@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { Icon } from "./Icon";
 
 const GAP = 6;
@@ -11,6 +12,7 @@ const EDGE = 8;
  * eine Rückfrage (ConfirmButton) schließt es erst mit dem Dialog.
  */
 export function Menu({ label, children, className = "btn-icon" }: { label: string; children: React.ReactNode; className?: string }) {
+  const t = useT();
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -42,7 +44,7 @@ export function Menu({ label, children, className = "btn-icon" }: { label: strin
 
   return (
     <>
-      <button ref={button} type="button" className={className} aria-label={label} title="Mehr" popoverTarget={id}>
+      <button ref={button} type="button" className={className} aria-label={label} title={t("Mehr", "More")} popoverTarget={id}>
         <Icon name="more" />
       </button>
       <div

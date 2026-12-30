@@ -12,7 +12,7 @@ import { readAnswers, type Participant } from "@/lib/intake";
 
 const BATCH = 1000;
 const DAY = 86_400_000;
-const REMOVED = "[gelöscht]";
+const REMOVED = "[…]";
 
 /** Löscht die Kundendaten der ausgewählten Buchungen (Abfrage nach "id"). Liefert die Anzahl. */
 const wipeBookings = (client: Prisma.TransactionClient, ids: Prisma.Sql) =>
@@ -70,7 +70,7 @@ export async function eraseCustomer(organizationId: string, person: Person) {
       where: { organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() }, attendees: { some: entries } },
     });
     if (upcoming) {
-      throw new UserError(`${upcoming === 1 ? "Ein Termin mit dieser Person steht" : `${upcoming} Termine mit dieser Person stehen`} noch an. Sag ${upcoming === 1 ? "ihn" : "sie"} zuerst ab, dann lassen sich die Daten löschen.`);
+      throw new UserError(`${upcoming === 1 ? "Ein Termin mit dieser Person steht" : `${upcoming} Termine mit dieser Person stehen`} noch an. Sag ${upcoming === 1 ? "ihn" : "sie"} zuerst ab, dann lassen sich die Daten löschen.`, `${upcoming === 1 ? "One appointment with this person is" : `${upcoming} appointments with this person are`} still to come. Cancel ${upcoming === 1 ? "it" : "them"} first, then the data can be deleted.`);
     }
     const own = (await tx.booking.findMany({ where: { organizationId, attendees: { some: { ...entries, isGuest: false } } }, select: { id: true } })).map((b) => b.id);
     await wipeBookings(tx, Prisma.sql`SELECT unnest(${own}::text[]) AS "id"`);

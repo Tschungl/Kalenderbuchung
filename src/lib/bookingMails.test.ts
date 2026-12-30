@@ -19,8 +19,8 @@ const booking: MailBooking = {
   eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationType: "GOOGLE_MEET", locationValue: null, changeNoticeMin: 0, customerNote: null, seats: 1 },
   organization: { name: "Muster GmbH", companyName: null, slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
-    { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
-    { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false },
+    { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true, language: "DE" as const },
+    { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false, language: "DE" as const },
   ],
   attendees: [
     { name: "Kim <script>alert(1)</script>", email: "kim@example.com", company: "Muster & Söhne", phone: null, timeZone: "Europe/Berlin", isGuest: false },
@@ -123,7 +123,7 @@ describe("Mails zu Buchungen", () => {
     });
 
     it("schreibt einer Vertretung nur zu ihren eigenen Terminen", () => {
-      const stand = { id: "h3", name: "Vera Vertretung", email: "vera@example.com", timeZone: "Europe/Berlin", notifyBookings: true };
+      const stand = { id: "h3", name: "Vera Vertretung", email: "vera@example.com", timeZone: "Europe/Berlin", notifyBookings: true, language: "DE" as const };
       const all = Object.fromEntries(seriesMails([at(14), at(21, { hosts: [stand] })], { type: "created", by }).map((m) => [m.to, m.text]));
       expect(all["vera@example.com"]).toContain("Henry Host hat einen Termin „Beratung & Angebot“");
       expect(all["vera@example.com"]).toContain("21. Januar");
@@ -212,7 +212,7 @@ describe("Mails zu Buchungen", () => {
     expect(Object.keys(mailsFor({ type: "openRequest" }, request))).toEqual(["hanna@example.com", "henry@example.com"]);
   });
 
-  it("schreibt Kunden und Gästen auf Englisch, den Gastgebern weiter auf Deutsch", () => {
+  it("schreibt Kunden und Gästen auf Englisch, den Gastgebern in ihrer eigenen Sprache", () => {
     const request = { approvalToken: "antwort-link", meetingUrl: null, createdAt: new Date("2030-01-01T09:00:00Z") };
     const previousStart = new Date("2030-01-10T09:00:00Z");
     const events: [Parameters<typeof bookingMails>[1], Partial<MailBooking>?][] = [
@@ -239,6 +239,24 @@ describe("Mails zu Buchungen", () => {
     expect(created["hanna@example.com"].text).toContain("Sprache: Englisch");
     expect(created["hanna@example.com"].html).toContain('<html lang="de">');
     expect(mailsFor({ type: "created" })["hanna@example.com"].text).not.toContain("Sprache:");
+  });
+
+  it("schreibt jedem Gastgeber in der Sprache aus „Mein Konto“, egal wie der Kunde spricht", () => {
+    const hosts = booking.hosts.map((h, i) => ({ ...h, notifyBookings: true, language: i ? ("EN" as const) : ("DE" as const) }));
+    const eventType = { ...booking.eventType, title: "Consulting", changeNoticeMin: 60 };
+    const previousStart = new Date("2030-01-10T09:00:00Z");
+    const request = { approvalToken: "antwort-link", meetingUrl: null, createdAt: new Date("2030-01-01T09:00:00Z") };
+    const events: [Parameters<typeof bookingMails>[1], Partial<MailBooking>?][] = [
+      [{ type: "created" }], [{ type: "rescheduled", previousStart }], [{ type: "requested", previousStart }, request], [{ type: "openRequest" }, request], [{ type: "cancelled", reason: "Illness" }],
+    ];
+    for (const [event, change] of events) {
+      const mails = mailsFor(event, { hosts, eventType, notes: null, ...change });
+      const { subject, text, html } = mails["henry@example.com"];
+      expect(html, event.type).toContain('<html lang="en">');
+      // Name und Firma des Kunden bleiben, wie sie sind
+      expect(`${subject}\n${text}`.replaceAll("Muster & Söhne", ""), event.type).not.toMatch(/[äöüß„]|\b(der|die|das|und|nicht|ist|Termin|Anfrage|Uhr|Januar|Wann|Bisher|Grund|Hallo|Kunde)\b/);
+      expect(mails["hanna@example.com"].html, event.type).toContain('<html lang="de">');
+    }
   });
 
   it("führt nach einer Absage zur Buchungsseite in derselben Sprache und mit derselben Dauer", () => {

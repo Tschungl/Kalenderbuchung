@@ -12,6 +12,7 @@ import { inParallel } from "@/lib/parallel";
 import { mayEdit } from "@/lib/session";
 import { MAX_RANGE_DAYS, atAnyTime, getOffers, type LoadedEventType } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
+import { both, type Both } from "@/lib/texts/team";
 import { dayOff } from "@/lib/week";
 import { dayInZone } from "@/lib/zone";
 
@@ -107,7 +108,7 @@ export const seriesOf = (access: Access, seriesId: string) =>
 export type CheckedDate = {
   free: boolean;
   /** Feiertag oder abwesend. Eintragen geht trotzdem, meistens ist es aber nicht gewollt. */
-  note?: string;
+  note?: Both;
 };
 
 const BLOCK_MS = MAX_RANGE_DAYS * 86_400_000;
@@ -128,7 +129,7 @@ export async function checkDates(team: LoadedEventType, starts: Date[]): Promise
       const offers = await getOffers(et, start, end, { cached: true, block: blockOf(start) });
       const [note] = people.flatMap((user) => {
         const reason = dayOff(user.schedule, dayInZone(start.getTime(), user.schedule?.timeZone ?? user.timeZone));
-        return reason ? (people.length > 1 ? `${reason} (${user.name ?? user.email})` : reason) : [];
+        return reason ? (people.length > 1 ? both(`${reason.de} (${user.name ?? user.email})`, `${reason.en} (${user.name ?? user.email})`) : reason) : [];
       });
       return { free: offers.length > 0, note };
     }),

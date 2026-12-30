@@ -3,10 +3,13 @@ import { axisTicks } from "./chartScale";
 import { db } from "./db";
 import { loadStats, periodUntil } from "./stats";
 import { createFixture, type Fixture } from "@/test/fixtures";
+import { teamTexts } from "@/lib/texts/team";
+
+const t = teamTexts("DE");
 
 describe("Zeiträume der Statistik", () => {
   it("30 Tage enden heute, der Vergleich deckt die 30 Tage davor ab", () => {
-    const p = periodUntil("2030-03-10", "30");
+    const p = periodUntil("2030-03-10", "30", t);
     expect(p.sections).toHaveLength(30);
     expect(p.sections[0]).toMatchObject({ from: "2030-02-09", to: "2030-02-10", label: "9.2.", title: "Samstag, 9. Februar" });
     expect(p.sections[29]).toMatchObject({ from: "2030-03-10", to: "2030-03-11" });
@@ -14,7 +17,7 @@ describe("Zeiträume der Statistik", () => {
   });
 
   it("12 Wochen bestehen aus lückenlosen Blöcken von sieben Tagen", () => {
-    const { sections, previous } = periodUntil("2030-03-10", "84");
+    const { sections, previous } = periodUntil("2030-03-10", "84", t);
     expect(sections).toHaveLength(12);
     expect(sections[11]).toMatchObject({ from: "2030-03-04", to: "2030-03-11", title: "4.3. bis 10.3." });
     for (let i = 1; i < 12; i++) expect(sections[i].from).toBe(sections[i - 1].to);
@@ -22,7 +25,7 @@ describe("Zeiträume der Statistik", () => {
   });
 
   it("12 Monate vergleichen mit dem Vorjahr bis zum gleichen Tag", () => {
-    const { sections, from, previous } = periodUntil("2030-03-10", "365");
+    const { sections, from, previous } = periodUntil("2030-03-10", "365", t);
     expect(sections.map((s) => s.label)).toEqual(["Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez", "Jan", "Feb", "Mär"]);
     expect(from).toBe("2029-04-01");
     expect(previous).toEqual({ from: "2028-04-01", to: "2029-03-11" });
@@ -83,7 +86,7 @@ describe("Zählung in der Datenbank", () => {
   });
 
   it("zählt Verschiebungen nicht als Absage, rechnet in Ortszeit und vergleicht mit dem Zeitraum davor", async () => {
-    const s = await loadStats(f.org.id, "30", "Europe/Berlin", now);
+    const s = await loadStats(f.org.id, "30", "Europe/Berlin", t, now);
     expect(s).toMatchObject({ booked: 6, bookedBefore: 1, cancelled: 1, cancelRate: 1 / 6, rescheduled: 1 });
     // Künftige Termine zählen für den Anteil nicht mit
     expect(s).toMatchObject({ missed: 1, missedRate: 0.5 });
@@ -100,7 +103,7 @@ describe("Zählung in der Datenbank", () => {
 
   it("kommt mit einer leeren Organisation zurecht", async () => {
     const empty = await createFixture("statistik-leer");
-    const s = await loadStats(empty.org.id, "365", "America/New_York", now);
+    const s = await loadStats(empty.org.id, "365", "America/New_York", t, now);
     expect(s).toMatchObject({ booked: 0, bookedBefore: 0, cancelRate: 0, missed: 0, missedRate: 0, byHost: [], busyTimes: { hours: [], rows: [] } });
     await empty.remove();
   });

@@ -33,6 +33,7 @@ import { declineRequest, originalOf } from "@/lib/requests";
 import { isGroup, seatsLeft } from "@/lib/seats";
 import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, onlyAt, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
+import { both } from "@/lib/texts/team";
 import { chooseLanguage } from "@/lib/texts/voice";
 import { translator } from "@/lib/translation";
 import { finishNow } from "@/lib/unfinished";
@@ -332,7 +333,7 @@ export async function cancelBooking(manageToken: string, { by, reason, inSeries 
   const closedBy = by ? ("HOST" as const) : ("CUSTOMER" as const);
   if (booking.status === "PENDING") {
     const declined = await declineRequest(booking, { closedBy, by, reason });
-    if (by) await noteBooking(booking, by, `hat die Anfrage für den ${at(booking.startTime)} abgelehnt`);
+    if (by) await noteBooking(booking, by, both(`hat die Anfrage für den ${at(booking.startTime)} abgelehnt`, `declined the request for ${at(booking.startTime)}`));
     return declined;
   }
   if (booking.startTime <= new Date()) throw new CustomerError((tx) => tx.bookingStarted);
@@ -359,7 +360,7 @@ export async function cancelBooking(manageToken: string, { by, reason, inSeries 
   if (!jobIds) return cancelled;
   for (const { id } of hosts) forgetBusy(id);
   await runSoon(jobIds);
-  if (by) await noteBooking(booking, by, booking.groupId ? `hat einen Teilnehmer vom Termin am ${at(booking.startTime)} abgemeldet` : `hat den Termin am ${at(booking.startTime)} abgesagt`);
+  if (by) await noteBooking(booking, by, booking.groupId ? both(`hat einen Teilnehmer vom Termin am ${at(booking.startTime)} abgemeldet`, `removed a participant from the appointment on ${at(booking.startTime)}`) : both(`hat den Termin am ${at(booking.startTime)} abgesagt`, `cancelled the appointment on ${at(booking.startTime)}`));
   return cancelled;
 }
 
@@ -432,6 +433,6 @@ async function move(manageToken: string, newStart: Date, { by, byTeam = !!by, an
     { ...wishAfterMove(et, old, host), replaces: old, approved: byTeam, movedBy: by, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );
   // Was Kunden selbst verschieben, steht nicht im Protokoll. Über die REST-API gibt es niemanden zu nennen.
-  if (byTeam) await noteBooking(moved, by ?? {}, `hat ${old.groupId ? "einen Teilnehmer" : "den Termin"} vom ${at(old.startTime)} auf den ${at(newStart)} ${old.groupId ? "umgebucht" : "verschoben"}`);
+  if (byTeam) await noteBooking(moved, by ?? {}, both(`hat ${old.groupId ? "einen Teilnehmer" : "den Termin"} vom ${at(old.startTime)} auf den ${at(newStart)} ${old.groupId ? "umgebucht" : "verschoben"}`, `moved ${old.groupId ? "a participant" : "the appointment"} from ${at(old.startTime)} to ${at(newStart)}`));
   return moved;
 }

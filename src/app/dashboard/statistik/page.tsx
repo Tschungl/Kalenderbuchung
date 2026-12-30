@@ -4,20 +4,23 @@ import { db } from "@/lib/db";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { requireMember } from "@/lib/session";
 import { PERIODS, loadStats, type PeriodKey } from "@/lib/stats";
+import { getT, pageTitle } from "@/lib/teamLanguage";
+import { both, type Both, type T } from "@/lib/texts/team";
 
-const pct = (n: number) => `${Math.round(n * 100)} %`;
-const BEFORE: Record<PeriodKey, string> = { "30": "zu den 30 Tagen davor", "84": "zu den 12 Wochen davor", "365": "zum Vorjahr" };
-const SECTION: Record<PeriodKey, string> = { "30": "Buchungen pro Tag", "84": "Buchungen pro Woche", "365": "Buchungen pro Monat" };
+const pct = (n: number, t: T) => `${Math.round(n * 100)}${t(" %", "%")}`;
+const BEFORE: Record<PeriodKey, Both> = { "30": both("zu den 30 Tagen davor", "on the previous 30 days"), "84": both("zu den 12 Wochen davor", "on the previous 12 weeks"), "365": both("zum Vorjahr", "on the previous year") };
+const SECTION: Record<PeriodKey, Both> = { "30": both("Buchungen pro Tag", "Bookings per day"), "84": both("Buchungen pro Woche", "Bookings per week"), "365": both("Buchungen pro Monat", "Bookings per month") };
 
-export const metadata = { title: "Statistik" };
+export const generateMetadata = pageTitle("Statistik", "Statistics");
 
 export default async function StatsPage({ searchParams }: { searchParams: Promise<{ tage?: string }> }) {
+  const t = await getT();
   const { org, user } = await requireMember();
   const { tage = "30" } = await searchParams;
   const period = (tage in PERIODS ? tage : "30") as PeriodKey;
 
   const [s, eventTypes, members] = await Promise.all([
-    loadStats(org.id, period, user.timeZone),
+    loadStats(org.id, period, user.timeZone, t),
     db.eventType.findMany({ where: { organizationId: org.id }, select: { id: true, title: true } }),
     db.user.findMany({ where: { memberships: { some: { organizationId: org.id } } }, select: { id: true, name: true, email: true } }),
   ]);
@@ -28,8 +31,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">Statistik</h1>
-        <nav aria-label="Zeitraum" className="flex gap-2 text-sm">
+        <h1 className="page-title">{t("Statistik", "Statistics")}</h1>
+        <nav aria-label={t("Zeitraum", "Period")} className="flex gap-2 text-sm">
           {Object.entries(PERIODS).map(([key, label]) => (
             <WarmLink
               key={key}
@@ -37,44 +40,44 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
               aria-current={period === key ? "page" : undefined}
               className={`rounded-lg px-3 py-1.5 ${period === key ? "bg-ink text-surface" : "border border-line-strong bg-surface hover:border-muted"}`}
             >
-              {label}
+              {t(label)}
             </WarmLink>
           ))}
         </nav>
       </div>
-      <p className="text-sm text-muted">Gezählt werden Buchungen, die in diesem Zeitraum eingegangen sind.</p>
+      <p className="text-sm text-muted">{t("Gezählt werden Buchungen, die in diesem Zeitraum eingegangen sind.", "Bookings received during this period are counted.")}</p>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-4">
         <Tile
-          label="Gebucht"
+          label={t("Gebucht", "Booked")}
           value={s.booked}
-          hint={change === null ? undefined : `${change >= 0 ? "+" : "−"}${pct(Math.abs(change))} ${BEFORE[period]}`}
+          hint={change === null ? undefined : `${change >= 0 ? "+" : "−"}${pct(Math.abs(change), t)} ${t(BEFORE[period])}`}
           good={!!change && change > 0}
         />
-        <Tile label="Abgesagt" value={s.cancelled} hint={s.booked ? `${pct(s.cancelRate)} der Buchungen` : undefined} />
-        <Tile label="Verschoben" value={s.rescheduled} />
-        {s.missed > 0 && <Tile label="Nicht erschienen" value={s.missed} hint={`${pct(s.missedRate)} der Termine, die schon waren`} />}
+        <Tile label={t("Abgesagt", "Cancelled")} value={s.cancelled} hint={s.booked ? t(`${pct(s.cancelRate, t)} der Buchungen`, `${pct(s.cancelRate, t)} of bookings`) : undefined} />
+        <Tile label={t("Verschoben", "Rescheduled")} value={s.rescheduled} />
+        {s.missed > 0 && <Tile label={t("Nicht erschienen", "No-shows")} value={s.missed} hint={t(`${pct(s.missedRate, t)} der Termine, die schon waren`, `${pct(s.missedRate, t)} of past appointments`)} />}
         {(negotiationAvailable() || s.negotiations.total > 0) && (
           <Tile
-            label="Gespräche mit dem Assistenten"
+            label={t("Gespräche mit dem Assistenten", "Conversations with the assistant")}
             value={s.negotiations.total}
-            hint={s.negotiations.total ? `${pct(s.negotiations.booked / s.negotiations.total)} gebucht, ${s.negotiations.waiting} warten auf Freigabe` : undefined}
+            hint={s.negotiations.total ? t(`${pct(s.negotiations.booked / s.negotiations.total, t)} gebucht, ${s.negotiations.waiting} warten auf Freigabe`, `${pct(s.negotiations.booked / s.negotiations.total, t)} booked, ${s.negotiations.waiting} waiting for approval`) : undefined}
           />
         )}
       </div>
 
-      <ChartCard title={SECTION[period]} empty={!s.booked}>
-        <Columns sections={s.timeline} unit={["Buchung", "Buchungen"]} labelEvery={{ "30": 7, "84": 3, "365": 1 }[period]} />
+      <ChartCard title={t(SECTION[period])} empty={!s.booked}>
+        <Columns sections={s.timeline} unit={[t("Buchung", "booking"), t("Buchungen", "bookings")]} labelEvery={{ "30": 7, "84": 3, "365": 1 }[period]} />
       </ChartCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <ChartCard title="Nach Meeting-Typ" empty={!s.byEventType.length}>
-          <BarList rows={s.byEventType.map(([id, value]) => ({ key: id, label: titles.get(id) ?? "Gelöschter Meeting-Typ", value }))} />
+        <ChartCard title={t("Nach Meeting-Typ", "By meeting type")} empty={!s.byEventType.length}>
+          <BarList rows={s.byEventType.map(([id, value]) => ({ key: id, label: titles.get(id) ?? t("Gelöschter Meeting-Typ", "Deleted meeting type"), value }))} />
         </ChartCard>
-        <ChartCard title="Nach Gastgeber" empty={!s.byHost.length}>
-          <BarList rows={s.byHost.map(([id, value]) => ({ key: id, label: names.get(id) ?? "Ehemaliges Mitglied", value }))} />
+        <ChartCard title={t("Nach Gastgeber", "By host")} empty={!s.byHost.length}>
+          <BarList rows={s.byHost.map(([id, value]) => ({ key: id, label: names.get(id) ?? t("Ehemaliges Mitglied", "Former member"), value }))} />
         </ChartCard>
-        <ChartCard title="Beliebte Zeiten" empty={!s.busyTimes.hours.length} className="lg:col-span-2">
+        <ChartCard title={t("Beliebte Zeiten", "Popular times")} empty={!s.busyTimes.hours.length} className="lg:col-span-2">
           <HeatTable {...s.busyTimes} />
         </ChartCard>
       </div>
@@ -82,12 +85,13 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   );
 }
 
-function Tile({ label, value, hint, good }: { label: string; value: number; hint?: string; good?: boolean }) {
+async function Tile({ label, value, hint, good }: { label: string; value: number; hint?: string; good?: boolean }) {
+  const t = await getT();
   return (
     // Auf dem Handy stehen zwei nebeneinander. Bleibt eine übrig, füllt sie die Zeile.
     <div className="card max-sm:p-4 max-sm:last:odd:col-span-full">
       <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{value.toLocaleString("de-DE")}</p>
+      <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{value.toLocaleString(t.locale)}</p>
       {hint && <p className={`mt-1 text-xs ${good ? "font-medium text-good" : "text-muted"}`}>{hint}</p>}
     </div>
   );

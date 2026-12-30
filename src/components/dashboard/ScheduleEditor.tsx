@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Icon } from "@/components/ui/Icon";
 import { SaveBar } from "@/components/ui/SaveBar";
@@ -12,6 +13,7 @@ import type { ActionState } from "@/lib/formAction";
 import { dateFormat } from "@/lib/format";
 import { HOLIDAY_REGIONS, holidayNote, nextHolidays } from "@/lib/holidays";
 import type { Exception } from "@/lib/schedule";
+import type { T } from "@/lib/texts/team";
 import { DEFAULT_RANGE, Ranges, WeekEditor } from "./WeekEditor";
 
 export function ScheduleEditor({
@@ -38,11 +40,12 @@ export function ScheduleEditor({
   /** Gespeicherte Ausnahmen, in denen trotzdem noch Termine stehen */
   appointments: { from: string; to: string; open: number; href: string }[];
 }) {
+  const t = useT();
   const [weekly, setWeekly] = useState(savedWeekly);
   const [exceptions, setExceptions] = useState(savedExceptions);
   const [timeZone, setTimeZone] = useState(savedZone);
   const [holidays, setHolidays] = useState(savedHolidays ?? "");
-  const zones = useZoneOptions(timeZone);
+  const zones = useZoneOptions(timeZone, t.locale);
   const updateException = (i: number, change: Partial<Exception>) =>
     setExceptions((all) => all.map((e, j) => (j === i ? { ...e, ...change } : e)));
 
@@ -54,36 +57,36 @@ export function ScheduleEditor({
 
       <section className="card space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="section-title">Wochenzeiten</h2>
+          <h2 className="section-title">{t("Wochenzeiten", "Weekly hours")}</h2>
           <label className="flex items-center gap-2 text-sm text-soft">
-            Zeitzone
+            {t("Zeitzone", "Time zone")}
             <Select className="w-48" name="timeZone" value={timeZone} onPointerDown={zones.open} onFocus={zones.open} onChange={(e) => setTimeZone(e.target.value)}>
               {zones.options}
             </Select>
           </label>
         </div>
-        <WeekEditor weekly={weekly} onChange={setWeekly} closed="nicht verfügbar" />
+        <WeekEditor weekly={weekly} onChange={setWeekly} closed={t("nicht verfügbar", "not available")} />
         <div className="border-t border-line pt-5">
           <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            <span className="font-semibold">Höchstens</span>
+            <span className="font-semibold">{t("Höchstens", "At most")}</span>
             <input className="input w-20" type="number" name="maxPerDay" min={1} max={100} defaultValue={maxPerDay ?? ""} />
-            <span className="font-semibold">Termine pro Tag</span>
+            <span className="font-semibold">{t("Termine pro Tag", "appointments per day")}</span>
           </label>
-          <p className="hint">Zählt über alle Meeting-Typen hinweg. Leer lassen für beliebig viele.</p>
+          <p className="hint">{t("Zählt über alle Meeting-Typen hinweg. Leer lassen für beliebig viele.", "Counts across all meeting types. Leave empty for no limit.")}</p>
         </div>
       </section>
 
       <section className="card space-y-4">
         <div>
-          <h2 className="section-title">Feiertage, Urlaub und Ausnahmen</h2>
-          <p className="mt-1 text-sm text-soft">Gilt an diesen Tagen statt der Wochenzeiten.</p>
+          <h2 className="section-title">{t("Feiertage, Urlaub und Ausnahmen", "Public holidays, time off and exceptions")}</h2>
+          <p className="mt-1 text-sm text-soft">{t("Gilt an diesen Tagen statt der Wochenzeiten.", "Applies on these days instead of the weekly hours.")}</p>
         </div>
         <div>
-          <label className="label" htmlFor="holidays">Gesetzliche Feiertage</label>
+          <label className="label" htmlFor="holidays">{t("Gesetzliche Feiertage", "Public holidays")}</label>
           <Select className="max-w-96" id="holidays" name="holidays" value={holidays} onChange={(e) => setHolidays(e.target.value)}>
-            <option value="">Nicht berücksichtigen</option>
-            <RegionGroup label="Deutschland" codes={REGIONS.filter((code) => code.startsWith("DE"))} />
-            <RegionGroup label="Weitere Länder" codes={REGIONS.filter((code) => !code.startsWith("DE"))} />
+            <option value="">{t("Nicht berücksichtigen", "Don’t take into account")}</option>
+            <RegionGroup label={t("Deutschland", "Germany")} codes={REGIONS.filter((code) => code.startsWith("DE"))} />
+            <RegionGroup label={t("Weitere Länder", "Other countries")} codes={REGIONS.filter((code) => !code.startsWith("DE"))} />
           </Select>
           {holidays && <NextHolidays region={holidays} today={today} />}
         </div>
@@ -92,7 +95,7 @@ export function ScheduleEditor({
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <input
                 type="date"
-                aria-label="Erster Tag"
+                aria-label={t("Erster Tag", "First day")}
                 className="input w-auto"
                 min={today}
                 required
@@ -100,21 +103,21 @@ export function ScheduleEditor({
                 onChange={(ev) => updateException(i, { from: ev.target.value, to: ev.target.value > e.to ? ev.target.value : e.to })}
               />
               <span className="flex items-center gap-2">
-                bis
-                <input type="date" aria-label="Letzter Tag" className="input w-auto" min={e.from} required value={e.to} onChange={(ev) => updateException(i, { to: ev.target.value })} />
+                {t("bis", "to")}
+                <input type="date" aria-label={t("Letzter Tag", "Last day")} className="input w-auto" min={e.from} required value={e.to} onChange={(ev) => updateException(i, { to: ev.target.value })} />
               </span>
             </div>
             <Select
               className="w-44"
-              aria-label="Art der Ausnahme"
+              aria-label={t("Art der Ausnahme", "Type of exception")}
               value={e.intervals.length ? "zeiten" : "frei"}
               onChange={(ev) => updateException(i, { intervals: ev.target.value === "zeiten" ? [DEFAULT_RANGE] : [] })}
             >
-              <option value="frei">Nicht verfügbar</option>
-              <option value="zeiten">Andere Zeiten</option>
+              <option value="frei">{t("Nicht verfügbar", "Not available")}</option>
+              <option value="zeiten">{t("Andere Zeiten", "Different times")}</option>
             </Select>
-            {e.intervals.length > 0 && <Ranges label="Ausnahme" ranges={e.intervals} onChange={(intervals) => updateException(i, { intervals })} />}
-            <button type="button" className="btn-icon ml-auto" aria-label="Ausnahme entfernen" onClick={() => setExceptions((all) => all.filter((_, j) => j !== i))}>
+            {e.intervals.length > 0 && <Ranges label={t("Ausnahme", "Exception")} ranges={e.intervals} onChange={(intervals) => updateException(i, { intervals })} />}
+            <button type="button" className="btn-icon ml-auto" aria-label={t("Ausnahme entfernen", "Remove exception")} onClick={() => setExceptions((all) => all.filter((_, j) => j !== i))}>
               <Icon name="close" className="h-4 w-4" />
             </button>
             {e.intervals.length === 0 && <Remaining {...appointments.find((a) => a.from === e.from && a.to === e.to)} />}
@@ -122,23 +125,24 @@ export function ScheduleEditor({
         ))}
         <button type="button" className="btn-secondary" onClick={() => setExceptions((all) => [...all, { from: today, to: today, intervals: [] }])}>
           <Icon name="plus" className="h-4 w-4" />
-          Ausnahme hinzufügen
+          {t("Ausnahme hinzufügen", "Add exception")}
         </button>
       </section>
 
       <SaveBar>
-        <SubmitButton busy="Wird gespeichert…">Verfügbarkeit speichern</SubmitButton>
+        <SubmitButton busy={t("Wird gespeichert…", "Saving…")}>{t("Verfügbarkeit speichern", "Save availability")}</SubmitButton>
       </SaveBar>
     </ActionForm>
   );
 }
 
 function Remaining({ open, href }: { open?: number; href?: string }) {
+  const t = useT();
   if (!href) return null;
   return (
     <p className="flex basis-full flex-wrap gap-x-2 text-sm">
-      <span>Du hast in dieser Zeit noch {open === 1 ? "einen Termin" : `${open} Termine`}.</span>
-      <WarmLink href={href} className="link">Übergeben oder absagen</WarmLink>
+      <span>{open === 1 ? t("Du hast in dieser Zeit noch einen Termin.", "You still have one appointment during this time.") : t(`Du hast in dieser Zeit noch ${open} Termine.`, `You still have ${open} appointments during this time.`)}</span>
+      <WarmLink href={href} className="link">{t("Übergeben oder absagen", "Hand over or cancel")}</WarmLink>
     </p>
   );
 }
@@ -146,20 +150,22 @@ function Remaining({ open, href }: { open?: number; href?: string }) {
 const REGIONS = Object.keys(HOLIDAY_REGIONS);
 
 function RegionGroup({ label, codes }: { label: string; codes: string[] }) {
-  return <optgroup label={label}>{codes.map((code) => <option key={code} value={code}>{HOLIDAY_REGIONS[code]}</option>)}</optgroup>;
+  const t = useT();
+  return <optgroup label={label}>{codes.map((code) => <option key={code} value={code}>{t(HOLIDAY_REGIONS[code])}</option>)}</optgroup>;
 }
 
-const DAY = dateFormat("de-DE", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
+const dayText = (day: string, t: T) => dateFormat(t.locale, { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 
 function NextHolidays({ region, today }: { region: string; today: string }) {
-  const days = nextHolidays(region, today, 3).map((h) => `${DAY.format(new Date(`${h.date}T12:00:00Z`))} (${h.name})`);
+  const t = useT();
+  const days = nextHolidays(region, today, 3).map((h) => `${dayText(h.date, t)} (${t(h.name)})`);
   const note = holidayNote(region);
   return (
     <>
       <p className="hint">
-        An diesen Tagen kann dich niemand buchen, als nächstes am {days.join(", ")}. Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.
+        {t("An diesen Tagen kann dich niemand buchen, als nächstes am ", "No one can book you on these days, the next one being ")}{days.join(", ")}{t(". Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.", ". If you do work, add the day below with different times.")}
       </p>
-      {note && <p className="hint">{note} Trage solche Tage unten als Ausnahme ein.</p>}
+      {note && <p className="hint">{t(note)} {t("Trage solche Tage unten als Ausnahme ein.", "Add such days below as an exception.")}</p>}
     </>
   );
 }

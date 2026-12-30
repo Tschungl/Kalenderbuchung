@@ -53,7 +53,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   await expect(page.getByLabel("Firma (optional)")).toHaveValue("Kunde & Co.");
   const evening = inDays(50, "21:35");
   await ownTime(page, evening);
-  await expect(page.getByText(`${formatDay(isoDay(evening))} ${evening.getUTCFullYear()}`)).toBeVisible();
+  await expect(page.getByText(`${formatDay(isoDay(evening), "de-DE")} ${evening.getUTCFullYear()}`)).toBeVisible();
   await enter(page);
   await expect(status(page)).toContainText("21:35 UTC");
 

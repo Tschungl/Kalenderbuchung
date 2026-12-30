@@ -58,8 +58,9 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo (Datei auswählen genügt), Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
 - **Pflichtangaben:** Impressum und Datenschutz sind auf jeder Buchungsseite und in jeder Mail an Kunden verlinkt. Dort steht auf Wunsch auch, was eine GmbH auf Geschäftsbriefen angeben muss.
 - Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts. **Als App** kommt es mit eigenem Symbol auf den Startbildschirm.
-- **Deutsch und Englisch für Kunden:** Buchungsseite, KI-Chat, Mails, Kalendereintrag und Fehlermeldungen. Die Sprache steht fest oder richtet sich nach dem Browser, pro Organisation und pro Meeting-Typ. Auf Deutsch mit Sie (Standard) oder Du. Dashboard und Mails an Gastgeber bleiben deutsch.
+- **Deutsch und Englisch für Kunden:** Buchungsseite, KI-Chat, Mails, Kalendereintrag und Fehlermeldungen. Die Sprache steht fest oder richtet sich nach dem Browser, pro Organisation und pro Meeting-Typ. Auf Deutsch mit Sie (Standard) oder Du.
 - **Eigene Texte übersetzt:** Titel, Beschreibung, Fragen mit ihren Auswahlmöglichkeiten, Hinweise und die Nachricht nach dem Termin übersetzt die KI beim Speichern in die andere Sprache. Jede Übersetzung lässt sich im Meeting-Typ ändern. Antworten kommen beim Gastgeber mit seinen eigenen Fragen an.
+- **Deutsch und Englisch für das Team:** Dashboard, Einstellungen, Anmeldung, Mails an Gastgeber und Einladungen. Jede Person wählt ihre Sprache unter „Mein Konto“, am Anfang gilt die des Browsers. Startseite und Anmeldung haben einen Umschalter (`?lang=en`).
 - Eigene Domain pro Organisation (z.B. `termine.firma.de`) mit automatischem HTTPS
 - Einbettung auf Firmenwebseiten (Skript, Popup-Button oder iframe)
 - Webhooks und REST-API mit API-Schlüsseln, dazu eine Anleitung mit fertigen Befehlen für n8n und eine OpenAPI-Beschreibung
@@ -299,7 +300,7 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/jobs.ts` | Nacharbeiten: Mails, Webhooks, Aufräumen im Kalender, mit Wiederholung |
 | `src/lib/loop.ts` | Minutentakt für Erinnerungen und Wiederholungen, tägliches Aufräumen (startet in `src/instrumentation.ts`) |
 | `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Mails zu Buchungen und ihre Gestaltung |
-| `src/lib/texts/` | Alles, was Kunden lesen, auf Deutsch (Sie und Du) und Englisch. Eine weitere Sprache kommt hier dazu |
+| `src/lib/texts/` | Alles, was Kunden lesen, auf Deutsch (Sie und Du) und Englisch. Eine weitere Sprache kommt hier dazu. Texte für das Team stehen direkt im Code als Paar, `t("Deutsch", "English")` (siehe `team.ts`) |
 | `src/lib/translation.ts`, `src/lib/translate.ts` | Texte des Gastgebers in der zweiten Sprache: anzeigen und mit der KI übersetzen |
 | `src/lib/visitor.ts` | In welcher Sprache eine Buchungsseite mit dem Besucher spricht |
 | `src/lib/background.ts` | Arbeit nach der Antwort an den Browser ausführen |

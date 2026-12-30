@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addDays, addMonths, daysOf, firstDayToLoad, formatPeriod, formatView, groupByDay, isDay, isoWeekday, monthAfter, monthGrid, monthOf, monthView } from "./calendarGrid";
+import { teamTexts } from "@/lib/texts/team";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -16,7 +17,7 @@ describe("Monatskalender", () => {
   it("zeigt am Monatsende gleich die nächsten Wochen", () => {
     const range = (month: string, today: string) => {
       const days = monthView(month, today);
-      return [days.find(Boolean), days.at(-1), days.length / 7, formatView(month, days)];
+      return [days.find(Boolean), days.at(-1), days.length / 7, formatView(month, days, "de-DE")];
     };
     // Anfang des Monats: der ganze Monat, dazu die paar Tage bis zum Sonntag
     expect(range("2026-12", "2026-12-10")).toEqual(["2026-12-01", "2027-01-03", 5, "Dezember 2026"]);
@@ -71,7 +72,7 @@ describe("Monatskalender", () => {
   it("überschreibt die Tage einer Liste, die nahen mit Gestern, Heute und Morgen", () => {
     vi.useFakeTimers({ now: new Date("2026-12-30T23:30:00Z"), toFake: ["Date"] });
     const times = ["2027-12-31T10:00:00Z", "2027-01-04T10:00:00Z", "2027-01-01T10:00:00Z", "2026-12-31T10:00:00Z", "2026-12-30T23:10:00Z", "2026-12-30T10:00:00Z", "2026-12-24T10:00:00Z"];
-    const list = (timeZone: string) => daysOf(times, (iso) => new Date(iso), timeZone).map(({ label, items }) => `${label}: ${items.length}`);
+    const list = (timeZone: string) => daysOf(times, (iso) => new Date(iso), timeZone, teamTexts("DE")).map(({ label, items }) => `${label}: ${items.length}`);
     // In Berlin ist schon der 31.
     expect(list("Europe/Berlin")).toEqual([
       "Freitag, 31. Dezember 2027: 1",
@@ -82,11 +83,11 @@ describe("Monatskalender", () => {
       "Donnerstag, 24. Dezember: 1",
     ]);
     expect(list("UTC").slice(3, 5)).toEqual(["Morgen, Donnerstag, 31. Dezember: 1", "Heute, Mittwoch, 30. Dezember: 2"]);
-    expect(daysOf([], () => new Date(), "UTC")).toEqual([]);
+    expect(daysOf([], () => new Date(), "UTC", teamTexts("DE"))).toEqual([]);
   });
 
   it("schreibt Zeiträume kurz", () => {
-    const text = (from: string, until: string) => formatPeriod(from, until).replace(/\s/g, " ");
+    const text = (from: string, until: string) => formatPeriod(from, until, "de-DE").replace(/\s/g, " ");
     expect(text("2027-01-12", "2027-01-24")).toBe("12.–24. Januar");
     expect(text("2027-01-12", "2027-01-12")).toBe("12. Januar");
     expect(text("2026-12-28", "2027-01-10")).toBe("28. Dezember 2026 – 10. Januar 2027");

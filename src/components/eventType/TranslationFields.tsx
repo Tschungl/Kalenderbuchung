@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { Switch } from "@/components/ui/Switch";
 import type { IntakeQuestion } from "@/lib/intake";
+import { both } from "@/lib/texts/team";
 import { customerTexts, untranslated, type Translation } from "@/lib/translation";
 
-const VERSION = { EN: "Englische Fassung", DE: "Deutsche Fassung" };
+const VERSION = { EN: both("Englische Fassung ansehen und ändern", "View and edit the English version"), DE: both("Deutsche Fassung ansehen und ändern", "View and edit the German version") };
 
 /** Die Texte, wie sie gerade im Formular stehen */
 function textsIn(form: HTMLFormElement) {
@@ -23,6 +25,7 @@ function textsIn(form: HTMLFormElement) {
 
 /** Die zweite Sprache des Meeting-Typs: von der KI übersetzt und von Hand änderbar */
 export function TranslationFields({ translation, byBrowser, assistantReady }: { translation: Translation; byBrowser: boolean; assistantReady: boolean }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [originals, setOriginals] = useState<string[]>([]);
   // Nach dem Speichern kommen neue Übersetzungen dazu. Dann gilt, was gespeichert ist.
@@ -59,17 +62,17 @@ export function TranslationFields({ translation, byBrowser, assistantReady }: { 
       <input type="hidden" name="translation" value={JSON.stringify({ language: translation.language, texts })} />
       <Switch
         name="translation_auto"
-        label="Automatisch mit KI übersetzen"
-        hint="Beim Speichern übersetzt die KI, was noch fehlt oder sich geändert hat. Was du selbst änderst, bleibt stehen, bis du den ursprünglichen Text änderst."
+        label={t("Automatisch mit KI übersetzen", "Translate automatically with AI")}
+        hint={t("Beim Speichern übersetzt die KI, was noch fehlt oder sich geändert hat. Was du selbst änderst, bleibt stehen, bis du den ursprünglichen Text änderst.", "When you save, the AI translates whatever is missing or has changed. Your own edits are kept until you change the original text.")}
         defaultChecked={translation.auto ?? byBrowser}
       />
-      {!assistantReady && <p className="hint">Die KI ist auf diesem Server noch nicht eingerichtet. Bis dahin kannst du die Übersetzung selbst eintragen.</p>}
-      {!byBrowser && <p className="hint">Die Sprache für Kunden ist fest eingestellt. Umschalten können Kunden nur, wenn sie sich nach dem Browser richtet.</p>}
+      {!assistantReady && <p className="hint">{t("Die KI ist auf diesem Server noch nicht eingerichtet. Bis dahin kannst du die Übersetzung selbst eintragen.", "The AI has not been set up on this server yet. Until then, you can enter the translation yourself.")}</p>}
+      {!byBrowser && <p className="hint">{t("Die Sprache für Kunden ist fest eingestellt. Umschalten können Kunden nur, wenn sie sich nach dem Browser richtet.", "The language for customers is fixed. Customers can only switch if it follows their browser.")}</p>}
       {originals.length > 0 && (
         <details className="border-t border-line pt-5">
           <summary className="cursor-pointer text-sm font-semibold">
-            {VERSION[translation.language]} ansehen und ändern
-            <span className="font-normal text-muted"> ({missing ? `${missing} von ${originals.length} fehlen noch` : "vollständig"})</span>
+            {t(VERSION[translation.language])}
+            <span className="font-normal text-muted"> ({missing ? t(`${missing} von ${originals.length} fehlen noch`, `${missing} of ${originals.length} still missing`) : t("vollständig", "complete")})</span>
           </summary>
           <div className="mt-4 space-y-4">
             {originals.map((original, i) => {

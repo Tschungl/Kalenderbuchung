@@ -1,5 +1,6 @@
 import { addDays } from "@/lib/calendarGrid";
 import type { DateOverride } from "@/lib/availability";
+import { both, type Both } from "@/lib/texts/team";
 
 /**
  * Gesetzliche Feiertage je Region, berechnet statt eingekauft.
@@ -8,46 +9,46 @@ import type { DateOverride } from "@/lib/availability";
  *
  * Ein weiteres Land braucht einen Eintrag hier und seine Regeln in `RULES`.
  */
-export const HOLIDAY_REGIONS: Record<string, string> = {
-  DE: "Deutschland (nur bundesweite)",
-  "DE-BW": "Baden-Württemberg",
-  "DE-BY": "Bayern",
-  "DE-BY-MH": "Bayern mit Mariä Himmelfahrt",
-  "DE-BE": "Berlin",
-  "DE-BB": "Brandenburg",
-  "DE-HB": "Bremen",
-  "DE-HH": "Hamburg",
-  "DE-HE": "Hessen",
-  "DE-MV": "Mecklenburg-Vorpommern",
-  "DE-NI": "Niedersachsen",
-  "DE-NW": "Nordrhein-Westfalen",
-  "DE-RP": "Rheinland-Pfalz",
-  "DE-SL": "Saarland",
-  "DE-SN": "Sachsen",
-  "DE-ST": "Sachsen-Anhalt",
-  "DE-SH": "Schleswig-Holstein",
-  "DE-TH": "Thüringen",
-  AT: "Österreich",
-  "IN-GOV": "Indien (Zentralregierung)",
-  IN: "Indien (nur die drei nationalen)",
-  US: "USA (bundesweite)",
-  AE: "Vereinigte Arabische Emirate, auch Dubai",
+export const HOLIDAY_REGIONS: Record<string, Both> = {
+  DE: both("Deutschland (nur bundesweite)", "Germany (nationwide only)"),
+  "DE-BW": both("Baden-Württemberg", "Baden-Württemberg"),
+  "DE-BY": both("Bayern", "Bavaria"),
+  "DE-BY-MH": both("Bayern mit Mariä Himmelfahrt", "Bavaria including Assumption Day"),
+  "DE-BE": both("Berlin", "Berlin"),
+  "DE-BB": both("Brandenburg", "Brandenburg"),
+  "DE-HB": both("Bremen", "Bremen"),
+  "DE-HH": both("Hamburg", "Hamburg"),
+  "DE-HE": both("Hessen", "Hesse"),
+  "DE-MV": both("Mecklenburg-Vorpommern", "Mecklenburg-Western Pomerania"),
+  "DE-NI": both("Niedersachsen", "Lower Saxony"),
+  "DE-NW": both("Nordrhein-Westfalen", "North Rhine-Westphalia"),
+  "DE-RP": both("Rheinland-Pfalz", "Rhineland-Palatinate"),
+  "DE-SL": both("Saarland", "Saarland"),
+  "DE-SN": both("Sachsen", "Saxony"),
+  "DE-ST": both("Sachsen-Anhalt", "Saxony-Anhalt"),
+  "DE-SH": both("Schleswig-Holstein", "Schleswig-Holstein"),
+  "DE-TH": both("Thüringen", "Thuringia"),
+  AT: both("Österreich", "Austria"),
+  "IN-GOV": both("Indien (Zentralregierung)", "India (central government)"),
+  IN: both("Indien (nur die drei nationalen)", "India (the three national holidays only)"),
+  US: both("USA (bundesweite)", "USA (federal)"),
+  AE: both("Vereinigte Arabische Emirate, auch Dubai", "United Arab Emirates, including Dubai"),
 };
 
 /** Was die Person über die Feiertage ihrer Region wissen muss, weil es sich nicht berechnen lässt */
-export function holidayNote(region: string): string | null {
-  if (region === "AE") return "Islamische Feiertage richten sich nach dem Mond und können sich kurz vorher um einen Tag verschieben. Andere legt die Regierung manchmal auf den Anfang oder das Ende der Woche.";
-  if (region === "IN-GOV") return "Viele Bundesstaaten haben eigene Feiertage. Islamische Feiertage richten sich nach dem Mond und können sich kurz vorher um einen Tag verschieben.";
+export function holidayNote(region: string): Both | null {
+  if (region === "AE") return both("Islamische Feiertage richten sich nach dem Mond und können sich kurz vorher um einen Tag verschieben. Andere legt die Regierung manchmal auf den Anfang oder das Ende der Woche.", "Islamic holidays follow the moon and may move by a day at short notice. The government sometimes moves others to the start or end of the week.");
+  if (region === "IN-GOV") return both("Viele Bundesstaaten haben eigene Feiertage. Islamische Feiertage richten sich nach dem Mond und können sich kurz vorher um einen Tag verschieben.", "Many states have their own holidays. Islamic holidays follow the moon and may move by a day at short notice.");
   return null;
 }
 
-export type Holiday = { date: string; name: string };
+export type Holiday = { date: string; name: Both };
 
 /**
  * `on`: fester Tag „MM-TT“, Tage nach Ostersonntag, eigene Berechnung oder eine Liste ganzer Daten.
  * `where`: Regionen, „DE“ gilt überall in Deutschland. `observed`: Am Wochenende gibt es dazu einen freien Freitag oder Montag.
  */
-type Rule = { name: string; on: string | number | ((year: number) => string) | string[]; where: string; observed?: true };
+type Rule = { name: Both; on: string | number | ((year: number) => string) | string[]; where: string; observed?: true };
 
 /** Der n-te Wochentag eines Monats (0 = Sonntag), `n` = -1 ist der letzte */
 const nth = (n: number, weekday: number, month: number) => (year: number) => {
@@ -71,75 +72,75 @@ const EID_AL_ADHA_AE = list("2026-05-27 2027-05-16 2028-05-05 2029-04-24 2030-04
 const RAMADAN_30_AE = list("2026-03-19 2030-02-03 2033-12-22 2034-12-11 2035-11-30");
 
 const RULES: Rule[] = [
-  { name: "Neujahr", on: "01-01", where: "DE AT" },
-  { name: "Heilige Drei Könige", on: "01-06", where: "DE-BW DE-BY DE-ST AT" },
-  { name: "Frauentag", on: "03-08", where: "DE-BE DE-MV" },
-  { name: "Karfreitag", on: -2, where: "DE" },
-  { name: "Ostersonntag", on: 0, where: "DE-BB" },
-  { name: "Ostermontag", on: 1, where: "DE AT" },
-  { name: "Tag der Arbeit", on: "05-01", where: "DE AT" },
-  { name: "Christi Himmelfahrt", on: 39, where: "DE AT" },
-  { name: "Pfingstsonntag", on: 49, where: "DE-BB" },
-  { name: "Pfingstmontag", on: 50, where: "DE AT" },
-  { name: "Fronleichnam", on: 60, where: "DE-BW DE-BY DE-HE DE-NW DE-RP DE-SL AT" },
-  { name: "Mariä Himmelfahrt", on: "08-15", where: "DE-BY-MH DE-SL AT" },
-  { name: "Weltkindertag", on: "09-20", where: "DE-TH" },
-  { name: "Tag der Deutschen Einheit", on: "10-03", where: "DE" },
-  { name: "Nationalfeiertag", on: "10-26", where: "AT" },
-  { name: "Reformationstag", on: "10-31", where: "DE-BB DE-HB DE-HH DE-MV DE-NI DE-SN DE-ST DE-SH DE-TH" },
-  { name: "Allerheiligen", on: "11-01", where: "DE-BW DE-BY DE-NW DE-RP DE-SL AT" },
-  { name: "Buß- und Bettag", on: repentanceDay, where: "DE-SN" },
-  { name: "Mariä Empfängnis", on: "12-08", where: "AT" },
-  { name: "1. Weihnachtstag", on: "12-25", where: "DE AT" },
-  { name: "2. Weihnachtstag", on: "12-26", where: "DE AT" },
+  { name: both("Neujahr", "New Year’s Day"), on: "01-01", where: "DE AT" },
+  { name: both("Heilige Drei Könige", "Epiphany"), on: "01-06", where: "DE-BW DE-BY DE-ST AT" },
+  { name: both("Frauentag", "Women’s Day"), on: "03-08", where: "DE-BE DE-MV" },
+  { name: both("Karfreitag", "Good Friday"), on: -2, where: "DE" },
+  { name: both("Ostersonntag", "Easter Sunday"), on: 0, where: "DE-BB" },
+  { name: both("Ostermontag", "Easter Monday"), on: 1, where: "DE AT" },
+  { name: both("Tag der Arbeit", "Labour Day"), on: "05-01", where: "DE AT" },
+  { name: both("Christi Himmelfahrt", "Ascension Day"), on: 39, where: "DE AT" },
+  { name: both("Pfingstsonntag", "Whit Sunday"), on: 49, where: "DE-BB" },
+  { name: both("Pfingstmontag", "Whit Monday"), on: 50, where: "DE AT" },
+  { name: both("Fronleichnam", "Corpus Christi"), on: 60, where: "DE-BW DE-BY DE-HE DE-NW DE-RP DE-SL AT" },
+  { name: both("Mariä Himmelfahrt", "Assumption Day"), on: "08-15", where: "DE-BY-MH DE-SL AT" },
+  { name: both("Weltkindertag", "Children’s Day"), on: "09-20", where: "DE-TH" },
+  { name: both("Tag der Deutschen Einheit", "German Unity Day"), on: "10-03", where: "DE" },
+  { name: both("Nationalfeiertag", "Austrian National Day"), on: "10-26", where: "AT" },
+  { name: both("Reformationstag", "Reformation Day"), on: "10-31", where: "DE-BB DE-HB DE-HH DE-MV DE-NI DE-SN DE-ST DE-SH DE-TH" },
+  { name: both("Allerheiligen", "All Saints’ Day"), on: "11-01", where: "DE-BW DE-BY DE-NW DE-RP DE-SL AT" },
+  { name: both("Buß- und Bettag", "Day of Repentance and Prayer"), on: repentanceDay, where: "DE-SN" },
+  { name: both("Mariä Empfängnis", "Immaculate Conception"), on: "12-08", where: "AT" },
+  { name: both("1. Weihnachtstag", "Christmas Day"), on: "12-25", where: "DE AT" },
+  { name: both("2. Weihnachtstag", "Second Day of Christmas"), on: "12-26", where: "DE AT" },
 
   // USA: die elf Feiertage des Bundes, 5 U.S.C. 6103
-  { name: "Neujahr", on: "01-01", where: "US", observed: true },
-  { name: "Martin Luther King Jr. Day", on: nth(3, 1, 1), where: "US" },
-  { name: "Presidents’ Day", on: nth(3, 1, 2), where: "US" },
-  { name: "Memorial Day", on: nth(-1, 1, 5), where: "US" },
-  { name: "Juneteenth", on: "06-19", where: "US", observed: true },
-  { name: "Independence Day", on: "07-04", where: "US", observed: true },
-  { name: "Labor Day", on: nth(1, 1, 9), where: "US" },
-  { name: "Columbus Day", on: nth(2, 1, 10), where: "US" },
-  { name: "Veterans Day", on: "11-11", where: "US", observed: true },
-  { name: "Thanksgiving", on: nth(4, 4, 11), where: "US" },
-  { name: "Weihnachten", on: "12-25", where: "US", observed: true },
+  { name: both("Neujahr", "New Year’s Day"), on: "01-01", where: "US", observed: true },
+  { name: both("Martin Luther King Jr. Day", "Martin Luther King Jr. Day"), on: nth(3, 1, 1), where: "US" },
+  { name: both("Presidents’ Day", "Presidents’ Day"), on: nth(3, 1, 2), where: "US" },
+  { name: both("Memorial Day", "Memorial Day"), on: nth(-1, 1, 5), where: "US" },
+  { name: both("Juneteenth", "Juneteenth"), on: "06-19", where: "US", observed: true },
+  { name: both("Independence Day", "Independence Day"), on: "07-04", where: "US", observed: true },
+  { name: both("Labor Day", "Labor Day"), on: nth(1, 1, 9), where: "US" },
+  { name: both("Columbus Day", "Columbus Day"), on: nth(2, 1, 10), where: "US" },
+  { name: both("Veterans Day", "Veterans Day"), on: "11-11", where: "US", observed: true },
+  { name: both("Thanksgiving", "Thanksgiving"), on: nth(4, 4, 11), where: "US" },
+  { name: both("Weihnachten", "Christmas Day"), on: "12-25", where: "US", observed: true },
 
   // Vereinigte Arabische Emirate: Kabinettsbeschluss 27/2024, gilt in allen Emiraten und auch für Firmen
-  { name: "Neujahr", on: "01-01", where: "AE" },
-  { name: "Ende des Ramadan", on: RAMADAN_30_AE, where: "AE" },
-  { name: "Eid al-Fitr", on: [0, 1, 2].flatMap((by) => shift(EID_AL_FITR_AE, by)), where: "AE" },
-  { name: "Arafat-Tag", on: shift(EID_AL_ADHA_AE, -1), where: "AE" },
-  { name: "Eid al-Adha", on: [0, 1, 2].flatMap((by) => shift(EID_AL_ADHA_AE, by)), where: "AE" },
-  { name: "Islamisches Neujahr", on: list("2026-06-15 2027-06-06 2028-05-25 2029-05-14 2030-05-03 2031-04-23 2032-04-11 2033-04-01 2034-03-21 2035-03-11"), where: "AE" },
-  { name: "Geburtstag des Propheten", on: list("2026-08-28 2027-08-14 2028-08-03 2029-07-24 2030-07-13 2031-07-02 2032-06-20 2033-06-09 2034-05-30 2035-05-20"), where: "AE" },
-  { name: "Nationalfeiertag", on: "12-02", where: "AE" },
-  { name: "Nationalfeiertag", on: "12-03", where: "AE" },
+  { name: both("Neujahr", "New Year’s Day"), on: "01-01", where: "AE" },
+  { name: both("Ende des Ramadan", "End of Ramadan"), on: RAMADAN_30_AE, where: "AE" },
+  { name: both("Eid al-Fitr", "Eid al-Fitr"), on: [0, 1, 2].flatMap((by) => shift(EID_AL_FITR_AE, by)), where: "AE" },
+  { name: both("Arafat-Tag", "Arafat Day"), on: shift(EID_AL_ADHA_AE, -1), where: "AE" },
+  { name: both("Eid al-Adha", "Eid al-Adha"), on: [0, 1, 2].flatMap((by) => shift(EID_AL_ADHA_AE, by)), where: "AE" },
+  { name: both("Islamisches Neujahr", "Islamic New Year"), on: list("2026-06-15 2027-06-06 2028-05-25 2029-05-14 2030-05-03 2031-04-23 2032-04-11 2033-04-01 2034-03-21 2035-03-11"), where: "AE" },
+  { name: both("Geburtstag des Propheten", "Prophet’s Birthday"), on: list("2026-08-28 2027-08-14 2028-08-03 2029-07-24 2030-07-13 2031-07-02 2032-06-20 2033-06-09 2034-05-30 2035-05-20"), where: "AE" },
+  { name: both("Nationalfeiertag", "National Day"), on: "12-02", where: "AE" },
+  { name: both("Nationalfeiertag", "National Day"), on: "12-03", where: "AE" },
 
   // Indien: Liste der Zentralregierung für Delhi. Den Ambedkar-Tag verkündet sie jedes Jahr einzeln.
-  { name: "Tag der Republik", on: "01-26", where: "IN" },
-  { name: "Unabhängigkeitstag", on: "08-15", where: "IN" },
-  { name: "Gandhi Jayanti", on: "10-02", where: "IN" },
-  { name: "Holi", on: list("2026-03-04 2027-03-23 2028-03-11 2029-03-01 2030-03-20 2031-03-09 2032-03-27 2033-03-16 2034-03-05 2035-03-24"), where: "IN-GOV" },
-  { name: "Eid al-Fitr", on: list("2026-03-21 2027-03-10 2028-02-27 2029-02-15 2030-02-05 2031-01-25 2032-01-15 2033-01-03 2033-12-24 2034-12-13 2035-12-02"), where: "IN-GOV" },
-  { name: "Ram Navami", on: list("2026-03-26 2027-04-15 2028-04-03 2029-04-22 2030-04-12 2031-04-01 2032-04-19 2033-04-07 2034-03-28 2035-04-16"), where: "IN-GOV" },
-  { name: "Mahavir Jayanti", on: list("2026-03-31 2027-04-19 2028-04-07 2029-04-26 2030-04-16 2031-04-05 2032-04-23 2033-04-12 2034-04-01 2035-04-20"), where: "IN-GOV" },
-  { name: "Karfreitag", on: -2, where: "IN-GOV" },
-  { name: "Ambedkar Jayanti", on: "04-14", where: "IN-GOV" },
-  { name: "Buddha Purnima", on: list("2026-05-01 2027-05-20 2028-05-08 2029-05-27 2030-05-17 2031-05-07 2032-05-25 2033-05-14 2034-05-03 2035-05-22"), where: "IN-GOV" },
-  { name: "Eid al-Adha", on: list("2026-05-27 2027-05-17 2028-05-06 2029-04-25 2030-04-14 2031-04-03 2032-03-23 2033-03-12 2034-03-02 2035-02-19"), where: "IN-GOV" },
-  { name: "Muharram", on: list("2026-06-26 2027-06-16 2028-06-04 2029-05-24 2030-05-13 2031-05-03 2032-04-21 2033-04-11 2034-03-31 2035-03-21"), where: "IN-GOV" },
-  { name: "Geburtstag des Propheten", on: list("2026-08-26 2027-08-15 2028-08-04 2029-07-25 2030-07-14 2031-07-03 2032-06-21 2033-06-10 2034-05-31 2035-05-21"), where: "IN-GOV" },
-  { name: "Janmashtami", on: list("2026-09-04 2027-08-25 2028-08-13 2029-09-01 2030-08-21 2031-08-10 2032-08-28 2033-08-17 2034-09-06 2035-08-26"), where: "IN-GOV" },
-  { name: "Dussehra", on: list("2026-10-20 2027-10-09 2028-09-27 2029-10-16 2030-10-06 2031-10-25 2032-10-14 2033-10-03 2034-10-22 2035-10-11"), where: "IN-GOV" },
-  { name: "Diwali", on: list("2026-11-08 2027-10-29 2028-10-17 2029-11-05 2030-10-26 2031-11-14 2032-11-02 2033-10-22 2034-11-10 2035-10-30"), where: "IN-GOV" },
-  { name: "Guru Nanak Jayanti", on: list("2026-11-24 2027-11-14 2028-11-02 2029-11-21 2030-11-10 2031-11-28 2032-11-17 2033-11-06 2034-11-25 2035-11-15"), where: "IN-GOV" },
-  { name: "Weihnachten", on: "12-25", where: "IN-GOV" },
+  { name: both("Tag der Republik", "Republic Day"), on: "01-26", where: "IN" },
+  { name: both("Unabhängigkeitstag", "Independence Day"), on: "08-15", where: "IN" },
+  { name: both("Gandhi Jayanti", "Gandhi Jayanti"), on: "10-02", where: "IN" },
+  { name: both("Holi", "Holi"), on: list("2026-03-04 2027-03-23 2028-03-11 2029-03-01 2030-03-20 2031-03-09 2032-03-27 2033-03-16 2034-03-05 2035-03-24"), where: "IN-GOV" },
+  { name: both("Eid al-Fitr", "Eid al-Fitr"), on: list("2026-03-21 2027-03-10 2028-02-27 2029-02-15 2030-02-05 2031-01-25 2032-01-15 2033-01-03 2033-12-24 2034-12-13 2035-12-02"), where: "IN-GOV" },
+  { name: both("Ram Navami", "Ram Navami"), on: list("2026-03-26 2027-04-15 2028-04-03 2029-04-22 2030-04-12 2031-04-01 2032-04-19 2033-04-07 2034-03-28 2035-04-16"), where: "IN-GOV" },
+  { name: both("Mahavir Jayanti", "Mahavir Jayanti"), on: list("2026-03-31 2027-04-19 2028-04-07 2029-04-26 2030-04-16 2031-04-05 2032-04-23 2033-04-12 2034-04-01 2035-04-20"), where: "IN-GOV" },
+  { name: both("Karfreitag", "Good Friday"), on: -2, where: "IN-GOV" },
+  { name: both("Ambedkar Jayanti", "Ambedkar Jayanti"), on: "04-14", where: "IN-GOV" },
+  { name: both("Buddha Purnima", "Buddha Purnima"), on: list("2026-05-01 2027-05-20 2028-05-08 2029-05-27 2030-05-17 2031-05-07 2032-05-25 2033-05-14 2034-05-03 2035-05-22"), where: "IN-GOV" },
+  { name: both("Eid al-Adha", "Eid al-Adha"), on: list("2026-05-27 2027-05-17 2028-05-06 2029-04-25 2030-04-14 2031-04-03 2032-03-23 2033-03-12 2034-03-02 2035-02-19"), where: "IN-GOV" },
+  { name: both("Muharram", "Muharram"), on: list("2026-06-26 2027-06-16 2028-06-04 2029-05-24 2030-05-13 2031-05-03 2032-04-21 2033-04-11 2034-03-31 2035-03-21"), where: "IN-GOV" },
+  { name: both("Geburtstag des Propheten", "Prophet’s Birthday"), on: list("2026-08-26 2027-08-15 2028-08-04 2029-07-25 2030-07-14 2031-07-03 2032-06-21 2033-06-10 2034-05-31 2035-05-21"), where: "IN-GOV" },
+  { name: both("Janmashtami", "Janmashtami"), on: list("2026-09-04 2027-08-25 2028-08-13 2029-09-01 2030-08-21 2031-08-10 2032-08-28 2033-08-17 2034-09-06 2035-08-26"), where: "IN-GOV" },
+  { name: both("Dussehra", "Dussehra"), on: list("2026-10-20 2027-10-09 2028-09-27 2029-10-16 2030-10-06 2031-10-25 2032-10-14 2033-10-03 2034-10-22 2035-10-11"), where: "IN-GOV" },
+  { name: both("Diwali", "Diwali"), on: list("2026-11-08 2027-10-29 2028-10-17 2029-11-05 2030-10-26 2031-11-14 2032-11-02 2033-10-22 2034-11-10 2035-10-30"), where: "IN-GOV" },
+  { name: both("Guru Nanak Jayanti", "Guru Nanak Jayanti"), on: list("2026-11-24 2027-11-14 2028-11-02 2029-11-21 2030-11-10 2031-11-28 2032-11-17 2033-11-06 2034-11-25 2035-11-15"), where: "IN-GOV" },
+  { name: both("Weihnachten", "Christmas Day"), on: "12-25", where: "IN-GOV" },
 ];
 
 /** Feiertage, die es nur ein einziges Mal gibt */
-const ONCE: (Holiday & { where: string })[] = [{ date: "2028-06-17", name: "75 Jahre Volksaufstand", where: "DE-BE" }];
+const ONCE: (Holiday & { where: string })[] = [{ date: "2028-06-17", name: both("75 Jahre Volksaufstand", "75th anniversary of the 1953 uprising"), where: "DE-BE" }];
 
 /** Ostersonntag nach der gregorianischen Osterformel */
 export function easterSunday(year: number): string {
@@ -169,14 +170,17 @@ export function holidaysOf(region: string, year: number): Holiday[] {
     if (Array.isArray(on)) return on.filter(inYear);
     return [typeof on === "number" ? addDays(easter, on) : typeof on === "string" ? `${year}-${on}` : on(year)];
   };
-  const names = new Map<string, string>();
-  const add = (date: string, name: string) => names.set(date, names.has(date) ? `${names.get(date)}, ${name}` : name);
+  const names = new Map<string, Both>();
+  const add = (date: string, name: Both) => {
+    const other = names.get(date);
+    names.set(date, other ? both(`${other.de}, ${name.de}`, `${other.en}, ${name.en}`) : name);
+  };
   for (const rule of RULES.filter((r) => applies(r.where, region))) {
     for (const date of datesOf(rule)) add(date, rule.name);
     // Fällt Neujahr auf einen Samstag, liegt der freie Freitag noch im alten Jahr
     if (rule.observed) for (const y of [year, year + 1]) {
       const day = observedDay(`${y}-${rule.on}`);
-      if (day && inYear(day)) add(day, `${rule.name}, Ersatztag`);
+      if (day && inYear(day)) add(day, both(`${rule.name.de}, Ersatztag`, `${rule.name.en} (observed)`));
     }
   }
   for (const h of ONCE) if (applies(h.where, region) && inYear(h.date)) add(h.date, h.name);
