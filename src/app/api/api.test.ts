@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { freeSolution, newTask } from "@/lib/security/botCheck";
 import { RULES, resetRateLimits } from "@/lib/security/rateLimit";
 import { calendarAccount } from "@/test/fixtures";
 
@@ -29,14 +30,14 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
   day.setUTCHours(10, 0, 0, 0);
 
   const post = (body: unknown, ip = "198.51.100.1") =>
-    bookings.POST(new Request("http://x/api/bookings", { method: "POST", body: JSON.stringify(body), headers: { "x-forwarded-for": ip } }), {});
+    bookings.POST(new Request("http://x/api/bookings", { method: "POST", body: JSON.stringify({ proof: freeSolution(), ...(body as object) }), headers: { "x-forwarded-for": ip } }), {});
   const booking = { org, event: "test", start: day.toISOString(), name: "Kim", email: `kim-${suffix}@example.com`, timeZone: "Europe/Berlin" };
 
   beforeAll(async () => {
     const weekly = Object.fromEntries([1, 2, 3, 4, 5].map((d) => [d, [{ start: "08:00", end: "18:00" }]]));
     userId = (await db.user.create({ data: { email: `host-${suffix}@example.com`, schedule: { create: { weekly } }, accounts: { create: calendarAccount(suffix) } } })).id;
     const created = await db.organization.create({
-      data: { name: "API", slug: org, eventTypes: { create: { slug: "test", title: "Test", minNoticeMin: 0, hosts: { create: { userId } } } } },
+      data: { name: "API", slug: org, maxOpenPerCustomer: null, eventTypes: { create: { slug: "test", title: "Test", minNoticeMin: 0, hosts: { create: { userId } } } } },
     });
     orgId = created.id;
   });
@@ -71,7 +72,7 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
   it("antwortet und schreibt in der Sprache, die der Kunde gerade sieht", async () => {
     const cancel = await import("./bookings/[token]/cancel/route");
     const send = (query: string, change: object, headers = {}) =>
-      bookings.POST(new Request(`http://x/api/bookings${query}`, { method: "POST", body: JSON.stringify({ ...booking, ...change }), headers }), {});
+      bookings.POST(new Request(`http://x/api/bookings${query}`, { method: "POST", body: JSON.stringify({ ...booking, proof: freeSolution(), ...change }), headers }), {});
     const error = async (res: Promise<Response>) => (await (await res).json()).error;
     expect(await error(send("?lang=en", { email: "kim" }))).toBe("Please check your details: Email");
     expect(await error(send("?lang=en", { event: "gibt-es-nicht" }))).toBe("This appointment can no longer be booked.");
@@ -104,6 +105,33 @@ describe.skipIf(!hasDb)("Öffentliche Schnittstellen", async () => {
     resetRateLimits();
     for (let i = 0; i < RULES.booking.limit; i++) await post({});
     expect((await post(booking)).status).toBe(429);
+  });
+
+  it("bucht nur mit einer gelösten Aufgabe, und jede gilt für eine Buchung", async () => {
+    const form = { ...booking, start: new Date(day.getTime() + 2 * 86400_000).toISOString(), key: "00112233445566778899aabbccddeeff", proof: freeSolution() };
+    for (const proof of [undefined, "", "unsinn", newTask(), `${newTask()}~0.0.0.0.0.0.0.0`]) {
+      const res = await post({ ...form, proof });
+      expect([res.status, (await res.json()).error]).toEqual([403, expect.stringContaining("Sicherheitsprüfung")]);
+    }
+    expect((await post({ ...form, proof: 5 })).status).toBe(400);
+    expect((await post(form)).status).toBe(200);
+    // Ging die Antwort verloren, schickt der Browser genau dasselbe noch einmal
+    expect((await post(form)).status).toBe(200);
+    expect((await post({ ...form, start: new Date(day.getTime() + 2 * 86400_000 + 3600_000).toISOString() })).status).toBe(403);
+    const { GET } = await import("./check/route");
+    const res = await GET(new Request("http://x/api/check"), {});
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await res.json()).task).toMatch(/^\w+\.15\./);
+  });
+
+  it("begrenzt offene Termine je E-Mail-Adresse", async () => {
+    await db.organization.update({ where: { id: orgId }, data: { maxOpenPerCustomer: 1 } });
+    const at = (hour: number) => ({ ...booking, email: `lea-${suffix}@example.com`, start: new Date(day.getTime() + (3 * 24 + hour) * 3600_000).toISOString() });
+    expect((await post(at(0))).status).toBe(200);
+    const res = await post(at(1));
+    expect([res.status, (await res.json()).error]).toEqual([403, expect.stringContaining("höchstens ein offener Termin")]);
+    await db.organization.update({ where: { id: orgId }, data: { maxOpenPerCustomer: null } });
+    expect((await post(at(1))).status).toBe(200);
   });
 
   it("liefert freie Zeiten nur für sinnvolle Zeiträume", async () => {

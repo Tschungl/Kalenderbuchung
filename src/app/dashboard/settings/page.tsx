@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/Switch";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
 import { countUpcoming } from "@/lib/closing";
+import { OPEN_LIMITS } from "@/lib/customerLimit";
 import { RETENTION_MONTHS } from "@/lib/retention";
 import { canManage, requireMember } from "@/lib/session";
 import { maySignUp } from "@/lib/signup";
@@ -15,7 +16,7 @@ import { ownCompany } from "@/lib/subject";
 import { getT, pageTitle } from "@/lib/teamLanguage";
 import { both } from "@/lib/texts/team";
 import { createOrganization, updateOrganization } from "../team/actions";
-import { deleteOwnOrganization, saveDataPolicy, saveLegalLinks, saveReminders } from "./actions";
+import { deleteOwnOrganization, saveBookingLimit, saveDataPolicy, saveLegalLinks, saveReminders } from "./actions";
 
 export const generateMetadata = pageTitle("Einstellungen", "Settings");
 
@@ -86,6 +87,24 @@ export default async function SettingsPage() {
             </div>
             <p className="hint">{t("Ohne Auswahl werden keine Erinnerungen verschickt.", "If nothing is selected, no reminders are sent.")}</p>
             {manager && <SubmitButton className="btn mt-5" busy={t("Wird gespeichert…", "Saving…")}>{t("Speichern", "Save")}</SubmitButton>}
+          </fieldset>
+        </ActionForm>
+      </Section>
+
+      <Section id="schutz" title={t("Schutz vor Massenbuchungen", "Protection against mass bookings")} text={t("Damit niemand deinen Kalender mit Terminen füllt. Bots hält zusätzlich eine unsichtbare Prüfung ab, dafür musst du nichts einstellen.", "So that no one fills your calendar with appointments. An invisible check also keeps bots out, with nothing for you to set up.")}>
+        <ActionForm action={saveBookingLimit}>
+          <fieldset disabled={!manager} className="mb-3 space-y-5">
+            <div>
+              <label className="label" htmlFor="maxOpen">{t("Offene Termine je E-Mail-Adresse", "Upcoming appointments per email address")}</label>
+              <Select id="maxOpen" name="maxOpen" defaultValue={org.maxOpenPerCustomer ?? ""} className="max-w-60" aria-describedby="maxOpen-hint">
+                {OPEN_LIMITS.map((max) => <option key={max} value={max}>{t(`Höchstens ${max}`, `${max} at most`)}</option>)}
+                <option value="">{t("Ohne Obergrenze", "No limit")}</option>
+              </Select>
+              <p className="hint" id="maxOpen-hint">
+                {t("Zählt über alle Meeting-Typen, was Kunden selbst buchen und was noch bevorsteht. Termine, die ihr im Team eintragt, sind nicht begrenzt.", "Counts upcoming appointments that customers book themselves, across all meeting types. Appointments added by your team are not limited.")}
+              </p>
+            </div>
+            {manager && <SubmitButton busy={t("Wird gespeichert…", "Saving…")}>{t("Speichern", "Save")}</SubmitButton>}
           </fieldset>
         </ActionForm>
       </Section>

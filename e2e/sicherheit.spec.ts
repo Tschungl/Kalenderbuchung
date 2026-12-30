@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import type { User } from "@prisma/client";
+import { freeSolution } from "@/lib/security/botCheck";
 import { createFixture, inDays } from "@/test/fixtures";
 import { db } from "@/lib/db";
 import { equip, expect, sessionOf, test } from "./support/world";
@@ -58,7 +59,7 @@ test("Unsinnige Angaben führen nie zu einem Serverfehler", async ({ request, wo
   urls.push(`${slots}&from=0000-01-01T00:00:00Z&to=0000-01-05T00:00:00Z`, `${slots}&from=9999-12-30T00:00:00Z&to=9999-12-31T00:00:00Z`);
   const good = { org: world.org.slug, event: type.slug, start: "2027-01-05T10:00:00Z", name: "Kim", email: world.address("kim"), timeZone: "Europe/Berlin" };
   const odd = [null, 1e308, "\0", "\ud800", "x".repeat(70_000), [], {}, { not: "" }, "0000-01-01T00:00:00Z", "9999-12-31T23:59:59Z"];
-  const bodies = Object.keys(good).flatMap((field) => odd.map((value) => JSON.stringify({ ...good, start: "2020-01-05T10:00:00Z", [field]: value })));
+  const bodies = Object.keys(good).flatMap((field) => odd.map((value) => JSON.stringify({ ...good, start: "2020-01-05T10:00:00Z", proof: freeSolution(), [field]: value })));
 
   const failed: string[] = [];
   const check = async (what: string, status: number) => status >= 500 && failed.push(`${status} ${what.slice(0, 120)}`);

@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { expect, test as base, type CDPSession, type FrameLocator, type Page } from "@playwright/test";
 import type { Booking, User } from "@prisma/client";
 import { db } from "@/lib/db";
+import { freeSolution } from "@/lib/security/botCheck";
 import { hashSessionToken } from "@/lib/security/sessionStore";
 import { createFixture, type Fixture } from "@/test/fixtures";
 import { CRON_SECRET, MOCK_PORT } from "../../playwright.config";
@@ -76,7 +77,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       },
       async book(page, slug, name, start) {
         const email = address(name.toLowerCase());
-        const data = { org: fixture.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin" };
+        const data = { org: fixture.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin", proof: freeSolution() };
         const answer = await page.request.post("/api/bookings", { data });
         expect(answer.ok(), await answer.text()).toBe(true);
         return { email, booking: await db.booking.findFirstOrThrow({ where: { organizationId: fixture.org.id, attendees: { some: { email } } } }) };

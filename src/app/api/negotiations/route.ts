@@ -1,14 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withDuration } from "@/lib/bookable";
 import { customerRoute } from "@/lib/customerRoute";
+import { checkOpenLimit } from "@/lib/customerLimit";
 import { db } from "@/lib/db";
 import { intakeActive, parseIntake } from "@/lib/intake";
 import { negotiationAvailable, runNegotiationTurn } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
+import { checkSolution } from "@/lib/security/botCheck";
 import { pageLanguage, readJson } from "@/lib/security/http";
 import { getSlotsForEventType, loadEventType, onlyAt } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
-import { companySchema, durationSchema, emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
+import { companySchema, durationSchema, emailSchema, instantSchema, issueText, nameSchema, proofSchema, timeZoneSchema } from "@/lib/validation";
 import { readWish } from "@/lib/wish";
 
 /** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
@@ -29,6 +32,7 @@ const Body = z.object({
   /** Vom Kunden ausgesuchte Person */
   host: z.string().max(100).optional(),
   followUpAllowed: z.boolean().default(false),
+  proof: proofSchema,
 });
 
 /** POST /api/negotiations?lang=de  ->  Gespräch mit dem Assistenten beginnen (erste Kundennachricht) */
@@ -36,7 +40,8 @@ export const POST = customerRoute("negotiation", async (req) => {
   if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, name, email, company, timeZone, message, start, duration, host, followUpAllowed } = parsed.data;
+  const { org, event, name, email, company, timeZone, message, start, duration, host, followUpAllowed, proof } = parsed.data;
+  checkSolution(proof, randomUUID());
 
   const found = await loadEventType(org, event);
   const intake = intakeActive(parseIntake(found?.intake));
@@ -52,6 +57,8 @@ export const POST = customerRoute("negotiation", async (req) => {
     const [slot] = await getSlotsForEventType(onlyAt(et, onlyHosts), preferred, new Date(preferred.getTime() + et.durationMin * 60_000));
     if (!slot) throw new CustomerError((tx) => tx.taken, 409);
   }
+  // Sonst erführe der Kunde erst am Ende des Gesprächs, dass er nicht buchen kann
+  await checkOpenLimit(db, et, email);
   // Höchstens 5 Gespräche pro E-Mail und Tag, dazu eine Obergrenze für die ganze Organisation
   const createdAt = { gt: new Date(Date.now() - 86400_000) };
   const [recent, today] = await Promise.all([

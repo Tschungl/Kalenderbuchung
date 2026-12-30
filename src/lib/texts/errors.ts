@@ -34,6 +34,8 @@ const DE = {
   taken: "Dieser Termin ist leider nicht mehr frei.",
   justTaken: "Dieser Termin wurde gerade vergeben.",
   notEnoughSeats: "So viele Plätze sind zu dieser Zeit nicht mehr frei. Bitte weniger Personen anmelden oder eine andere Zeit wählen.",
+  tooManyOpen: (max: number) => (max === 1 ? "Mit dieser E-Mail-Adresse ist höchstens ein offener Termin möglich. Bitte zuerst den anderen absagen oder direkt beim Gastgeber melden." : `Mit dieser E-Mail-Adresse sind höchstens ${max} offene Termine möglich. Bitte zuerst einen davon absagen oder direkt beim Gastgeber melden.`),
+  botCheckFailed: "Die Sicherheitsprüfung hat nicht geklappt. Bitte noch einmal versuchen. Hilft das nicht, bitte die Seite neu laden.",
   calendarFailed: "Der Termin konnte nicht im Kalender eingetragen werden. Bitte später erneut versuchen.",
   cancelledMeanwhile: "Dieser Termin wurde in diesem Moment abgesagt.",
 
@@ -93,6 +95,8 @@ const EN: ErrorTexts = {
   taken: "Unfortunately, this time is no longer available.",
   justTaken: "This time has just been taken.",
   notEnoughSeats: "There are not enough places left at this time. Please register fewer people or choose another time.",
+  tooManyOpen: (max) => (max === 1 ? "Only one upcoming appointment is possible with this email address. Please cancel the other one first or contact the host directly." : `Up to ${max} upcoming appointments are possible with this email address. Please cancel one of them first or contact the host directly.`),
+  botCheckFailed: "The security check didn’t work. Please try again. If that doesn’t help, please reload the page.",
   calendarFailed: "The appointment could not be added to the calendar. Please try again later.",
   cancelledMeanwhile: "This appointment was cancelled just now.",
 

@@ -11,6 +11,8 @@ const HOUR = 60 * MINUTE;
 export const RULES = {
   /** Freie Zeiten ansehen */
   slots: { limit: 240, windowMs: MINUTE },
+  /** Aufgaben der Bot-Prüfung. Reichlich, denn hinter einem Anschluss sitzt vielleicht eine ganze Firma. */
+  check: { limit: 240, windowMs: MINUTE },
   logo: { limit: 240, windowMs: MINUTE },
   /** Buchen, pro Adresse und zusätzlich pro E-Mail */
   booking: { limit: 20, windowMs: 10 * MINUTE },

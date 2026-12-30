@@ -10,6 +10,7 @@ import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields } from "./QuestionFields";
 import { fromLink, newRequestKey, usePostJson } from "./request";
+import { useBotCheck } from "./useBotCheck";
 import { useEmailQuestion } from "./useEmailQuestion";
 import { useTexts } from "./VoiceProvider";
 
@@ -52,6 +53,7 @@ export function BookingForm({
 }) {
   const tx = useTexts();
   const postJson = usePostJson();
+  const botCheck = useBotCheck();
   const [key] = useState(newRequestKey);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
@@ -76,6 +78,7 @@ export function BookingForm({
     const invited = guests.map((g) => ({ email: g.email.trim(), name: g.name.trim() || undefined })).filter((g) => g.email);
     setBusy(true);
     setFailed(null);
+    const proof = await botCheck.take();
     const res = await postJson<Booked>(
       "/api/bookings",
       {
@@ -93,14 +96,16 @@ export function BookingForm({
         followUpAllowed: form.has("followUpAllowed"),
         timeZone,
         key,
+        proof,
       },
       tx.bookingFailed,
       true,
     );
     setBusy(false);
-    if (res.ok) onDone(res.data);
+    if (res.ok) return onDone(res.data);
+    botCheck.prepare();
     // Ob die Buchung noch ankam, weiß ohne Antwort niemand
-    else setFailed({ start, duration, host, text: res.status === 0 ? `${res.error} ${tx.nothingTwice}` : res.error, taken: res.status === 409 });
+    setFailed({ start, duration, host, text: res.status === 0 ? `${res.error} ${tx.nothingTwice}` : res.error, taken: res.status === 409 });
   }
 
   return (

@@ -291,6 +291,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
           },
           {
             ...ctx.wish,
+            byCustomer: true,
             rules: ctx.rules.enabled ? ctx.rules : undefined,
             asksFirst: assistantAsksFirst(ctx.et, ctx.rules),
             maxGuests: maxParticipants(ctx),

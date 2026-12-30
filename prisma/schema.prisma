@@ -51,6 +51,8 @@ model Organization {
   // So viele Monate nach dem Termin werden die Kundendaten gelöscht, null = nie (siehe src/lib/customerData.ts)
   retentionMonths Int?
   retentionSetAt  DateTime?
+  // So viele offene Termine darf eine E-Mail-Adresse selbst buchen, null = beliebig viele (siehe src/lib/customerLimit.ts)
+  maxOpenPerCustomer Int?   @default(5)
   // Sehen Mitglieder die Termine aller oder nur ihre eigenen?
   membersSeeAll   Boolean   @default(true)
   createdAt    DateTime     @default(now())
