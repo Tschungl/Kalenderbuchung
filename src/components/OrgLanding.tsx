@@ -1,5 +1,6 @@
 import { after } from "next/server";
-import { BrandedPage, OrgMark } from "@/components/BrandedPage";
+import { BrandedPage } from "@/components/BrandedPage";
+import { OrgMark } from "@/components/OrgMark";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { durationRange } from "@/lib/bookable";
@@ -15,11 +16,13 @@ type Org = Branding & {
   slug: string;
   imprintUrl: string | null;
   privacyUrl: string | null;
+  customDomain: string | null;
+  domainVerifiedAt: Date | null;
   eventTypes: { id: string; slug: string; title: string; durationMin: number; moreDurations: number[]; description: string | null; seats: number; showSeats: boolean }[];
 };
 
 /** Startseite einer Organisation mit allen buchbaren Meeting-Typen. basePath "" bei eigener Domain. */
-export function OrgLanding({ org, basePath, visitor: { voice, otherLanguage, query } }: { org: Org; basePath: string; visitor: Visitor }) {
+export function OrgLanding({ org, basePath, visitor: { voice, otherLanguage, query, deadLink } }: { org: Org; basePath: string; visitor: Visitor }) {
   const tx = pageTexts(voice);
   // Kalender schon abfragen, während der Besucher noch auswählt
   after(() => warmUpOrganization(org.id).catch((err) => console.error("[slots] Vorwärmen fehlgeschlagen", err)));
@@ -29,6 +32,11 @@ export function OrgLanding({ org, basePath, visitor: { voice, otherLanguage, que
         <OrgMark name={org.name} logoUrl={org.logoUrl} />
         <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">{org.welcomeTitle || tx.bookWith(org.name)}</h1>
         {org.welcomeText && <p className="mt-4 max-w-prose whitespace-pre-line text-lg text-soft">{org.welcomeText}</p>}
+        {deadLink && (
+          <p role="status" className="mt-8 rounded-xl bg-warn-wash px-4 py-3 text-warn">
+            {tx.noEventHere} {org.eventTypes.length > 0 && tx.perhapsOneOfThese}
+          </p>
+        )}
         <ul className="mt-10 space-y-3">
           {org.eventTypes.map((et) => (
             <li key={et.id}>

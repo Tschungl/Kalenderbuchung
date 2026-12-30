@@ -85,10 +85,37 @@
   summary {
     cursor: pointer;
   }
+  /* Derselbe Winkel wie bei den Symbolen statt des schwarzen Dreiecks. Wer einen eigenen Pfeil mitbringt, hat .list-none. */
+  summary:not(.list-none) {
+    list-style: none;
+  }
+  summary:not(.list-none)::-webkit-details-marker {
+    display: none;
+  }
+  summary:not(.list-none)::before {
+    content: "";
+    display: inline-block;
+    width: 0.4em;
+    height: 0.4em;
+    margin: 0 0.55em 0.15em 0.15em;
+    border: solid;
+    border-width: 0 0.125em 0.125em 0;
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+  }
+  details[open] > summary:not(.list-none)::before {
+    transform: translateY(-0.1em) rotate(45deg);
+  }
   h1,
   h2,
   h3 {
     text-wrap: balance;
+  }
+  /* Kein einzelnes Wort in der letzten Zeile */
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
   }
   :focus-visible {
     outline: 2px solid var(--color-accent-text);
@@ -523,6 +550,15 @@
   background-color: var(--color-accent);
   color: var(--color-on-accent);
   box-shadow: none;
+}
+/* Beim ersten Tag des nächsten Monats steht klein darüber, dass er beginnt */
+.day-btn[data-month]::before {
+  content: attr(data-month);
+  position: absolute;
+  top: 0.25rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
 }
 .day-btn.is-today::after {
   content: "";

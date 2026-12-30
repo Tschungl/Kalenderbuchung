@@ -15,11 +15,19 @@ export function appUrl(env: Record<string, string | undefined> = process.env) {
 /** Host der App selbst, z.B. "termine.example.com" */
 export const appHost = () => new URL(appUrl()).host;
 
-type Org = { slug: string; customDomain?: string | null; domainVerifiedAt?: Date | null };
+/** Kopfzeile, in der src/proxy.ts den Seiten sagt, unter welcher eigenen Domain sie aufgerufen wurden (ganze Adresse) */
+export const OWN_DOMAIN = "x-own-domain";
+
+type WithDomain = { customDomain?: string | null; domainVerifiedAt?: Date | null };
+type Org = WithDomain & { slug: string };
+
+/** Eigene Domain einer Organisation, sobald sie geprüft ist */
+export const ownDomainOf = (org: WithDomain) => (org.domainVerifiedAt && org.customDomain) || null;
 
 /** Buchungsseite, wie Kunden sie sehen: mit eigener Domain der Organisation, sobald die geprüft ist */
 export function bookingPageUrl(org: Org, eventSlug?: string) {
-  const base = org.customDomain && org.domainVerifiedAt ? `https://${org.customDomain}` : `${appUrl()}/${org.slug}`;
+  const domain = ownDomainOf(org);
+  const base = domain ? `https://${domain}` : `${appUrl()}/${org.slug}`;
   return eventSlug ? `${base}/${eventSlug}` : base;
 }
 

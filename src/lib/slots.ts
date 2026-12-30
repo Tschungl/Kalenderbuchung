@@ -22,6 +22,7 @@ import { getBusyCached } from "@/lib/busyCache";
 import { firstDayToLoad } from "@/lib/calendarGrid";
 import { sessionsBetween } from "@/lib/group";
 import { holidayOverrides } from "@/lib/holidays";
+import { knownAs, meantSlug } from "@/lib/addresses";
 import { cutOut, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { extendWeekly, type NegotiationRules } from "@/lib/negotiation/rules";
 import { isGroup, seatsLeft } from "@/lib/seats";
@@ -35,13 +36,19 @@ const withHosts = {
   hosts: { orderBy: { id: "asc" }, include: { user: { include: { schedule: true } } } },
 } satisfies Prisma.EventTypeInclude;
 
-/** Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide den Meeting-Typ) */
-export const loadEventType = cache(async (orgSlug: string, eventSlug: string) =>
-  db.eventType.findFirst({
-    where: { slug: eventSlug, active: true, organization: { slug: orgSlug } },
-    include: withHosts,
-  }),
-);
+/**
+ * Der Meeting-Typ hinter einem Link, auch unter einer früheren Adresse. Seine heutige steht im Ergebnis.
+ * Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide den Meeting-Typ).
+ */
+export const loadEventType = cache(async (orgSlug: string, eventSlug: string) => {
+  const found = await db.eventType.findFirst({ where: { slug: eventSlug, active: true, organization: { slug: orgSlug } }, include: withHosts });
+  if (found) return found;
+  const [org, slug] = [meantSlug(orgSlug), meantSlug(eventSlug)];
+  if (!org || !slug) return null;
+  const known = await db.eventType.findMany({ where: { ...knownAs(slug), active: true, organization: knownAs(org) }, include: withHosts, orderBy: { createdAt: "desc" } });
+  // Heißt inzwischen ein anderer so, ist der gemeint
+  return known.find((et) => et.slug === slug) ?? known[0] ?? null;
+});
 
 /** `forTeam`: auch pausiert oder gelöscht, das betrifft nur neue Buchungen von Kunden */
 export async function loadEventTypeById(id: string, { forTeam = false } = {}) {

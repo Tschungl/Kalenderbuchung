@@ -180,7 +180,7 @@ test.describe("Adresse ohne Seite", () => {
 });
 
 const DAY = inDays(3, "10:00").toISOString().slice(0, 10);
-const DASHBOARD = ["", "/bookings", `/bookings?zeit=woche&ab=${DAY}`, `/bookings?zeit=woche&ab=${DAY}&host=ich`, "/bookings/…", `/abwesenheit?von=${DAY}&bis=2027-03-31`, "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/integrationen/schnittstelle", "/settings", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
+const DASHBOARD = ["", "/bookings", `/bookings?zeit=woche&ab=${DAY}`, `/bookings?zeit=woche&ab=${DAY}&host=ich`, "/bookings/…", `/abwesenheit?von=${DAY}&bis=2027-03-31`, "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/integrationen/schnittstelle", "/settings", "/betrieb", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -192,6 +192,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       test(`/dashboard${path}`, async ({ page, world }) => {
         const { type, booking, course, groupId } = await fill(world);
         await world.signIn(page);
+        if (path === "/betrieb") await world.operate(world.hosts[0]);
         const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika"), bookingId: booking.id } });
         const own = world.hosts[0].id;
         await db.schedule.update({ where: { userId: own }, data: { overrides: [{ date: DAY, intervals: [] }] } });

@@ -53,7 +53,7 @@ export function groupBookingsByDay<T extends { startTime: Date }>(bookings: T[],
 const SOON_MS = 60 * 60_000;
 
 type RowOptions = {
-  /** Gastgeber und alle Angaben zeigen */
+  /** Gastgeber, Anliegen und auf breiten Bildschirmen die Kontaktdaten zeigen */
   details?: boolean;
   /** Darf bestätigt, verschoben und abgesagt werden */
   editable?: boolean;
@@ -94,7 +94,6 @@ function GroupRow({ booking: b, taken, timeZone, details, editable, loneHost }: 
           <p className="text-sm text-muted">
             {[!over && `${seatsText(seats, taken)} Plätzen belegt`, details && `bei ${b.host.name ?? b.host.email}`].filter(Boolean).join(" · ")}
           </p>
-          {details && <WarmLink href={groupPath(id)} className="link mt-1 inline-block text-sm">Alle Teilnehmer</WarmLink>}
           {gone && details && changeable && <div className="mt-3"><GoneEntry id={id} label={label} who="Die Teilnehmer" scope="group" /></div>}
         </div>
       </div>
@@ -215,20 +214,27 @@ export function BookingActions({ booking: b, info, editable, oneGroup, loneHost 
   );
 }
 
+/** Worum es geht, in einem Satz für die Liste. Der ganze Text steht auf der Seite des Termins. */
+function gist(b: RowBooking, { over, answers }: ReadBooking) {
+  const parts = [over && b.cancelReason && `Grund: ${b.cancelReason}`, b.notes, ...answers.map((a) => `${a.question}${/[.:!?]$/.test(a.question) ? "" : ":"} ${a.answer}`)];
+  return Array.from(parts.filter(Boolean).join(" · ").slice(0, 400)).slice(0, 240).join("");
+}
+
 /** Die Buchung eines Kunden, auch wenn sie zu einem Gruppentermin gehört */
 function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGroup, loneHost }: RowProps) {
   const info = readBooking(b, { timeZone, editable });
   const { customer, name, guests, answers, pending, over, changeable, gone, label, customerPath } = info;
   const told = !!(b.notes || answers.length || b.language !== "DE" || b.enteredBy || (over && b.cancelReason));
+  const about = details && !oneGroup && gist(b, info);
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
         {!oneGroup && <Times booking={b} timeZone={timeZone} over={over} />}
         <div className="min-w-0 flex-1">
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
-            {oneGroup && customerPath ? <WarmLink href={customerPath} className="hover:underline">{name}</WarmLink>
-              : b.groupId ? (oneCustomer ? b.eventType.title : name)
-              : <WarmLink href={bookingPath(b.id)} className="hover:underline">{oneCustomer ? b.eventType.title : name}</WarmLink>}
+            {oneGroup && !customerPath ? name : (
+              <WarmLink href={oneGroup ? customerPath! : b.groupId ? groupPath(b.groupId) : bookingPath(b.id)} className="hover:underline">{oneCustomer ? b.eventType.title : name}</WarmLink>
+            )}
             <StatusBadges booking={b} info={info} />
           </p>
           {oneGroup ? (
@@ -242,19 +248,18 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
               {[
                 !oneCustomer && b.eventType.title,
                 details && `bei ${b.host.name ?? b.host.email}`,
+                b.groupId && "Gruppe",
                 b.seriesId && "Serie",
                 guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
               ].filter(Boolean).join(" · ")}
             </p>
           )}
-          {details && customer && (told || !oneGroup) && (
+          {about && <p className={`mt-1 text-sm text-soft [overflow-wrap:anywhere] ${pending ? "line-clamp-4" : "line-clamp-1"}`}>{about}</p>}
+          {details && oneGroup && customer && told && (
             <details className="mt-1 text-sm">
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
-                {oneCustomer && <Detail label="Termin für">{customer.name}</Detail>}
-                <CustomerFacts booking={b} info={info} inList={oneGroup} />
-                {b.groupId && !oneGroup && <div><WarmLink href={groupPath(b.groupId)} className="link">Alle Teilnehmer dieses Gruppentermins</WarmLink></div>}
-                {!oneCustomer && !oneGroup && <div><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
+                <CustomerFacts booking={b} info={info} inList />
               </dl>
             </details>
           )}
@@ -265,6 +270,12 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
             </div>
           )}
         </div>
+        {details && !oneGroup && !oneCustomer && (
+          <p className="w-60 shrink-0 text-sm text-muted max-lg:hidden">
+            {customer?.email && <a className="block truncate hover:underline" href={`mailto:${customer.email}`}>{customer.email}</a>}
+            {customer?.phone && <a className="block truncate hover:underline" href={phoneLink(customer.phone)}>{customer.phone}</a>}
+          </p>
+        )}
       </div>
       <BookingActions booking={b} info={info} editable={editable} oneGroup={oneGroup} loneHost={loneHost} />
     </div>

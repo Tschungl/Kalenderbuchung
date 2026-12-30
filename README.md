@@ -112,7 +112,9 @@ docker compose exec app node pruefen.mjs       # prüft, ob alles funktioniert
 
 **Wer hineinkommt:** Ohne weitere Angabe kann jede Person, die sich anmeldet, eine eigene Organisation anlegen. Mit `SIGNUP_ALLOWED=firma.de,kim@partner.de` dürfen das nur diese Domains und Adressen, alle anderen brauchen eine Einladung. Das begrenzt auch, wer auf Kosten des Betreibers den KI-Assistenten benutzt. Adressen aus Microsoft-Konten zählen dabei nur, wenn `AUTH_MICROSOFT_ENTRA_ID_ISSUER` auf die eigene Mandanten-ID festgelegt ist.
 
-**Aktualisieren:** `git pull && docker compose pull && docker compose up -d`. Umstellungen der Datenbank laufen beim Start der App. Wer den Code geändert hat, baut selbst: `docker compose up -d --build`.
+**Im Blick behalten:** Wer mit seiner E-Mail-Adresse in `OPERATOR_EMAILS` steht, findet im Dashboard die Seite „Betrieb“. Sie zeigt dieselben Prüfungen wie `pruefen.mjs`, verschickt auf Knopfdruck eine Test-Mail und listet auf, welche Organisationen die App wie stark nutzen. Daten von deren Kunden zeigt sie nicht. Für Microsoft-Konten gilt dasselbe wie eben.
+
+**Aktualisieren:** `git pull && docker compose pull && docker compose up -d`. Umstellungen der Datenbank laufen beim Start der App. Welcher Stand läuft, steht auf der Seite „Betrieb“. Wer den Code geändert hat, baut selbst: `docker compose up -d --build`.
 
 **Überwachen:** `/api/health` antwortet mit 200, solange App und Datenbank laufen. Beim Start schreibt die App Hinweise ins Protokoll (`docker compose logs app`), falls eine wichtige Einstellung fehlt oder unsicher ist.
 
@@ -203,7 +205,9 @@ Im Dashboard unter „Einstellungen“ trägt eine Organisation ihre Domain ein 
 | CNAME | `termine.firma.de` | Adresse der App, z.B. `termine.example.com` |
 | TXT | `_kalender.termine.firma.de` | `kalender-verify=<Token aus dem Dashboard>` |
 
-Nach „Prüfen“ ist die Domain aktiv. Caddy holt das Zertifikat beim ersten Aufruf (`/api/domains/check` erlaubt nur geprüfte Domains). Unter der eigenen Domain zeigt `/` die Startseite der Organisation und `/<meeting-typ>` die Buchung. Das Dashboard bleibt auf der Hauptadresse.
+Nach „Prüfen“ ist die Domain aktiv. Caddy holt das Zertifikat beim ersten Aufruf (`/api/domains/check` erlaubt nur geprüfte Domains). Unter der eigenen Domain zeigt `/` die Startseite der Organisation und `/<meeting-typ>` die Buchung. Seiten anderer Organisationen gibt es dort nicht, und das Dashboard bleibt auf der Hauptadresse.
+
+Wer die App ohne Docker startet, lässt sie auf `localhost` oder `0.0.0.0` lauschen, nicht auf `127.0.0.1`. Sonst antworten eigene Domains mit einem Fehler.
 
 ## KI-Terminverhandlung
 
@@ -303,9 +307,11 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/followUp.ts`, `src/lib/noShow.ts` | Nachricht nach dem Termin und wer nicht erschienen ist |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
 | `src/lib/setupCheck.ts`, `pruefen.mjs` | Einrichtungsprüfung |
+| `src/lib/operator.ts` | Wer den Server betreibt und was die Seite „Betrieb“ zeigt |
 | `src/lib/environment.ts` | Hinweise zu fehlenden Einstellungen beim Start |
 | `src/lib/signup.ts` | Wer eine eigene Organisation anlegen darf |
 | `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains, Sicherheits-Kopfzeilen pro Aufruf |
+| `src/lib/addresses.ts` | Frühere Adressen, die nach dem Umbenennen weiter gelten |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
 | `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |

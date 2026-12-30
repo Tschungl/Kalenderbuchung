@@ -1,7 +1,7 @@
 import { ALWAYS, inDays } from "@/test/fixtures";
 import { addDays } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
-import { chooseDay, chooseTime, expect, fillContact, openBeforeScripts, test } from "./support/world";
+import { chooseDay, chooseTime, chosenDay, dayButton, expect, fillContact, openBeforeScripts, test } from "./support/world";
 
 /** Jeden Tag zwei Stunden, in Weltzeit */
 const MORNING = Object.fromEntries(Object.keys(ALWAYS).map((day) => [day, [{ start: "08:00", end: "10:00" }]]));
@@ -17,13 +17,13 @@ test("Kunden wählen selbst, wie lang der Termin wird", async ({ page, world }) 
   await expect(choice.getByRole("radio", { name: "30 Min." })).toBeChecked();
   await chooseDay(page);
   const [day, times] = [page.locator(".day-btn.is-selected"), page.locator(".slot-btn")];
-  const chosen = await day.textContent();
+  const chosen = await chosenDay(page);
   await expect(times).toHaveCount(7);
 
   // Am selben Tag passen weniger lange Termine
   await choice.getByRole("radio", { name: "60 Min." }).check();
   await expect(times).toHaveCount(5);
-  await expect(day).toHaveText(chosen!);
+  await expect(day).toHaveAccessibleName(new RegExp(`^${chosen}`));
   await times.last().click();
   await expect(page.locator(".booking-stub")).toContainText("60 Minuten");
   await fillContact(page, "Erika Beispiel", world.address("erika"));
@@ -37,7 +37,7 @@ test("Kunden wählen selbst, wie lang der Termin wird", async ({ page, world }) 
   await page.goto(`/${world.org.slug}/${type.slug}?duration=15`);
   await times.first().waitFor();
   await page.getByRole("button", { name: "Nächster Monat" }).click();
-  await page.locator(".day-btn.is-free").getByText(chosen!, { exact: true }).click();
+  await dayButton(page, chosen).click();
   await expect(times).toHaveCount(4);
   await page.goto(`/booking/${booking.manageToken}`);
   await expect(page.getByText("60 Minuten")).toBeVisible();

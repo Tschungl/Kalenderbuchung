@@ -3,7 +3,7 @@
 import type { LocationType } from "@prisma/client";
 import dynamic from "next/dynamic";
 import { Activity, Suspense, useRef, useState } from "react";
-import { OrgMark } from "@/components/BrandedPage";
+import { OrgMark } from "@/components/OrgMark";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { LinkedText } from "@/components/ui/LinkedText";
 import type { Booked } from "@/lib/bookedResult";

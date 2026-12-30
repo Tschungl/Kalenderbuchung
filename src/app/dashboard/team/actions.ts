@@ -15,6 +15,7 @@ import { take } from "@/lib/security/rateLimit";
 import { canManage, requireManager, requireMember } from "@/lib/session";
 import { maySignUp } from "@/lib/signup";
 import { slugify } from "@/lib/slug";
+import { renamed } from "@/lib/addresses";
 import { emailSchema, nameSchema } from "@/lib/validation";
 import { auth } from "@/auth";
 
@@ -131,10 +132,10 @@ export const updateOrganization = formAction(async (formData: FormData) => {
   const { org } = await requireManager();
   const data = OrgSettings.parse(Object.fromEntries(formData));
   let slug = slugify(data.slug);
-  if (slug !== org.slug) slug = await uniqueOrgSlug(slug);
+  if (slug !== org.slug) slug = await uniqueOrgSlug(slug, org.id);
   await db.organization.update({
     where: { id: org.id },
-    data: { name: data.name, slug },
+    data: { name: data.name, ...renamed(org, slug) },
   });
   revalidatePath("/dashboard", "layout");
 });

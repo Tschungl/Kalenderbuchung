@@ -104,7 +104,7 @@ export function EventTypeForm({
               }}
             />
           </div>
-          {et.slug && <p className="hint">Wenn du die Adresse änderst, funktionieren schon verschickte Links nicht mehr.</p>}
+          {et.slug && <p className="hint">Links mit einer früheren Adresse führen weiter hierher.</p>}
         </div>
         <div>
           <label className="label" htmlFor="language">Sprache für Kunden</label>

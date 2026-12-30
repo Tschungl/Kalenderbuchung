@@ -62,8 +62,8 @@ describe("Vorlage .env.example", () => {
     const used = new Set(
       globSync("src/**/*.{ts,tsx}").filter((file) => !file.includes(".test.")).flatMap((file) => [...readFileSync(file, "utf8").matchAll(/\b(?:process\.env|env)\.([A-Z][A-Z_]+)|\b([A-Z][A-Z_]+): \w+[^}]*\} = process\.env/g)].map((m) => m[1] ?? m[2])),
     );
-    // Setzen Next.js oder docker-compose.yml selbst, AUTH_URL ist nur noch für ältere Installationen da
-    for (const own of ["NODE_ENV", "NEXT_RUNTIME", "BACKUP_DIR", "AUTH_URL"]) used.delete(own);
+    // Setzen Next.js, das Dockerfile oder docker-compose.yml selbst, AUTH_URL ist nur noch für ältere Installationen da
+    for (const own of ["NODE_ENV", "NEXT_RUNTIME", "APP_VERSION", "BACKUP_DIR", "AUTH_URL"]) used.delete(own);
     expect([...used].filter((name) => !(name in template)).sort()).toEqual([]);
   });
 });

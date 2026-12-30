@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { Fact, Facts } from "@/components/Facts";
 import { RequestAnswer } from "@/components/RequestAnswer";
 import { minutesOf } from "@/lib/bookable";
 import type { BookingDetails } from "@/lib/bookingEffects";
@@ -42,7 +43,7 @@ async function OpenRequest({ request }: { request: BookingDetails }) {
           {customer.name} möchte „{et.title}“ {original ? "auf eine andere Zeit verschieben" : "buchen"}.
         </p>
       </div>
-      <dl className="grid gap-x-6 gap-y-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-[auto_minmax(0,1fr)]">
+      <Facts>
         <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(request.startTime, host.timeZone)}</span></Fact>
         <Fact label="Dauer">{minutesOf(request)} Minuten</Fact>
         {place && <Fact label="Ort">{place}</Fact>}
@@ -51,17 +52,8 @@ async function OpenRequest({ request }: { request: BookingDetails }) {
         {guests.length > 0 && <Fact label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Fact>}
         {request.notes && <Fact label="Anliegen">{request.notes}</Fact>}
         {answersBesides(customer.phone, readAnswers(request.intakeAnswers)).map((a) => <Fact key={a.questionId} label={a.question}>{a.answer}</Fact>)}
-      </dl>
+      </Facts>
       <RequestAnswer request={request} customer={customer.name} timeZone={host.timeZone} />
-    </>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted max-sm:-mb-2.5">{label}</dt>
-      <dd className="whitespace-pre-line">{children}</dd>
     </>
   );
 }

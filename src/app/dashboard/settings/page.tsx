@@ -50,7 +50,7 @@ export default async function SettingsPage() {
                 <span className="[overflow-wrap:anywhere]">{appUrl().replace(/^https?:\/\//, "")}/</span>
                 <input className="input min-w-40 flex-1" id="slug" name="slug" defaultValue={org.slug} minLength={2} maxLength={40} required />
               </div>
-              <p className="hint">Wenn du die Adresse änderst, funktionieren schon verschickte Links nicht mehr.</p>
+              <p className="hint">Links mit einer früheren Adresse führen weiter hierher.</p>
             </div>
             {manager && <SubmitButton busy="Wird gespeichert…">Speichern</SubmitButton>}
           </fieldset>

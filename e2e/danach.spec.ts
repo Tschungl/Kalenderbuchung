@@ -137,7 +137,7 @@ test("Wer nicht erschienen ist, lässt sich vermerken und wieder zurücknehmen",
   await world.runBackground();
   expect(await world.mails(email)).toHaveLength(1);
 
-  await page.getByRole("button", { name: /Details/ }).or(page.locator("summary", { hasText: "Details" })).first().click();
+  await page.getByRole("link", { name: "erika", exact: true }).click();
   await page.getByRole("link", { name: "Alle Termine mit erika" }).click();
   await expect(page.getByText("Einmal nicht erschienen")).toBeVisible();
   await page.goto("/dashboard/statistik");

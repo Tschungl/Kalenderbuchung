@@ -107,7 +107,7 @@ export default async function TeamPage() {
                   <Link href="/dashboard/availability#kalender" className="link mt-1.5 inline-block text-xs">Kalender prüfen</Link>
                 )}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 max-sm:w-full max-sm:pl-14">
                 {editable ? (
                   <RoleSelect membershipId={m.id} name={name} role={m.role} mayGrantOwner={me.role === "OWNER"} />
                 ) : (

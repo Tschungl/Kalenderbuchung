@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { BrandedPage, OrgMark } from "@/components/BrandedPage";
+import { BrandedPage } from "@/components/BrandedPage";
+import { OrgMark } from "@/components/OrgMark";
 import { NegotiationChat } from "@/components/NegotiationChat";
 import { db } from "@/lib/db";
 import type { TranscriptEntry } from "@/lib/negotiation/agent";

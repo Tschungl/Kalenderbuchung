@@ -1,3 +1,4 @@
+import { knownAs } from "@/lib/addresses";
 import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { DEFAULT_WEEKLY } from "@/lib/availability";
@@ -7,10 +8,14 @@ import { slugify } from "@/lib/slug";
 /** Pfade, die nicht als Organisations-Slug vergeben werden dürfen. */
 const RESERVED = new Set(["api", "dashboard", "booking", "login", "invite", "onboarding", "verhandlung", "_next", "favicon.ico", "admin", "embed", "embed.js", "site", "robots.txt"]);
 
-export async function uniqueOrgSlug(base: string): Promise<string> {
+/**
+ * Eine freie Adresse. Auch die früheren einer anderen Organisation sind vergeben, sonst landeten deren Kunden bei jemand anderem.
+ * `ownId`: Die eigenen früheren gehen.
+ */
+export async function uniqueOrgSlug(base: string, ownId?: string): Promise<string> {
   const root = slugify(base);
   let candidate = RESERVED.has(root) ? `${root}-team` : root;
-  for (let i = 2; await db.organization.findUnique({ where: { slug: candidate } }); i++) {
+  for (let i = 2; await db.organization.findFirst({ where: { ...knownAs(candidate), id: { not: ownId } }, select: { id: true } }); i++) {
     candidate = `${root}-${i}`;
   }
   return candidate;

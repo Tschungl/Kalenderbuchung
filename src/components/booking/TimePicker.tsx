@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { addMonths, endOfMonth, formatDay, groupByDay, monthOf } from "@/lib/calendarGrid";
+import { addMonths, endOfDay, formatDay, groupByDay, monthAfter, monthOf, monthView } from "@/lib/calendarGrid";
 import type { StartTimes } from "@/lib/slots";
 import { dayInZone } from "@/lib/zone";
 import { MonthCalendar } from "./MonthCalendar";
@@ -63,6 +63,8 @@ export function TimePicker({
 
   const timeZone = zone ?? chosenZone ?? ownZone;
   const firstMonth = (now: number) => monthOf(dayInZone(Math.max(now, period?.from ?? 0), timeZone));
+  /** Bis hierhin muss alles geladen sein, um einen Monat zu zeigen */
+  const endOfView = (shown: string, now: number) => Math.min(endOfDay(monthView(shown, dayInZone(now, timeZone)).at(-1)!), lastBookable(now));
   const lastBookable = (now: number) => (period ? period.until - 1 : now + maxDaysAhead * DAY_MS);
   const { times, coveredTo, loadedAt, failed, reload } = useStartTimes({
     query,
@@ -70,7 +72,7 @@ export function TimePicker({
     now: rendered.now,
     firstBookable: period?.from,
     // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
-    neededUntil: (now) => Math.min(endOfMonth(addMonths(month ?? firstMonth(now), 1)), lastBookable(now)),
+    neededUntil: (now) => endOfView(monthAfter(month ?? firstMonth(now), dayInZone(now, timeZone)), now),
     reloadSignal,
   });
 
@@ -84,9 +86,16 @@ export function TimePicker({
   const days = [...byDay.keys()];
   // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
   const shownMonth = month ?? (days.length ? monthOf(days[0]) : startMonth);
-  const monthLoaded = coveredTo >= Math.min(endOfMonth(shownMonth), lastBookable(loadedAt));
-  const shownDay = day && byDay.has(day) && monthOf(day) === shownMonth ? day : days.find((d) => monthOf(d) === shownMonth);
-  const nextFree = days.find((d) => monthOf(d) > shownMonth);
+  const view = monthView(shownMonth, today);
+  const following = monthAfter(shownMonth, today);
+  const monthLoaded = coveredTo >= endOfView(shownMonth, loadedAt);
+  const shownDay = day && byDay.has(day) && view.includes(day) ? day : days.find((d) => view.includes(d));
+  const nextFree = days.find((d) => d > view.at(-1)!);
+
+  function turnTo(other: string) {
+    setMonth(other);
+    setDay(null);
+  }
 
   function pickDay(d: string) {
     setDay(d);
@@ -101,16 +110,13 @@ export function TimePicker({
         <>
           <MonthCalendar
             month={shownMonth}
+            days={view}
             today={today}
             freeDays={byDay}
             selectedDay={shownDay}
             loading={!monthLoaded && !failed}
-            canGoBack={shownMonth > startMonth}
-            canGoForward={shownMonth < lastMonth}
-            onMonth={(delta) => {
-              setMonth(addMonths(shownMonth, delta));
-              setDay(null);
-            }}
+            onBack={shownMonth > startMonth ? () => turnTo(addMonths(shownMonth, -1)) : undefined}
+            onForward={following <= lastMonth ? () => turnTo(following) : undefined}
             onDay={pickDay}
           />
           {!zone && <TimeZoneSelect value={timeZone} now={loadedAt} onChange={setChosenZone} />}

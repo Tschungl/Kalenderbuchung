@@ -24,6 +24,9 @@ const MORE: Item[] = [
   { href: "/dashboard/settings", label: "Einstellungen", icon: "settings" },
 ];
 
+/** Nur für die Person, die den Server betreibt */
+const OPERATOR: Item = { href: "/dashboard/betrieb", label: "Betrieb", icon: "server" };
+
 /** Seiten, die zu einem Menüpunkt gehören, obwohl ihre Adresse anders beginnt */
 const ALSO: Record<string, string> = { "/dashboard": "/dashboard/event-types", "/dashboard/availability": "/dashboard/abwesenheit" };
 const isActive = (pathname: string, href: string) =>
@@ -31,6 +34,7 @@ const isActive = (pathname: string, href: string) =>
 
 /** Offene Anfragen, die auf die angemeldete Person warten */
 type Requests = { requests: number };
+type Props = Requests & { operator: boolean };
 const hasRequests = (href: string, requests: number) => href === "/dashboard/bookings" && requests > 0;
 
 function Count({ requests, className }: Requests & { className: string }) {
@@ -43,11 +47,11 @@ function Count({ requests, className }: Requests & { className: string }) {
 }
 
 /** Seitenleiste auf großen Bildschirmen */
-export function NavLinks({ requests }: Requests) {
+export function NavLinks({ requests, operator }: Props) {
   const pathname = usePathname();
   return (
     <ul className="flex flex-col gap-1">
-      {[...DAILY, ...MORE].map(({ href, label, icon }) => {
+      {[...DAILY, ...MORE, ...(operator ? [OPERATOR] : [])].map(({ href, label, icon }) => {
         const active = isActive(pathname, href);
         return (
           <li key={href}>
@@ -70,13 +74,14 @@ export function NavLinks({ requests }: Requests) {
 }
 
 /** Leiste am unteren Rand auf dem Handy. Alles Seltenere steht unter „Mehr“, zusammen mit `children`. */
-export function MobileNav({ requests, children }: Requests & { children: React.ReactNode }) {
+export function MobileNav({ requests, operator, children }: Props & { children: React.ReactNode }) {
   const pathname = usePathname();
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (sheet.current?.matches(":popover-open")) sheet.current.hidePopover();
   }, [pathname]);
-  const inMore = MORE.some((item) => isActive(pathname, item.href));
+  const more = operator ? [...MORE, OPERATOR] : MORE;
+  const inMore = more.some((item) => isActive(pathname, item.href));
   const tab = (active: boolean) =>
     `relative flex w-full flex-col items-center gap-0.5 px-1 pb-2 pt-2 text-[0.6875rem] font-semibold ${active ? "text-accent-text" : "text-muted"}`;
   const mark = (active: boolean) => `grid h-7 w-14 place-items-center rounded-full transition-colors ${active ? "bg-accent-wash" : ""}`;
@@ -104,7 +109,7 @@ export function MobileNav({ requests, children }: Requests & { children: React.R
       </ul>
       <div ref={sheet} id="mehr" popover="auto" className="sheet">
         <ul className="grid grid-cols-2 gap-1">
-          {MORE.map(({ href, label, icon }) => {
+          {more.map(({ href, label, icon }) => {
             const active = isActive(pathname, href);
             return (
               <li key={href}>

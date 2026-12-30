@@ -8,6 +8,7 @@ import { Logo } from "@/components/ui/Logo";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { openRequests } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
+import { isOperator } from "@/lib/operator";
 import { requireMember } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 import { switchOrganization } from "./team/actions";
@@ -27,6 +28,7 @@ export const viewport: Viewport = { ...APP_VIEWPORT, viewportFit: "cover" };
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, org, memberships } = await requireMember();
   const requests = await db.booking.count({ where: openRequests({ organizationId: org.id, onlyHost: user.id }) });
+  const operator = isOperator(user);
   // Öffnet einen neuen Tab, deshalb kein <Link>: Der würde die Seite hier umsonst im Voraus laden
   const bookingPage = `/${org.slug}`;
   const profile = (
@@ -72,7 +74,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </a>
         </div>
         <nav aria-label="Hauptmenü" className="hidden flex-1 overflow-y-auto px-3 py-3 lg:block">
-          <NavLinks requests={requests} />
+          <NavLinks requests={requests} operator={operator} />
         </nav>
         <div className="hidden space-y-3 border-t border-line p-4 lg:block">
           <a href={bookingPage} target="_blank" className="btn-secondary w-full">
@@ -84,7 +86,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </header>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-8 lg:py-10">{children}</main>
       <nav aria-label="Hauptmenü" className="tab-bar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden">
-        <MobileNav requests={requests}>{profile}</MobileNav>
+        <MobileNav requests={requests} operator={operator}>{profile}</MobileNav>
       </nav>
     </div>
   );
