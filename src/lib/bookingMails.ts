@@ -12,6 +12,7 @@ import { forTeam, renderMail, type AddressedMail, type MailBrand, type MailConte
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
 import { seatsText } from "@/lib/seats";
+import { withCompany } from "@/lib/subject";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
 import { lacksLink } from "@/lib/videoLink";
 
@@ -22,6 +23,7 @@ export type MailBooking = {
   groupId: string | null;
   calendarUid: string | null;
   manageToken: string;
+  enteredById?: string | null;
   /** Link für Gastgeber, um eine Anfrage zu beantworten */
   approvalToken: string | null;
   startTime: Date;
@@ -35,7 +37,7 @@ export type MailBooking = {
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
   eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationType: LocationType; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
-  organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
+  organization: MailBrand & { companyName: string | null; slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
   attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; company: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
@@ -370,7 +372,7 @@ function seriesForHost(bookings: MailBooking[], event: SeriesEvent, host: MailHo
   const count = bookings.length === 1 ? "einen Termin" : `${bookings.length} Termine`;
   const { person, wishes } = aboutCustomer(first, customer);
   return {
-    subject: `${over ? "Abgesagt" : "Neue Termine"}: ${title} mit ${customer.name}, ${bookings.length} ${bookings.length === 1 ? "Termin" : "Termine"} ab ${formatDate(first.startTime, host.timeZone)}`,
+    subject: `${over ? "Abgesagt" : "Neue Termine"}: ${title} mit ${withCompany(customer)}, ${bookings.length} ${bookings.length === 1 ? "Termin" : "Termine"} ab ${formatDate(first.startTime, host.timeZone)}`,
     title: over ? "Eine Serie wurde abgesagt" : "Neue Termine für dich",
     greeting: HOST.hello(host.name ?? undefined),
     paragraphs: [over ? `${event.by.name} hat ${count} „${title}“ mit ${customer.name} abgesagt:` : `${event.by.name} hat ${count} „${title}“ mit ${customer.name} für dich eingetragen. Im Kalender stehen sie schon:`],
@@ -416,7 +418,7 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
   const action = inDashboard(b);
   const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };
   const { name } = customer;
-  const what = everyone ? title : `${title} mit ${name}`;
+  const what = everyone ? title : `${title} mit ${withCompany(customer)}`;
   const appointment = everyone ? `den Gruppentermin „${title}“` : `den Termin „${title}“ mit ${name}`;
   switch (event.type) {
     case "requested":

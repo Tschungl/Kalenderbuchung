@@ -39,7 +39,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   await expect(status(page)).toContainText(`${time} UTC`);
   await expect(status(page)).toContainText("Ohne E-Mail-Adresse geht keine Nachricht raus.");
   const [entry] = await world.calendar(anna);
-  expect(entry).toMatchObject({ summary: "Beratung: Karla Kunde" });
+  expect(entry).toMatchObject({ summary: `Beratung: ${world.org.name} und Kunde & Co. (Karla Kunde)` });
   expect(entry.attendees ?? []).toEqual([]);
 
   const row = page.getByRole("button", { name: /Weitere Aktionen: Beratung mit Karla Kunde/ });

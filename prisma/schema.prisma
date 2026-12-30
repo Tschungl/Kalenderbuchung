@@ -15,6 +15,8 @@ datasource db {
 model Organization {
   id           String       @id @default(cuid())
   name         String
+  // Eigene Firma im Betreff von Terminen, null = der Name (siehe src/lib/subject.ts)
+  companyName  String?
   slug         String       @unique
   // Frühere Adressen. Links darauf führen weiter hierher, und niemand sonst bekommt sie (siehe src/lib/addresses.ts)
   oldSlugs     String[]     @default([])

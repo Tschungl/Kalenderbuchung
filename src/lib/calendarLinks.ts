@@ -1,6 +1,7 @@
 /** Termin in den eigenen Kalender eintragen: Links für Google und Outlook, Datei für alle anderen. */
 import type { Language } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
+import { appointmentSubject } from "@/lib/subject";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
@@ -15,7 +16,9 @@ type BookedEntry = {
   calendarUid: string | null;
   language: Language;
   eventType: { title: string; locationValue: string | null; customerNote: string | null };
-  organization: { name: string; salutation: string };
+  enteredById?: string | null;
+  organization: { name: string; companyName: string | null; salutation: string };
+  attendees: { name: string; company: string | null; isGuest: boolean }[];
 };
 type Entry = { title: string; start: Date; end: Date; place: string; details: string; uid: string };
 
@@ -29,7 +32,8 @@ const shortened = (text: string, max: number) => (text.length > max ? `${text.sl
 type For = { forGuest?: boolean };
 
 const entryOf = (b: BookedEntry, { maxHints = Infinity, forGuest = false }: For & { maxHints?: number } = {}): Entry => ({
-  title: `${b.eventType.title} (${b.organization.name})`,
+  // Derselbe Betreff wie in der Einladung
+  title: appointmentSubject(b),
   start: b.startTime,
   end: b.endTime,
   place: b.meetingUrl ?? b.eventType.locationValue ?? "",
