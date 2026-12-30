@@ -9,6 +9,7 @@ import { useEmailQuestion } from "@/components/booking/useEmailQuestion";
 import { useTexts } from "@/components/booking/VoiceProvider";
 import { useEarlyInput } from "@/components/ui/useEarlyInput";
 import type { Booked } from "@/lib/bookedResult";
+import { MAX_SUGGESTIONS } from "@/lib/negotiation/rules";
 
 type Entry = {
   role: "customer" | "assistant" | "system";
@@ -41,6 +42,8 @@ export function NegotiationChat(props: Props) {
   const [contact, setContact] = useState(() => ({ ...(mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }), company: "", followUpAllowed: false }));
   const emailQuestion = useEmailQuestion((email) => setContact({ ...contact, email }));
   const [input, setInput] = useState("");
+  /** Der Kunde wählt gerade mehrere Zeiten aus, unter denen sich der Gastgeber eine aussucht. null = Ein Klick nimmt die Zeit. */
+  const [picked, setPicked] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -57,6 +60,7 @@ export function NegotiationChat(props: Props) {
     setBusy(true);
     setError(null);
     setInput("");
+    setPicked(null);
     const before = transcript;
     if (text) setTranscript([...before, { role: "customer", text, at: new Date().toISOString() }]);
     const res =
@@ -89,13 +93,18 @@ export function NegotiationChat(props: Props) {
     else props.onBooked(data.booked);
   }
 
+  function choose(time: string) {
+    if (!picked) void send(tx.iTake(time));
+    else setPicked(picked.includes(time) ? picked.filter((p) => p !== time) : [...picked, time]);
+  }
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mode !== "resume" && !token && emailQuestion.asks(contact.email)) return;
     if (input.trim() || (mode === "intake" && !token)) void send(input.trim());
   };
   const problem = error && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{error}</p>;
-  const mustWait = asRequest && <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">{tx.confirmedByHost}. {tx.waitForConfirmation}</p>;
+  const mustWait = asRequest && <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">{tx.confirmedByHost}. {tx.waitForConfirmation} {tx.upToThreeTimes}</p>;
   // Wer mit einer KI schreibt, muss das von Anfang an wissen (Art. 50 KI-Verordnung)
   const notes = (
     <div className="space-y-1 text-xs text-muted">
@@ -169,10 +178,21 @@ export function NegotiationChat(props: Props) {
               {e.proposals && e === lastAssistant && !closed && (
                 <span className="mt-3 flex flex-wrap gap-2">
                   {e.proposals.map((p) => (
-                    <button key={p.start} type="button" disabled={busy} className="btn-secondary btn-sm" onClick={() => send(tx.iTake(p.label))}>
+                    <button
+                      key={p.start} type="button" className={`${picked?.includes(p.label) ? "btn" : "btn-secondary"} btn-sm`} aria-pressed={picked ? picked.includes(p.label) : undefined}
+                      disabled={busy || (!!picked && picked.length >= MAX_SUGGESTIONS && !picked.includes(p.label))} onClick={() => choose(p.label)}
+                    >
                       {p.label}
                     </button>
                   ))}
+                  {asRequest && e.proposals.length > 1 && (
+                    <span className="flex w-full flex-wrap items-center gap-3 pt-1">
+                      {picked && (
+                        <button type="button" className="btn btn-sm" disabled={busy || picked.length < 2} onClick={() => send(tx.iSuggest(picked.join("; ")))}>{tx.suggestThese(picked.length)}</button>
+                      )}
+                      <button type="button" className="link text-sm" disabled={busy} onClick={() => setPicked(picked ? null : [])}>{picked ? tx.suggestOne : tx.suggestSeveral}</button>
+                    </span>
+                  )}
                 </span>
               )}
             </div>

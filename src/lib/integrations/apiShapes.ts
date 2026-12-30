@@ -158,7 +158,8 @@ export const MovedShape = z.object({
 });
 export const ApprovalShape = z.object({
   eventTypeId: z.string(),
-  start: instant("Gewünschter Beginn"),
+  start: instant("Gewünschter Beginn, bei mehreren Vorschlägen der früheste"),
+  starts: z.array(instant("Vorgeschlagener Beginn")).describe("Alle Zeiten, unter denen der Gastgeber wählen kann"),
   reason: z.string().describe("Warum der Kunde diese Zeit braucht"),
   customer: z.object({ name: z.string(), email: z.string(), company: z.string().nullable() }),
 });

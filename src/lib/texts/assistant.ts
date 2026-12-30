@@ -9,6 +9,7 @@ const SIE = {
   /** Notizen im Gespräch, nachdem der Gastgeber über eine Zeit entschieden hat */
   timeApproved: (when: string) => `Der Gastgeber hat ${when} freigegeben. Der Termin ist gebucht.`,
   timeDeclined: (when: string) => `Die Zeit ${when} ist leider nicht möglich.`,
+  timesDeclined: (times: string) => `Diese Zeiten sind leider nicht möglich: ${times}.`,
 };
 
 type AssistantTexts = typeof SIE;
@@ -28,6 +29,7 @@ const EN: AssistantTexts = {
   refusal: "I’m afraid I can’t help with that. I’m happy to help you find a suitable time, though.",
   timeApproved: (when) => `The host has approved ${when}. The appointment is booked.`,
   timeDeclined: (when) => `Unfortunately, ${when} is not possible.`,
+  timesDeclined: (times) => `Unfortunately, these times are not possible: ${times}.`,
 };
 
 const TEXTS: Record<Voice, AssistantTexts> = { SIE, DU, EN };

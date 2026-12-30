@@ -27,14 +27,25 @@ async function addSystemNote(negotiationId: string, transcript: unknown, text: s
 }
 
 /** Ergebnis einer Freigabe. Die Seite zeigt dazu einen festen Text, nie Text aus der Adresszeile. */
-export type ApprovalResult = "gebucht" | "abgelehnt" | "belegt" | "erledigt";
+export type ApprovalResult = "gebucht" | "abgelehnt" | "belegt" | "vergeben" | "erledigt";
 
-/** Gastgeber gibt eine Ausnahmezeit frei oder lehnt sie ab. `by` fehlt, wenn niemand angemeldet ist. */
-export async function decideApproval(approvalToken: string, approve: boolean, by?: Actor): Promise<ApprovalResult> {
+/** Zeiten, unter denen der Gastgeber wählen kann */
+export const suggestedStarts = (neg: { pendingStart: Date | null; pendingStarts: Date[] }) =>
+  neg.pendingStarts.length ? neg.pendingStarts : neg.pendingStart ? [neg.pendingStart] : [];
+
+/**
+ * Gastgeber gibt eine Zeit frei oder lehnt ab. `by` fehlt, wenn niemand angemeldet ist. `chosen` ist die Zeit, die er
+ * sich unter mehreren ausgesucht hat. Ist sie inzwischen belegt, kann er noch eine der anderen nehmen („vergeben“).
+ */
+export async function decideApproval(approvalToken: string, approve: boolean, by?: Actor, chosen?: Date): Promise<ApprovalResult> {
   const neg = await db.negotiation.findUnique({ where: { approvalToken } });
   if (!neg || neg.status !== "AWAITING_APPROVAL" || !neg.pendingStart) {
     return "erledigt";
   }
+  const starts = suggestedStarts(neg);
+  const start = chosen ? starts.find((s) => s.getTime() === chosen.getTime()) : starts[0];
+  if (!start) return "erledigt";
+  const several = starts.length > 1;
   const found = await loadEventTypeById(neg.eventTypeId);
   if (!found) return "erledigt";
   // Zugestimmt wird der angefragten Länge, auch wenn sie sonst niemand mehr wählen kann
@@ -47,7 +58,7 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
   if (!claimed.count) return "erledigt";
   const voice = voiceOf(neg.language, et.organization.salutation);
   const tx = mailTexts(voice);
-  const when = formatDateTime(neg.pendingStart, neg.timeZone, tx.locale);
+  const label = (time: Date) => formatDateTime(time, neg.timeZone, tx.locale);
 
   if (approve) {
     try {
@@ -58,7 +69,7 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
       const booking = await createBooking(
         et,
         {
-          start: neg.pendingStart,
+          start,
           name: neg.customerName,
           email: neg.customerEmail,
           company: neg.customerCompany,
@@ -80,8 +91,8 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
         where: { id: neg.id },
         data: { status: "BOOKED", bookingId: booking.id },
       });
-      await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(when));
-      await noteBooking(booking, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} freigegeben`);
+      await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(label(start)));
+      await noteBooking(booking, by, `hat die ${several ? "vorgeschlagene Zeit" : "Ausnahmezeit"} am ${at(start)} freigegeben`);
       return "gebucht";
     } catch (err) {
       if (!(err instanceof CustomerError)) {
@@ -89,27 +100,33 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
         await db.negotiation.update({ where: { id: neg.id }, data: { approvalToken } });
         throw err;
       }
+      const others = starts.filter((s) => s !== start && s > new Date());
+      if (others.length) {
+        await db.negotiation.update({ where: { id: neg.id }, data: { approvalToken, pendingStart: others[0], pendingStarts: others } });
+        return "vergeben";
+      }
       // Zeit inzwischen belegt: der Kunde bekommt dieselbe Nachricht wie bei einer Ablehnung
     }
   }
 
   await db.negotiation.update({
     where: { id: neg.id },
-    data: { status: "DECLINED", pendingStart: null },
+    data: { status: "DECLINED", pendingStart: null, pendingStarts: [] },
   });
-  await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeDeclined(when));
+  await addSystemNote(neg.id, neg.transcript, several ? assistantTexts(voice).timesDeclined(starts.map(label).join("; ")) : assistantTexts(voice).timeDeclined(label(start)));
+  const declined = several ? tx.timesDeclined : { ...tx.timeDeclined, subject: tx.timeDeclined.subject(label(start)) };
   const mail = renderMail(
     {
       lang: langOf(voice),
-      subject: tx.timeDeclined.subject(when),
-      title: tx.timeDeclined.title,
+      subject: declined.subject,
+      title: declined.title,
       greeting: tx.hello(neg.customerName),
-      paragraphs: [tx.requestedTimeDeclined(et.title, when)],
+      paragraphs: [several ? tx.requestedTimesDeclined(et.title, starts.map(label).join("; ")) : tx.requestedTimeDeclined(et.title, label(start))],
       action: { label: tx.timeDeclined.again, href: `${appUrl()}/verhandlung/${neg.token}` },
     },
     et.organization,
   );
   await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, replyTo: et.hosts[0]?.user.email ?? undefined, ...mail } }]);
-  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} abgelehnt`);
+  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, several ? `hat die vorgeschlagenen Zeiten von ${neg.customerName} abgelehnt` : `hat die Ausnahmezeit am ${at(start)} abgelehnt`);
   return approve ? "belegt" : "abgelehnt";
 }

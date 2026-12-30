@@ -186,7 +186,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
 
       vi.mocked(sendMail).mockClear();
       const { id } = await talk();
-      create.mockResolvedValueOnce(toolUse("w4", "request_host_approval", { start: `${monday} 18:00`, reason: "Geht nur abends" })).mockResolvedValueOnce(text("Ich habe gefragt."));
+      create.mockResolvedValueOnce(toolUse("w4", "request_host_approval", { starts: [`${monday} 18:00`], reason: "Geht nur abends" })).mockResolvedValueOnce(text("Ich habe gefragt."));
       expect((await runNegotiationTurn(id, "Abends?")).status).toBe("AWAITING_APPROVAL");
       const asked = vi.mocked(sendMail).mock.calls.map(([to]) => to);
       expect(asked).toEqual([other.email]);
@@ -296,7 +296,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
       .mockResolvedValueOnce(toolUse("t5", "book_time", { start }))
       .mockImplementationOnce(async ({ messages }) => {
         bookResult = messages.at(-1).content[0].content;
-        return toolUse("t6", "request_host_approval", { start, reason: "Nur abends Zeit" });
+        return toolUse("t6", "request_host_approval", { starts: [start], reason: "Nur abends Zeit" });
       })
       .mockRejectedValueOnce(new Error("Ausfall nach der Anfrage"));
 
@@ -382,8 +382,33 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(asked).toMatchObject({ status: "BOOKED", booked: { pending: true } });
     expect(await db.booking.findUniqueOrThrow({ where: { id: asked.booked!.id } })).toMatchObject({ status: "PENDING", meetingUrl: null });
 
-    // Hat der Gastgeber die Zeit schon freigegeben, muss er nicht noch einmal zustimmen
+    // Mehrere Vorschläge: Der Gastgeber sucht sich einen aus. Ist er belegt, bleiben die anderen.
     const { decideApproval } = await import("./approval");
+    let tooMany: unknown;
+    create
+      .mockResolvedValueOnce(toolUse("t9", "request_host_approval", { starts: ["09:00", "13:00", "14:00", "15:00"].map((t) => `${monday} ${t}`), reason: "" }))
+      .mockImplementationOnce(async ({ messages }) => {
+        tooMany = lastResult(messages);
+        return toolUse("t10", "request_host_approval", { starts: [`${monday} 15:00`, `${monday} 09:00`, `${monday} 17:00`], reason: "" });
+      })
+      .mockResolvedValueOnce(text("Ich habe gefragt."));
+    const several = await start();
+    expect((await runNegotiationTurn(several, "Neun, fünfzehn oder siebzehn Uhr passen.")).status).toBe("AWAITING_APPROVAL");
+    expect(tooMany).toHaveProperty("error");
+    const asking = await db.negotiation.findUniqueOrThrow({ where: { id: several } });
+    expect(asking.pendingStarts).toHaveLength(3);
+    const [nine, fifteen] = asking.pendingStarts;
+    expect(asking.pendingStart).toEqual(nine);
+    expect(await decideApproval(asking.approvalToken!, true, undefined, new Date(0))).toBe("erledigt");
+    const other = await db.booking.create({ data: { organizationId: orgId, eventTypeId, hostId: userId, startTime: nine, endTime: new Date(nine.getTime() + 3600_000) } });
+    expect(await decideApproval(asking.approvalToken!, true, undefined, nine)).toBe("vergeben");
+    expect((await db.negotiation.findUniqueOrThrow({ where: { id: several } })).pendingStarts).toEqual(asking.pendingStarts.slice(1));
+    expect(await decideApproval(asking.approvalToken!, true, undefined, fifteen)).toBe("gebucht");
+    const taken = await db.negotiation.findUniqueOrThrow({ where: { id: several } });
+    expect(await db.booking.findUniqueOrThrow({ where: { id: taken.bookingId! } })).toMatchObject({ status: "CONFIRMED", startTime: fifteen });
+    await db.booking.deleteMany({ where: { id: { in: [other.id, taken.bookingId!] } } });
+
+    // Hat der Gastgeber die Zeit schon freigegeben, muss er nicht noch einmal zustimmen
     const approvalToken = `frei-${suffix}`;
     const id = await start({ status: "AWAITING_APPROVAL", approvalToken, pendingStart: new Date(`${monday}T14:00:00Z`) });
     expect(await decideApproval(approvalToken, true)).toBe("gebucht");
