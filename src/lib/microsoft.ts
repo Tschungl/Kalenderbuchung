@@ -5,6 +5,8 @@ import { PRIMARY } from "@/lib/calendarAccounts";
 import { CalendarProblem, inDoubt } from "@/lib/calendarProblems";
 import type { CalendarInfo, CreatedEvent, EventChange, EventTime, NewEvent } from "@/lib/google";
 import { isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
+import { atMost } from "@/lib/parallel";
+import { retryAfterMs, withPatience } from "@/lib/secondTry";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
 /**
@@ -14,8 +16,8 @@ import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
  */
 export const MS_SCOPES = "openid profile email offline_access User.Read Calendars.ReadWrite";
 const GRAPH = "https://graph.microsoft.com/v1.0";
-/** Mehr gleichzeitige Anfragen an dasselbe Postfach weist Outlook ab */
-const PARALLEL = 4;
+/** Mehr gleichzeitige Anfragen an dasselbe Postfach weist Outlook ab, egal von welchem Kunden sie kommen */
+const PER_MAILBOX = 4;
 
 function tenant() {
   const m = /microsoftonline\.com\/([^/]+)\/v2\.0/.exec(process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER ?? "");
@@ -72,7 +74,15 @@ async function renew(account: Account): Promise<string> {
   return json.access_token;
 }
 
-async function graph<T>(account: Account, path: string, init: RequestInit = {}): Promise<T> {
+/** Fragt Outlook. Kommen gerade zu viele Anfragen oder gibt es eine kurze Störung, versucht sie es noch einmal. */
+function graph<T>(account: Account, path: string, init: RequestInit = {}): Promise<T> {
+  return withPatience(() => atMost(PER_MAILBOX, account.providerAccountId, () => ask<T>(account, path, init)), {
+    repeatable: init.method !== "POST",
+    setback: (err) => ({ throttled: statusOf(err) === 429, retryAfterMs: (err as { retryAfterMs?: number }).retryAfterMs }),
+  });
+}
+
+async function ask<T>(account: Account, path: string, init: RequestInit): Promise<T> {
   const res = await fetch(`${GRAPH}${path}`, {
     ...init,
     headers: {
@@ -88,7 +98,7 @@ async function graph<T>(account: Account, path: string, init: RequestInit = {}):
     const message = `Graph ${init.method ?? "GET"} ${path}: ${res.status} ${text.slice(0, 300)}`;
     // Ein nur zum Lesen freigegebener Kalender lehnt erst das Eintragen ab
     if (res.status === 401 || res.status === 403) throw new CalendarProblem(res.status === 403 && init.method ? "write" : "access", message);
-    throw Object.assign(new Error(message), { status: res.status });
+    throw Object.assign(new Error(message), { status: res.status, retryAfterMs: retryAfterMs(res.headers.get("Retry-After")) });
   }
   return (res.status === 202 || res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -124,12 +134,7 @@ type CalendarViewItem = {
 
 /** Belegt-Zeiten aus diesen Kalendern (alles außer "frei"). Mit `ignore` zählt dieser eine Termin nicht als belegt. */
 export async function getMicrosoftBusy(account: Account, calendarIds: string[], timeMin: Date, timeMax: Date, ignore?: IgnoredEvent): Promise<Interval[]> {
-  const busy: Interval[] = [];
-  for (let i = 0; i < calendarIds.length; i += PARALLEL) {
-    const views = await Promise.all(calendarIds.slice(i, i + PARALLEL).map((id) => calendarView(account, id, timeMin, timeMax, ignore)));
-    busy.push(...views.flat());
-  }
-  return busy;
+  return (await Promise.all(calendarIds.map((id) => calendarView(account, id, timeMin, timeMax, ignore)))).flat();
 }
 
 async function calendarView(account: Account, calendarId: string, timeMin: Date, timeMax: Date, ignore?: IgnoredEvent): Promise<Interval[]> {

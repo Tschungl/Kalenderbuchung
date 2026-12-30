@@ -202,7 +202,7 @@ Lässt sich ein ausgewählter Kalender nicht mehr lesen, zum Beispiel nach einem
 3. Bereiche (Scopes): `meeting:write:meeting`, `meeting:delete:meeting`, `user:read:user`.
 4. Client-ID und Secret in `.env` als `ZOOM_CLIENT_ID` und `ZOOM_CLIENT_SECRET` eintragen.
 
-Danach verbindet jeder Gastgeber sein Zoom-Konto unter Dashboard → Integrationen → Videokonferenz. Bei Meeting-Typen mit Ort „Zoom“ legt die App pro Buchung ein Zoom-Meeting an, trägt den Link in Kalender und Mails ein und löscht es bei Absage wieder. Ohne Verbindung wird der feste Zoom-Link aus der Ortsangabe des Meeting-Typs verwendet. Nimmt Zoom eine Verbindung nicht mehr an, zum Beispiel weil der Gastgeber den Zugriff dort entzogen hat, klappen Buchungen weiter wie ohne Verbindung, und er bekommt eine Mail.
+Danach verbindet jeder Gastgeber sein Zoom-Konto unter Dashboard → Integrationen → Videokonferenz. Bei Meeting-Typen mit Ort „Zoom“ legt die App pro Buchung ein Zoom-Meeting an, trägt den Link in Kalender und Mails ein und löscht es bei Absage wieder. Ohne Verbindung wird der feste Zoom-Link aus der Ortsangabe des Meeting-Typs verwendet. Legt Zoom kein Meeting an, zum Beispiel weil der Gastgeber den Zugriff dort entzogen hat, klappen Buchungen weiter wie ohne Verbindung, und er bekommt eine Mail.
 
 **Teams:** Bei Ort „Microsoft Teams“ erzeugt Outlook für Gastgeber mit Microsoft-365-Anmeldung automatisch ein Teams-Meeting. Für Gastgeber mit Google Kalender wird der feste Teams-Link aus der Ortsangabe verwendet.
 
@@ -228,6 +228,8 @@ Der Assistent handelt nur über Werkzeuge. Ob eine Zeit frei ist, ob sie eine Fr
 ## E-Mail
 
 SMTP-Zugang (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`) eintragen, z.B. von Postmark, Brevo, Mailgun oder dem eigenen Mailserver. Ohne SMTP werden Mails nur ins Log geschrieben.
+
+**Viele auf einmal:** Google und Outlook nehmen nur begrenzt viele Anfragen gleichzeitig an, Outlook zum Beispiel vier pro Postfach. Die App hält sich daran. Weist ein Anbieter trotzdem etwas ab oder ist er kurz gestört, versucht sie es innerhalb von sechs Sekunden bis zu zweimal noch einmal.
 
 **Nichts geht verloren:** Mails, Webhooks und das Löschen abgesagter Termine in Kalender und Zoom stehen in der Datenbank, bis sie geklappt haben. Fällt der Mailserver aus oder startet die App neu, versucht sie es nach 1, 5, 20 und 60 Minuten, dann nach 3, 8 und 12 Stunden noch einmal. Was danach offen bleibt oder an einer unbekannten Adresse scheitert, sehen Inhaber und Admins in der Übersicht.
 
@@ -304,6 +306,8 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/calendarHealth.ts`, `src/lib/calendarCheck.ts` | Merkt sich nicht mehr lesbare Kalender und schreibt der Person |
 | `src/lib/holidays.ts` | Gesetzliche Feiertage |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
+| `src/lib/zoom.ts`, `src/lib/conference.ts` | Zoom-Meetings und woher der Link zur Videokonferenz kommt |
+| `src/lib/secondTry.ts` | Fragt noch einmal, wenn ein Anbieter überlastet oder kurz gestört ist |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
 | `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
 | `src/lib/entry.ts` | Termine, die das Team selbst einträgt oder verschiebt |

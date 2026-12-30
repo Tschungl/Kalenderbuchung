@@ -73,6 +73,39 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect(decryptSecret(account.refresh_token)).toBe("refresh-2");
   });
 
+  describe("wenn Outlook zu viele Anfragen abweist", () => {
+    const throttled = (seconds: number) => new Response('{"error":{"code":"ApplicationThrottled"}}', { status: 429, headers: { "Retry-After": String(seconds) } });
+
+    it("fragt ein Postfach nie öfter als viermal gleichzeitig, auch wenn viele Kunden da sind", async () => {
+      let running = 0;
+      let most = 0;
+      calls = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (url.includes("/token")) return newToken[1]();
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return --running >= 4 ? throttled(1) : Response.json({ value: [{ showAs: "busy", ...from9to10 }] });
+      });
+      const customers = Array.from({ length: 12 }, () => ms.getMicrosoftBusy(account, ["primary", "a", "b"], ...day));
+      expect((await Promise.all(customers)).map((busy) => busy.length)).toEqual(Array(12).fill(3));
+      expect(most).toBe(4);
+    });
+
+    it("wartet kurz und versucht es noch einmal, auch beim Eintragen", async () => {
+      const event = { summary: "Test", start: day[0], end: day[1], timeZone: "UTC", attendees: [], withMeet: false, requestId: "ab12" };
+      const replies = [() => throttled(0), () => Response.json({ id: "neu" })];
+      answer([newToken, ["/me/events", () => replies.shift()!()]]);
+      expect((await ms.createMicrosoftEvent(account, "primary", event)).eventId).toBe("neu");
+      const views = [() => new Response("", { status: 503 }), events({ showAs: "busy", ...from9to10 })];
+      answer([newToken, ["calendarView", () => views.shift()!()]]);
+      expect(await ms.getMicrosoftBusy(account, ["primary"], ...day)).toHaveLength(1);
+      // So lange wartet niemand auf eine Seite
+      answer([newToken, ["calendarView", () => throttled(30)]]);
+      await expect(ms.getMicrosoftBusy(account, ["primary"], ...day)).rejects.toThrow("429");
+      expect(calls.filter((c) => c.url.includes("calendarView"))).toHaveLength(1);
+    });
+  });
+
   it("lässt beim Verschieben den alten Termin weg", async () => {
     answer([["calendarView", events({ iCalUId: "alt", showAs: "busy", ...from9to10 }, { iCalUId: "anderer", showAs: "busy", ...from9to10 })]]);
     const ignore = { start: day[0], end: day[1], eventId: null, uid: "alt" };

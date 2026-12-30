@@ -2,6 +2,7 @@ import type { ZoomConnection } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { writePerson } from "@/lib/personalMail";
+import { retryAfterMs, withPatience } from "@/lib/secondTry";
 import { encryptSecret, readableSecret } from "@/lib/security/crypto";
 
 /**
@@ -72,6 +73,8 @@ export async function connectZoom(userId: string, code: string, base: string) {
 }
 
 export class ZoomNotConnected extends Error {
+  /** Eindeutig abgelehnt, noch einmal fragen hilft nicht */
+  readonly status = 401;
   constructor() {
     super("Zoom ist für diesen Gastgeber nicht verbunden");
   }
@@ -132,24 +135,62 @@ export async function keepZoomConnected(now = new Date()) {
   }
 }
 
+const BOOKINGS_GO_ON = "Kunden können dich weiter buchen, aber ohne neues Zoom-Meeting. Steht im Meeting-Typ ein fester Link, gilt der. Sonst schick den Link bitte selbst";
+
 const tellExpired = (userId: string) =>
   writePerson(userId, {
     subject: "Bitte prüfen: Zoom ist nicht mehr verbunden",
     title: "Zoom ist nicht mehr verbunden",
     paragraphs: [
       "Zoom nimmt die gespeicherte Anmeldung nicht mehr an, zum Beispiel weil der Zugriff dort entzogen wurde.",
-      "Kunden können dich weiter buchen, aber ohne neues Zoom-Meeting. Steht im Meeting-Typ ein fester Link, gilt der. Sonst schick den Link bitte selbst, bis du Zoom neu verbunden hast.",
+      `${BOOKINGS_GO_ON}, bis du Zoom neu verbunden hast.`,
     ],
     action: { label: "Zoom neu verbinden", href: `${appUrl()}/dashboard/integrationen` },
   });
 
-async function request(userId: string, path: string, init: RequestInit): Promise<Response> {
+type ZoomError = { status?: number; reason?: string; retryAfterMs?: number };
+const HOUR = 3_600_000;
+const told = new Map<string, number>();
+
+/** Zoom hat für einen Termin kein Meeting angelegt. Die Person erfährt das höchstens einmal pro Stunde, auch wenn es mehrere Termine trifft. */
+export async function tellZoomFailed(userId: string, err: unknown) {
+  if (err instanceof ZoomNotConnected) return; // Davon weiß sie schon
+  console.error(`[zoom] Kein Meeting für ${userId} angelegt:`, err);
+  if (Date.now() - (told.get(userId) ?? 0) < HOUR) return;
+  told.set(userId, Date.now());
+  await writePerson(userId, {
+    subject: "Bitte prüfen: Zoom-Link fehlt",
+    title: "Zoom legt gerade keine Meetings an",
+    paragraphs: ["Für einen neuen Termin mit dir ist kein Zoom-Meeting entstanden.", `${BOOKINGS_GO_ON}.`],
+    facts: [{ label: "Zoom meldet", value: (err as ZoomError).reason || "keine Antwort" }],
+    action: { label: "Buchungen ansehen", href: `${appUrl()}/dashboard/bookings` },
+  });
+}
+
+/** Fragt Zoom im Namen dieser Person. Kommen gerade zu viele Anfragen, versucht sie es noch einmal. */
+function request<T>(userId: string, method: "POST" | "DELETE", path: string, body?: object): Promise<T> {
+  return withPatience(() => ask<T>(userId, method, path, body), {
+    repeatable: method !== "POST",
+    setback: (err) => ({ throttled: (err as ZoomError).status === 429, retryAfterMs: (err as ZoomError).retryAfterMs }),
+  });
+}
+
+async function ask<T>(userId: string, method: string, path: string, body?: object): Promise<T> {
   const send = (token: string) =>
-    fetch(`${API}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
+    fetch(`${API}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
   const token = await accessToken(userId);
-  const res = await send(token);
+  let res = await send(token);
   // Wer den Zugriff bei Zoom entzieht, macht auch ein noch nicht abgelaufenes Token ungültig
-  return res.status === 401 ? send(await accessToken(userId, token)) : res;
+  if (res.status === 401) res = await send(await accessToken(userId, token));
+  const json = await res.json().catch(() => ({}));
+  if (res.ok) return json as T;
+  const error: ZoomError = { status: res.status, reason: json.message, retryAfterMs: retryAfterMs(res.headers.get("Retry-After")) };
+  throw Object.assign(new Error(`Zoom ${method} ${path}: ${json.message ?? res.status}`), error);
 }
 
 export async function hasZoom(userId: string) {
@@ -161,27 +202,26 @@ export async function createZoomMeeting(
   userId: string,
   input: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string },
 ) {
-  const res = await request(userId, "/users/me/meetings", {
-    method: "POST",
-    body: JSON.stringify({
-      topic: input.topic.slice(0, 200),
-      type: 2, // geplantes Meeting
-      start_time: input.start.toISOString().replace(/\.\d{3}Z$/, "Z"),
-      duration: input.durationMin,
-      timezone: input.timeZone,
-      agenda: input.agenda?.slice(0, 2000),
-      settings: { join_before_host: false, waiting_room: true },
-    }),
+  const made = await request<{ id?: number | string; join_url?: string }>(userId, "POST", "/users/me/meetings", {
+    topic: input.topic.slice(0, 200),
+    type: 2, // geplantes Meeting
+    start_time: input.start.toISOString().replace(/\.\d{3}Z$/, "Z"),
+    duration: input.durationMin,
+    timezone: input.timeZone,
+    agenda: input.agenda?.slice(0, 2000),
+    settings: { join_before_host: false, waiting_room: true },
   });
-  const json = (await res.json().catch(() => ({}))) as { id?: number | string; join_url?: string; message?: string };
-  if (!res.ok || !json.id || !json.join_url) throw new Error(`Zoom-Meeting konnte nicht angelegt werden: ${json.message ?? res.status}`);
-  return { meetingId: String(json.id), joinUrl: json.join_url };
+  if (!made.id || !made.join_url) throw new Error("Zoom hat keinen Link geschickt");
+  return { meetingId: String(made.id), joinUrl: made.join_url };
 }
 
 export async function deleteZoomMeeting(userId: string, meetingId: string) {
-  const res = await request(userId, `/meetings/${encodeURIComponent(meetingId)}?schedule_for_reminder=false`, { method: "DELETE" });
-  // 404: schon gelöscht
-  if (!res.ok && res.status !== 404) throw new Error(`Zoom-Meeting konnte nicht gelöscht werden: ${res.status}`);
+  try {
+    await request(userId, "DELETE", `/meetings/${encodeURIComponent(meetingId)}?schedule_for_reminder=false`);
+  } catch (err) {
+    // Schon gelöscht
+    if ((err as ZoomError).status !== 404) throw err;
+  }
 }
 
 export async function disconnectZoom(userId: string) {

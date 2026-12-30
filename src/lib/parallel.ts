@@ -16,6 +16,23 @@ export async function inTurn<T>(key: string, work: (before?: T) => Promise<T>): 
   }
 }
 
+const lanes = new Map<string, { free: number; waiting: (() => void)[] }>();
+
+/** Lässt höchstens `limit` Vorgänge mit demselben Schlüssel gleichzeitig laufen, alle weiteren warten in ihrer Reihenfolge. */
+export async function atMost<T>(limit: number, key: string, work: () => Promise<T>): Promise<T> {
+  const lane = lanes.get(key) ?? { free: limit, waiting: [] };
+  lanes.set(key, lane);
+  if (lane.free > 0) lane.free--;
+  else await new Promise<void>((ready) => lane.waiting.push(ready));
+  try {
+    return await work();
+  } finally {
+    const next = lane.waiting.shift();
+    if (next) next(); // übernimmt den Platz
+    else if (++lane.free === limit) lanes.delete(key);
+  }
+}
+
 /** Bearbeitet viele Einträge, aber höchstens `limit` gleichzeitig. Nach `until` (ms seit 1970) beginnt nichts Neues mehr. */
 export async function inParallel<T>(items: T[], limit: number, work: (item: T) => Promise<void>, until = Infinity) {
   const queue = items.values();
