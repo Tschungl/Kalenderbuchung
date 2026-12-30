@@ -14,7 +14,26 @@ const settled = (page: Page) =>
     await Promise.allSettled(ending.map((a) => a.finished));
   });
 
-/** Prüft die Seite nach WCAG 2.2 AA und darauf, dass nichts seitlich übersteht. */
+/** Texte und Karten, die näher als 8 Pixel am linken oder rechten Rand kleben. Was sich seitlich schieben lässt, darf das. */
+const atTheEdge = (page: Page) =>
+  page.evaluate(() => {
+    const scrolls = (el: Element | null): boolean => !!el && (/auto|scroll/.test(getComputedStyle(el).overflowX) || scrolls(el.parentElement));
+    const range = document.createRange();
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (node) =>
+      node.textContent!.trim() && node.parentElement!.checkVisibility() && !scrolls(node.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP);
+    const found: string[] = [];
+    while (texts.nextNode()) {
+      range.selectNodeContents(texts.currentNode);
+      // Nur für Screenreader gedachte Texte sind einen Pixel groß
+      if (texts.currentNode.parentElement!.getBoundingClientRect().width <= 1) continue;
+      const box = range.getBoundingClientRect();
+      if (box.width && (box.left < 8 || box.right > document.documentElement.clientWidth - 8)) found.push(texts.currentNode.textContent!.trim().slice(0, 60));
+    }
+    for (const card of document.querySelectorAll(".app .card")) if (card.checkVisibility() && !scrolls(card.parentElement) && card.getBoundingClientRect().left < 8) found.push("Karte");
+    return found.slice(0, 5);
+  });
+
+/** Prüft die Seite nach WCAG 2.2 AA und darauf, dass nichts seitlich übersteht oder am Rand klebt. */
 async function check(page: Page, name: string, onlyColors = false) {
   await settled(page);
   const axe = new AxeBuilder({ page });
@@ -23,6 +42,7 @@ async function check(page: Page, name: string, onlyColors = false) {
   expect.soft(found, `${name}: Barrierefreiheit`).toEqual([]);
   const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect.soft(tooWide, `${name}: seitlich scrollbar`).toBeLessThanOrEqual(0);
+  expect.soft(await atTheEdge(page), `${name}: klebt am Rand`).toEqual([]);
 }
 
 /** Alle Arten von Fragen */
@@ -80,7 +100,14 @@ async function fill(world: World) {
       },
     });
   }
-  return { type, booking, request, course, groupId };
+  const says = (role: string, text: string) => ({ role, text, at: inDays(-1, "09:30").toISOString() });
+  const customer = { organizationId: world.org.id, eventTypeId: type.id, customerName: "Paula Beispiel", customerEmail: world.address("paula"), timeZone: "Europe/Berlin" };
+  const talk = [says("customer", "Geht es auch abends?"), says("assistant", "Um 19 Uhr müsste ich nachfragen. Soll ich?"), says("customer", "Ja, gern."), says("system", "Der Gastgeber wurde gefragt.")];
+  const waiting = await db.negotiation.create({
+    data: { ...customer, status: "AWAITING_APPROVAL", approvalToken: `freigabe-${world.org.slug}`, pendingStart: inDays(6, "19:00"), pendingReason: "Arbeitet tagsüber", transcript: talk },
+  });
+  await db.negotiation.create({ data: { ...customer, status: "BOOKED", bookingId: booking.id, transcript: talk.slice(0, 3) } });
+  return { type, booking, request, course, groupId, waiting };
 }
 
 test("Kundenseiten", async ({ page, world }) => {
@@ -125,6 +152,21 @@ test("Chat mit dem Assistenten", async ({ page, world }) => {
   await page.getByRole("button", { name: "Nachricht senden" }).click();
   await expect(page.getByText("Diese Zeiten sind frei:")).toBeVisible();
   await check(page, "Gespräch");
+});
+
+test("Einladung, Einstieg und Freigabe", async ({ page, world }) => {
+  const { waiting } = await fill(world);
+  const invitation = await db.invitation.create({ data: { organizationId: world.org.id, email: world.address("neu"), role: "MEMBER", invitedById: world.hosts[0].id, expiresAt: inDays(5, "10:00") } });
+  for (const path of [`/invite/${invitation.token}`, `/verhandlung/freigabe/${waiting.approvalToken}`, "/verhandlung/freigabe/x?ergebnis=gebucht"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await check(page, path);
+  }
+  await db.membership.deleteMany({ where: { userId: world.hosts[1].id } });
+  await world.signIn(page, world.hosts[1]);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/onboarding$/);
+  await check(page, "Einstieg");
 });
 
 test.describe("Adresse ohne Seite", () => {

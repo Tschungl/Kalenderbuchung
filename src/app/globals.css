@@ -392,7 +392,7 @@
   visibility: visible;
 }
 /* Ohne Browserleiste bleibt unten Platz für den Strich zum Wischen, im Querformat an den Seiten für die Kamera */
-.app {
+.camera-gap {
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 .tab-bar {

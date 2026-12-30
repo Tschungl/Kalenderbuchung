@@ -42,7 +42,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </div>
   );
   return (
-    <div className="app lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+    <div className="app camera-gap lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <KeepFresh />
       <header className="border-line bg-surface max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r">
         <div className="flex items-center gap-3 px-4 py-3 lg:px-5 lg:pb-3 lg:pt-6">
