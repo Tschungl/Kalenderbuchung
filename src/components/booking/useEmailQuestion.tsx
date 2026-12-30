@@ -14,9 +14,13 @@ export function useEmailQuestion(setEmail: (email: string) => void) {
   /** Danach wurde schon gefragt */
   const sure = useRef("");
 
-  function answer(form: HTMLFormElement, email: string) {
-    sure.current = email;
-    flushSync(() => setEmail(email));
+  /** Ohne `email` bleibt, was im Feld steht */
+  function answer(form: HTMLFormElement, email?: string) {
+    sure.current = email ?? doubt!.typed;
+    flushSync(() => {
+      setDoubt(null);
+      if (email) setEmail(email);
+    });
     form.requestSubmit();
   }
 
@@ -29,7 +33,7 @@ export function useEmailQuestion(setEmail: (email: string) => void) {
     },
     /** Der Kunde ändert die Adresse selbst */
     drop: () => setDoubt(null),
-    question: doubt && <Question meant={doubt.meant} onYes={(form) => answer(form, doubt.meant)} onNo={(form) => answer(form, doubt.typed)} />,
+    question: doubt && <Question meant={doubt.meant} onYes={(form) => answer(form, doubt.meant)} onNo={answer} />,
   };
 }
 
@@ -39,15 +43,19 @@ const focus = (box: HTMLElement | null) => box?.focus();
 function Question({ meant, onYes, onNo }: { meant: string; onYes: (form: HTMLFormElement) => void; onNo: (form: HTMLFormElement) => void }) {
   const tx = useTexts();
   const id = useId();
+  // Wer doppelt auf den Knopf zum Absenden klickt, trifft mit dem zweiten Klick schon eine Antwort
+  const on = (send: (form: HTMLFormElement) => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (e.detail < 2) send(e.currentTarget.form!);
+  };
   // type="button": Sonst nähme die Eingabetaste in einem Feld die erste Antwort
   return (
-    <div className="rounded-xl bg-warn-wash p-4" role="group" aria-labelledby={id} tabIndex={-1} ref={focus}>
+    <div className="max-w-md rounded-xl bg-warn-wash p-4" role="group" aria-labelledby={id} tabIndex={-1} ref={focus}>
       <p id={id}>
         {tx.didYouMean} <strong className="block break-all">{meant}</strong>
       </p>
       <div className="mt-4 grid gap-2">
-        <button type="button" className="btn min-h-12" onClick={(e) => onYes(e.currentTarget.form!)}>{tx.takeEmail}</button>
-        <button type="button" className="btn-secondary min-h-12" onClick={(e) => onNo(e.currentTarget.form!)}>{tx.keepEmail}</button>
+        <button type="button" className="btn min-h-12" onClick={on(onYes)}>{tx.takeEmail}</button>
+        <button type="button" className="btn-secondary min-h-12" onClick={on(onNo)}>{tx.keepEmail}</button>
       </div>
     </div>
   );

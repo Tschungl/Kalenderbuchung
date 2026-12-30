@@ -4,6 +4,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { EmailSubmitButton } from "@/components/ui/EmailSubmitButton";
 import { Icon } from "@/components/ui/Icon";
 import { Menu } from "@/components/ui/Menu";
 import { Select } from "@/components/ui/Select";
@@ -72,7 +73,7 @@ export default async function TeamPage() {
                 {me.role === "OWNER" && <option value="OWNER">{ROLE_LABEL.OWNER}</option>}
               </Select>
             </div>
-            <SubmitButton busy="Wird verschickt…">Einladung senden</SubmitButton>
+            <EmailSubmitButton busy="Wird verschickt…">Einladung senden</EmailSubmitButton>
           </div>
           <p className="hint">
             Mitglieder nehmen Termine an und pflegen ihre Verfügbarkeit. Admins verwalten zusätzlich Meeting-Typen, Team und Einstellungen.
