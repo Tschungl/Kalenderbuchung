@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { answersFrom } from "@/lib/answersFrom";
 import type { Booked } from "@/lib/bookedResult";
 import type { IntakeQuestion } from "@/lib/intake";
 import { BackButton } from "./BackButton";
 import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
-import { QuestionFields, answersFrom } from "./QuestionFields";
+import { QuestionFields } from "./QuestionFields";
 import { fromLink, usePostJson } from "./request";
 import { useTexts } from "./VoiceProvider";
 

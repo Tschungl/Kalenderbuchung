@@ -3,10 +3,11 @@ import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import type { FollowUp } from "@/lib/followUp";
-import { readAnswers } from "@/lib/intake";
+import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
+import { phoneLink } from "@/lib/phone";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
 
 /** Alles, was in Mails zu einer Buchung vorkommt */
@@ -28,7 +29,7 @@ export type MailBooking = {
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
-  attendees: { name: string; email: string; timeZone: string; isGuest: boolean }[];
+  attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
 };
 export type MailHost = { id: string; name: string | null; email: string | null; timeZone: string; notifyBookings: boolean };
 
@@ -43,12 +44,12 @@ export type BookingEvent =
   | { type: "openRequest"; previousStart?: Date }
   /** Aus der Anfrage wurde nichts */
   | { type: "declined"; closedBy: ClosedBy; by?: By; reason?: string; previousStart?: Date }
-  /** `approvedBy` ist gesetzt, wenn der Termin aus einer Anfrage entstanden ist */
-  | { type: "created"; approvedBy?: By }
+  /** `approvedBy` ist gesetzt, wenn der Termin aus einer Anfrage entstanden ist, `by`, wenn ihn jemand aus dem Team eingetragen hat */
+  | { type: "created"; approvedBy?: By; by?: Actor }
   /** Im Kalender gelöscht, auf Wunsch des Gastgebers wieder eingetragen */
   | { type: "restored" }
   /** `inCalendar`: Jemand hat ihn direkt im Kalender verschoben */
-  | { type: "rescheduled"; previousStart: Date; approvedBy?: By; inCalendar?: boolean }
+  | { type: "rescheduled"; previousStart: Date; approvedBy?: By; by?: Actor; inCalendar?: boolean }
   /** Jemand anderes aus dem Team übernimmt. `note` ist nur für diese Person gedacht. */
   | { type: "handedOver"; from: MailHost; by: Actor; note?: string; newVideoLink: boolean }
   /** `by` fehlt, wenn der Kunde selbst abgesagt hat */
@@ -62,7 +63,7 @@ type RequestEvent = Extract<BookingEvent, { type: "requested" | "openRequest" | 
 const isRequest = (event: BookingEvent): event is RequestEvent => event.type === "requested" || event.type === "openRequest" || event.type === "declined";
 
 /** Wer etwas selbst getan hat, braucht darüber keine Mail */
-const doneBy = (event: BookingEvent) => ("approvedBy" in event ? event.approvedBy : "by" in event ? event.by : undefined)?.userId;
+const doneBy = (event: BookingEvent) => (("by" in event && event.by) || ("approvedBy" in event && event.approvedBy) || undefined)?.userId;
 
 /** Mails zu einem Ereignis an Kunde, mitgebuchte Gäste und Gastgeber. Antworten landen jeweils beim Gegenüber. */
 export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail[] {
@@ -70,21 +71,26 @@ export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail
   if (!customer) return [];
   const mails: AddressedMail[] = [];
   const replyTo = b.hosts[0]?.email ?? undefined;
-  if (event.type === "followUp") return [{ to: customer.email, replyTo, ...renderMail(afterwards(b, event.message, customer), b.organization) }];
-  if (event.type !== "openRequest") mails.push({ to: customer.email, replyTo, ...renderMail(forCustomer(b, event, customer), b.organization) });
+  const write = (to: string | null, content: () => MailContent) => {
+    if (to) mails.push({ to, replyTo, ...renderMail(content(), b.organization) });
+  };
+  if (event.type === "followUp") {
+    write(customer.email, () => afterwards(b, event.message, customer));
+    return mails;
+  }
+  if (event.type !== "openRequest") write(customer.email, () => forCustomer(b, event, customer));
   if (!isRequest(event)) {
-    for (const guest of b.attendees.filter((a) => a !== customer)) mails.push({ to: guest.email, replyTo, ...renderMail(forGuest(b, event, guest, customer), b.organization) });
+    for (const guest of b.attendees.filter((a) => a !== customer)) write(guest.email, () => forGuest(b, event, guest, customer));
   }
   for (const host of b.hosts) {
     // Erinnerungen stellt die Organisation ein, und auf eine Anfrage muss jemand antworten. Beides geht immer raus,
     // genau wie ein Termin, den einem jemand anderes in den Kalender setzt.
-    const wanted = host.notifyBookings || event.type === "reminder" || event.type === "handedOver" || isRequest(event);
+    const entered = event.type === "created" && !!event.by;
+    const wanted = host.notifyBookings || event.type === "reminder" || event.type === "handedOver" || entered || isRequest(event);
     if (!host.email || !wanted || doneBy(event) === host.id || event.type === "restored") continue;
-    mails.push({ to: host.email, replyTo: customer.email, ...renderMail(forHost(b, event, host, customer), b.organization) });
+    mails.push({ to: host.email, replyTo: customer.email ?? undefined, ...renderMail(forHost(b, event, host, customer), b.organization) });
   }
-  if (event.type === "handedOver" && event.from.email && doneBy(event) !== event.from.id) {
-    mails.push({ to: event.from.email, replyTo, ...renderMail(forPreviousHost(b, event, customer), b.organization) });
-  }
+  if (event.type === "handedOver" && doneBy(event) !== event.from.id) write(event.from.email, () => forPreviousHost(b, event, customer));
   return mails;
 }
 
@@ -275,12 +281,13 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
   const facts = [
     ...times(b, event, host.timeZone, HOST),
     ...reasonFact(event, HOST),
-    { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` },
+    customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
+    ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
     ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
     ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
     ...(over
       ? []
-      : [...place(b, HOST), ...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...readAnswers(b.intakeAnswers).map((a) => ({ label: a.question, value: a.answer }))]),
+      : [...place(b, HOST), ...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))]),
   ];
   const base = { greeting: HOST.hello(host.name ?? undefined), facts, action: { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` } };
   const { name } = customer;
@@ -307,6 +314,10 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
       return { ...base, subject: `${subject}: ${title} mit ${name} am ${when}`, title: subject, paragraphs: [text] };
     }
     case "created":
+      if (event.by) {
+        const entry = `${event.by.name} hat „${title}“ mit ${name} für dich eingetragen.`;
+        return { ...base, subject: `Neuer Termin: ${title} mit ${name} am ${when}`, title: "Neuer Termin für dich", paragraphs: [`${entry} Der Termin steht schon in deinem Kalender.`] };
+      }
       return event.approvedBy
         ? { ...base, subject: `Bestätigt: ${title} mit ${name} am ${when}`, title: "Die Anfrage ist bestätigt", paragraphs: [`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`] }
         : { ...base, subject: `Neue Buchung: ${title} mit ${name} am ${when}`, title: "Neue Buchung", paragraphs: [`${name} hat „${title}“ gebucht.`] };
@@ -318,7 +329,9 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
         paragraphs: [
           event.inCalendar
             ? `der Termin „${title}“ mit ${name} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`
-            : `der Termin „${title}“ mit ${name} hat eine neue Zeit.`,
+            : event.by
+              ? `${event.by.name} hat den Termin „${title}“ mit ${name} verschoben.`
+              : `der Termin „${title}“ mit ${name} hat eine neue Zeit.`,
         ],
       };
     case "handedOver":

@@ -4,6 +4,7 @@
  * Antworten passen, prüft in beiden Fällen der Server.
  */
 import { z } from "zod";
+import { isPhone } from "@/lib/phone";
 import { MAX_OPTIONS, MAX_QUESTIONS, QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
 import { CustomerError, type ErrorText } from "@/lib/texts/errors";
 
@@ -56,9 +57,6 @@ export function intakePlace(config: IntakeConfig, assistantReady: boolean): "for
   if (!intakeActive(config)) return null;
   return config.mode === "chat" && assistantReady ? "chat" : "form";
 }
-
-const PHONE = /^\+?[\d\s()/.-]+$/;
-const isPhone = (s: string) => PHONE.test(s) && s.length <= 30 && s.replace(/\D/g, "").length >= 5;
 
 /** Prüft eine Antwort und bringt sie in die Form, in der sie gespeichert wird. Leer = nicht beantwortet. */
 export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string } | { problem: ErrorText } {
@@ -129,6 +127,15 @@ export function storedAnswers(config: IntakeConfig, answers: IntakeAnswer[], par
 
 /** Gespeicherte Antworten einer Buchung (Json-Feld) */
 export const readAnswers = (value: unknown) => (Array.isArray(value) ? (value as IntakeAnswer[]) : []);
+
+/** Telefonnummer aus den Antworten, falls der Meeting-Typ danach fragt */
+export function phoneAnswer(config: unknown, answers: IntakeAnswer[] = []) {
+  const question = parseIntake(config).questions.find((q) => q.kind === "phone");
+  return answers.find((a) => a.questionId === question?.id)?.answer;
+}
+
+/** Was außer der Telefonnummer geantwortet wurde. Sie steht schon bei den Angaben zur Person. */
+export const answersBesides = (phone: string | null | undefined, answers: IntakeAnswer[]) => answers.filter((a) => a.answer !== phone);
 
 /** Eine Zeile pro Antwort, für Kalender und Freigabe-Mails */
 export const answerLines = (answers: IntakeAnswer[]) => answers.map((a) => `${a.question}${/[?:!.]$/.test(a.question) ? "" : ":"} ${a.answer}`);

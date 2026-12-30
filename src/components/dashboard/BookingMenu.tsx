@@ -3,25 +3,32 @@
 import Link from "next/link";
 import { markNoShow } from "@/app/dashboard/actions";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { Menu } from "@/components/ui/Menu";
+import { phoneLink } from "@/lib/phone";
 import { CancelButton } from "./CancelButton";
 
 type Props = {
   id: string;
   /** Beschreibt den Termin, z.B. „Beratung mit Kim am Montag, 10:00 Uhr“ */
   label: string;
-  email?: string;
+  email?: string | null;
+  phone?: string | null;
   meetingUrl?: string | null;
   /** Seite zum Verschieben; fehlt, wenn die Person den Termin nicht ändern darf */
   moveUrl?: string;
   /** Seite, um den Termin jemand anderem zu übergeben */
   handoverUrl?: string;
+  /** Seite, um für denselben Kunden einen weiteren Termin einzutragen */
+  nextUrl?: string;
+  /** Seite, auf der der Kunde seinen Termin sieht und absagt, zum Weitergeben ohne E-Mail */
+  manageUrl?: string;
   /** Ist der Kunde als nicht erschienen vermerkt? Fehlt vor dem Termin und ohne Berechtigung. */
   missed?: boolean;
 };
 
-export function BookingMenu({ id, label, email, meetingUrl, moveUrl, handoverUrl, missed }: Props) {
+export function BookingMenu({ id, label, email, phone, meetingUrl, moveUrl, handoverUrl, nextUrl, manageUrl, missed }: Props) {
   return (
     <Menu label={`Weitere Aktionen: ${label}`}>
       {meetingUrl && (
@@ -36,12 +43,25 @@ export function BookingMenu({ id, label, email, meetingUrl, moveUrl, handoverUrl
           E-Mail schreiben
         </a>
       )}
+      {phone && (
+        <a href={phoneLink(phone)} className="menu-item">
+          <Icon name="phone" className="h-4.5 w-4.5" />
+          Anrufen
+        </a>
+      )}
+      {manageUrl && <CopyButton value={manageUrl} label="Link für den Kunden kopieren" className="menu-item" />}
+      {nextUrl && (
+        <Link href={nextUrl} className="menu-item">
+          <Icon name="plus" className="h-4.5 w-4.5" />
+          Folgetermin eintragen
+        </Link>
+      )}
       {moveUrl && (
         <>
-          <a href={moveUrl} target="_blank" className="menu-item">
+          <Link href={moveUrl} className="menu-item">
             <Icon name="repeat" className="h-4.5 w-4.5" />
             Verschieben
-          </a>
+          </Link>
           {handoverUrl && (
             <Link href={handoverUrl} className="menu-item">
               <Icon name="people" className="h-4.5 w-4.5" />

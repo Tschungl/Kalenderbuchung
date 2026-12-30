@@ -69,6 +69,7 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
   };
   const elsewhere = (day: number, booker: Guest) => book(day, booker, [], { organizationId: other.org.id, eventTypeId: types.other, hostId: other.hosts[0].id });
   const all = () => ({ organizationId: f.org.id });
+  const person = (email: string) => ({ id: "-", name: "-", email, phoneKey: null });
 
   it("führt jede Person einmal, die letzte Buchung zuerst", async () => {
     await book(-40, { name: "Erika Alt", email: erika });
@@ -140,7 +141,7 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
     const failed = { organizationId: f.org.id, kind: "mail", failedAt: new Date(), runAt: new Date() };
     await db.job.createMany({ data: [{ ...failed, payload: { to: erika } }, { ...failed, payload: { to: konrad } }] });
 
-    await eraseCustomer(f.org.id, erika);
+    await eraseCustomer(f.org.id, person(erika));
 
     expect(await db.booking.findUnique({ where: { id: own.id }, include: { attendees: true } })).toMatchObject({
       notes: null, cancelReason: null, intakeAnswers: null, attendees: [], anonymizedAt: expect.any(Date), status: "CONFIRMED",
@@ -163,9 +164,9 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
 
   it("löscht nicht, solange noch ein Termin ansteht", async () => {
     const planned = await book(3, { name: "Erika", email: erika });
-    await expect(eraseCustomer(f.org.id, erika)).rejects.toThrow("Ein Termin mit dieser Person steht noch an");
+    await expect(eraseCustomer(f.org.id, person(erika))).rejects.toThrow("Ein Termin mit dieser Person steht noch an");
     await db.booking.update({ where: { id: planned.id }, data: { status: "CANCELLED" } });
-    await eraseCustomer(f.org.id, erika);
+    await eraseCustomer(f.org.id, person(erika));
     expect(await db.attendee.count({ where: { bookingId: planned.id } })).toBe(0);
   });
 
@@ -199,7 +200,7 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
     await book(-2, { name: "Konrad", email: konrad }, [{ name: "Erika", email: erika }], { notes: "Geheimes von Konrad" });
     await chat(erika);
     await db.webhook.create({ data: { organizationId: f.org.id, url: "https://crm.example.com/haken", secret: "enc1:x" } });
-    const report = await customerReport({ ...f.org, retentionMonths: 6, privacyUrl: "https://example.com/datenschutz" }, erika, "Europe/Berlin");
+    const report = await customerReport({ ...f.org, retentionMonths: 6, privacyUrl: "https://example.com/datenschutz" }, person(erika), "Europe/Berlin");
     for (const part of [
       "Gespeicherte Daten zu erika@example.com",
       "Name: Erika Muster, Erika",

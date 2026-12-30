@@ -4,8 +4,9 @@ import { minutesOf } from "@/lib/bookable";
 import type { BookingDetails } from "@/lib/bookingEffects";
 import { statusLabel } from "@/lib/bookingStatus";
 import { publicPlace } from "@/lib/conference";
-import { readAnswers } from "@/lib/intake";
+import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
+import { phoneLink } from "@/lib/phone";
 import { findRequest, originalOf } from "@/lib/requests";
 import { APP_VIEWPORT } from "@/lib/theme";
 
@@ -45,10 +46,11 @@ async function OpenRequest({ request }: { request: BookingDetails }) {
         <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(request.startTime, host.timeZone)}</span></Fact>
         <Fact label="Dauer">{minutesOf(request)} Minuten</Fact>
         {place && <Fact label="Ort">{place}</Fact>}
-        <Fact label="Kunde">{customer.name}, <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Fact>
+        <Fact label="Kunde">{customer.name}{customer.email && <>, <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></>}</Fact>
+        {customer.phone && <Fact label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Fact>}
         {guests.length > 0 && <Fact label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Fact>}
         {request.notes && <Fact label="Anliegen">{request.notes}</Fact>}
-        {readAnswers(request.intakeAnswers).map((a) => <Fact key={a.questionId} label={a.question}>{a.answer}</Fact>)}
+        {answersBesides(customer.phone, readAnswers(request.intakeAnswers)).map((a) => <Fact key={a.questionId} label={a.question}>{a.answer}</Fact>)}
       </dl>
       <RequestAnswer request={request} customer={customer.name} timeZone={host.timeZone} />
     </>

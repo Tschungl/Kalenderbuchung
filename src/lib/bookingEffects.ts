@@ -7,7 +7,7 @@ import { forgetBusy } from "@/lib/busyCache";
 import { createCalendarEvent } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
 import { db } from "@/lib/db";
-import { answerLines, parseIntake, readAnswers } from "@/lib/intake";
+import { answerLines, answersBesides, phoneAnswer, readAnswers } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { CustomerError } from "@/lib/texts/errors";
@@ -135,10 +135,10 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
   // Den Kalender-Eintrag sehen alle Eingeladenen
   const voice = voiceOf(booking.language, booking.organization.salutation);
   const answers = readAnswers(booking.intakeAnswers);
-  const phoneQuestion = parseIntake(et.intake).questions.find((q) => q.kind === "phone");
-  const phone = answers.find((a) => a.questionId === phoneQuestion?.id)?.answer;
+  const number = customer.phone ?? phoneAnswer(et.intake, answers);
+  const phone = number && `${pageTexts(voice).location.PHONE}: ${number}`;
   // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
-  const details = [booking.notes, answerLines(answers).join("\n")].filter(Boolean).join("\n\n") || undefined;
+  const details = [booking.notes, phone, answerLines(answersBesides(number, answers)).join("\n")].filter(Boolean).join("\n\n") || undefined;
   let conference: ConferencePlan | undefined;
   try {
     conference = await planConference(et, organizer.id, {
@@ -147,7 +147,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       durationMin: (end.getTime() - start.getTime()) / 60_000,
       timeZone: organizer.timeZone,
       agenda: details,
-      phone: phone && `${pageTexts(voice).location.PHONE}: ${phone}`,
+      phone,
       seed: booking.id,
     }, zoom);
     const event = await createCalendarEvent(organizer.id, {
@@ -164,11 +164,7 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
       start,
       end,
       timeZone: organizer.timeZone,
-      attendees: [
-        { email: customer.email, displayName: customer.name },
-        ...guests.map((g) => ({ email: g.email, displayName: g.name === g.email ? undefined : g.name })),
-        ...coHosts.filter((u) => u.email).map((u) => ({ email: u.email!, displayName: u.name ?? undefined })),
-      ],
+      attendees: [customer, ...guests, ...coHosts].flatMap(({ email, name }) => (email ? { email, displayName: name === email ? undefined : (name ?? undefined) } : [])),
       withMeet: conference.withMeet,
       location: conference.location,
       requestId: randomUUID(),
@@ -193,6 +189,8 @@ export async function enterInCalendar(booking: BookingDetails, zoom?: ZoomMeetin
 type Completion = {
   /** Bisheriger Termin, an dessen Stelle dieser tritt */
   replaces?: BookingDetails;
+  /** Wer aus dem Team ihn eingetragen oder verschoben hat */
+  by?: Actor;
   /** Wer die Anfrage bestätigt hat */
   approvedBy?: Partial<Actor>;
   /** Der Termin stand schon einmal fest, nur sein Eintrag im Kalender wurde gelöscht */
@@ -202,7 +200,7 @@ type Completion = {
 };
 
 /** Macht einen Termin fest: Er kommt in den Kalender, danach gehen Mails und Webhooks raus. Schlägt etwas fehl, wird alles zurückgenommen. */
-export async function complete(booking: BookingDetails, { replaces, approvedBy, again, undo }: Completion): Promise<BookingDetails> {
+export async function complete(booking: BookingDetails, { replaces, by, approvedBy, again, undo }: Completion): Promise<BookingDetails> {
   const zoom = again && booking.zoomMeetingId && booking.meetingUrl ? { meetingId: booking.zoomMeetingId, joinUrl: booking.meetingUrl } : undefined;
   const hosts = await hostsOf(booking);
   let entry: Awaited<ReturnType<typeof enterInCalendar>> | undefined;
@@ -212,7 +210,7 @@ export async function complete(booking: BookingDetails, { replaces, approvedBy, 
     entry = await enterInCalendar(booking, zoom);
     const eventData = entry;
     Object.assign(booking, eventData);
-    const mailEvent: BookingEvent = replaces ? { type: "rescheduled", previousStart: replaces.startTime, approvedBy } : again ? { type: "restored" } : { type: "created", approvedBy };
+    const mailEvent: BookingEvent = replaces ? { type: "rescheduled", previousStart: replaces.startTime, approvedBy, by } : again ? { type: "restored" } : { type: "created", approvedBy, by };
     const hooks = again ? [] : changeEvents(booking, replaces);
     jobIds = await db.$transaction(async (tx) => {
       const { count } = await tx.booking.updateMany({ where: { id: booking.id, status: "CONFIRMED" }, data: eventData });

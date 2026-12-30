@@ -73,7 +73,13 @@ export default async function OverviewPage() {
           <h1 className="page-title">{greeting(hourInZone(now.getTime(), user.timeZone), user.name)}</h1>
           <p className="mt-1 text-soft">{summary}</p>
         </div>
-        <CopyButton value={bookingPageUrl(org)} label="Link zur Buchungsseite kopieren" className="btn-secondary" />
+        <div className="flex flex-wrap gap-2">
+          <CopyButton value={bookingPageUrl(org)} label="Buchungslink kopieren" className="btn-secondary" />
+          <WarmLink href="/dashboard/bookings/neu" className="btn">
+            <Icon name="plus" className="h-4 w-4" />
+            Termin eintragen
+          </WarmLink>
+        </div>
       </div>
 
       {manager && !mailEnabled() && (

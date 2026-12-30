@@ -58,7 +58,7 @@ test("hat niemand Zeit, lässt sich der Termin stattdessen verschieben", async (
   await page.goto(`/dashboard/bookings/${booking.id}/uebergeben`);
   await expect(page.getByText("Zu dieser Zeit kann niemand übernehmen")).toBeVisible();
   await expect(page.getByRole("button", { name: "Termin übergeben" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Termin verschieben" })).toHaveAttribute("href", `/booking/${booking.manageToken}/verschieben`);
+  await expect(page.getByRole("link", { name: "Termin verschieben" })).toHaveAttribute("href", `/dashboard/bookings/${booking.id}/verschieben`);
 });
 
 test.describe("fremde Termine", () => {

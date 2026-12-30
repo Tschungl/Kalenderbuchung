@@ -73,10 +73,10 @@ export function FormMessage({ className = "basis-full" }: { className?: string }
   );
 }
 
-export function SubmitButton({ children, busy, className = "btn", ...button }: { busy?: string } & React.ComponentProps<"button">) {
+export function SubmitButton({ children, busy, className = "btn", disabled, ...button }: { busy?: string } & React.ComponentProps<"button">) {
   const { pending } = useContext(FormContext);
   return (
-    <button {...button} className={className} disabled={pending} aria-busy={pending}>
+    <button {...button} className={className} disabled={pending || disabled} aria-busy={pending}>
       {pending && busy ? busy : children}
     </button>
   );

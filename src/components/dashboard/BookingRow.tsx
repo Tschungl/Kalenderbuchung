@@ -2,11 +2,14 @@ import type { Booking, SchedulingMode } from "@prisma/client";
 import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { appUrl } from "@/lib/appUrl";
 import { statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { hasOneHost } from "@/lib/handover";
+import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
+import { phoneLink } from "@/lib/phone";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
@@ -19,7 +22,8 @@ type RowBooking = Pick<
 > & {
   eventType: { title: string; mode: SchedulingMode };
   host: { name: string | null; email: string | null };
-  attendees: { id: string; name: string; email: string; isGuest: boolean }[];
+  enteredBy: { name: string | null; email: string | null } | null;
+  attendees: { id: string; name: string; email: string | null; phone: string | null; isGuest: boolean }[];
 };
 
 const DAY_MS = 86_400_000;
@@ -59,7 +63,7 @@ type RowOptions = {
 export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer, loneHost }: { booking: RowBooking; timeZone: string } & RowOptions) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
-  const answers = Array.isArray(b.intakeAnswers) ? (b.intakeAnswers as { question: string; answer: string }[]) : [];
+  const answers = answersBesides(customer?.phone, readAnswers(b.intakeAnswers));
   const pending = b.status === "PENDING";
   // Abgesagt, abgelehnt oder zurückgezogen
   const over = !pending && b.status !== "CONFIRMED";
@@ -96,14 +100,14 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             <details className="mt-1 text-sm">
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
-                <Detail label={oneCustomer ? "Gebucht von" : "E-Mail"}>
-                  {oneCustomer && `${customer.name}, `}
-                  <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a>
-                </Detail>
+                {oneCustomer && <Detail label="Termin für">{customer.name}</Detail>}
+                {customer.email && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
+                {customer.phone && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
                 {b.language !== "DE" && <Detail label="Sprache">{LANGUAGES[b.language]}</Detail>}
+                {b.enteredBy && <Detail label="Eingetragen von">{b.enteredBy.name ?? b.enteredBy.email}</Detail>}
                 {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
                 {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
@@ -125,8 +129,12 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             id={b.id}
             label={label}
             email={customer?.email}
+            phone={customer?.phone}
+            nextUrl={editable && customer ? `/dashboard/bookings/neu?kunde=${customer.id}` : undefined}
             meetingUrl={upcoming ? b.meetingUrl : undefined}
-            moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}
+            moveUrl={changeable && !pending ? `/dashboard/bookings/${b.id}/verschieben` : undefined}
+            // Mit E-Mail-Adresse hat der Kunde den Link schon bekommen
+            manageUrl={changeable && customer && !customer.email ? `${appUrl()}/booking/${b.manageToken}` : undefined}
             handoverUrl={b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
             missed={missable ? b.noShowAt !== null : undefined}
           />

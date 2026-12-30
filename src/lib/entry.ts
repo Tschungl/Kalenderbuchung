@@ -1,0 +1,190 @@
+import type { Language, SchedulingMode } from "@prisma/client";
+import { auth } from "@/auth";
+import { answersFrom } from "@/lib/answersFrom";
+import { MAX_PERIOD_DAYS, withDuration } from "@/lib/bookable";
+import { createBooking, rescheduleBooking } from "@/lib/booking";
+import type { BookingDetails } from "@/lib/bookingEffects";
+import { visibleBookings, type Access } from "@/lib/bookingFilter";
+import type { Actor } from "@/lib/bookingMails";
+import { getBusy } from "@/lib/calendar";
+import { db } from "@/lib/db";
+import { UserError } from "@/lib/formAction";
+import { askedQuestions, collectAnswers, parseIntake, storedAnswers } from "@/lib/intake";
+import { isPhone } from "@/lib/phone";
+import { canManage, mayEdit } from "@/lib/session";
+import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
+import { CustomerError, errorTexts } from "@/lib/texts/errors";
+import { chooseLanguage, readLanguage } from "@/lib/texts/voice";
+import { answersSchema, emailSchema, instantSchema, nameSchema } from "@/lib/validation";
+
+/**
+ * Termine, die das Team selbst einträgt oder verschiebt, zum Beispiel für jemanden am Telefon. Die Regeln für Kunden
+ * gelten dabei nicht, auch eine Uhrzeit am Abend oder am Feiertag geht. Nur doppelt belegt wird niemand.
+ */
+
+const DAY = 86_400_000;
+const STEP = 5 * 60_000;
+
+type Team = { mode: SchedulingMode; hosts: { userId: string }[] };
+
+/** Für wen darf jemand eintragen? Inhaber und Admins für alle, die den Meeting-Typ anbieten, sonst nur, wer selbst dazugehört. */
+export function hostsFor({ mode, hosts }: Team, userId: string, role: string): string[] {
+  const ids = (mode === "SINGLE" ? hosts.slice(0, 1) : hosts).map((h) => h.userId);
+  if (canManage(role)) return ids;
+  if (!ids.includes(userId)) return [];
+  return mode === "ROUND_ROBIN" ? [userId] : ids;
+}
+
+/** Meeting-Typen, für die jemand Termine eintragen darf, auch pausierte */
+export async function enterableTypes(organizationId: string, userId: string, role: string) {
+  const types = await db.eventType.findMany({
+    where: { organizationId, archivedAt: null },
+    select: { slug: true, title: true, active: true, mode: true, hosts: { orderBy: { id: "asc" }, select: { userId: true } } },
+    orderBy: [{ active: "desc" }, { createdAt: "asc" }],
+  });
+  return types.filter((et) => hostsFor(et, userId, role).length > 0);
+}
+
+/** Der Meeting-Typ mit den Gastgebern, unter denen gewählt wird. `hostId` wählt einen davon. null = nicht erlaubt */
+function forHosts(et: LoadedEventType, allowed: string[], hostId?: string): LoadedEventType | null {
+  const chosen = hostId ? allowed.filter((id) => id === hostId) : allowed;
+  return chosen.length ? { ...et, hosts: et.hosts.filter((h) => chosen.includes(h.userId)) } : null;
+}
+
+/** Freie Zeiten zum Vorschlagen: die üblichen, aber ohne Vorlauf, Limits und Buchungszeitraum. null = nicht erlaubt */
+export const suggestedTimes = (et: LoadedEventType, allowed: string[], hostId?: string) => {
+  const team = forHosts(et, allowed, hostId);
+  return team && withoutCustomerRules(team);
+};
+
+/** Steht in der Adresse statt eines bestimmten Gastgebers */
+export const ANYONE = "alle";
+
+type Moved = Parameters<typeof loadEventTypeOf>[0] & { organizationId: string; coHostIds: string[] };
+
+/** Wessen Zeiten das Team beim Eintragen oder Verschieben sieht. null = nicht angemeldet, nicht erlaubt oder nicht da */
+export async function teamTimes(orgSlug: string, eventSlug: string, team: string, moved: Moved | null) {
+  const userId = (await auth())?.user?.id;
+  const membership = userId ? await db.membership.findFirst({ where: { userId, organization: { slug: orgSlug } } }) : null;
+  if (!membership) return null;
+  const { organizationId, role } = membership;
+  if (moved) {
+    const et = moved.organizationId === organizationId && mayEdit(moved, membership.userId, role) ? await loadEventTypeOf(moved, { forTeam: true }) : null;
+    return et && withoutCustomerRules(et);
+  }
+  const et = await loadEventTypeForTeam(organizationId, eventSlug);
+  return et && suggestedTimes(et, hostsFor(et, membership.userId, role), team === ANYONE ? undefined : team);
+}
+
+/** Wer am Telefon ist: Angaben aus einem früheren Termin, damit niemand sie noch einmal eintippen muss */
+export const findContact = (access: Access, attendeeId: string) =>
+  db.attendee.findFirst({
+    where: { id: attendeeId, booking: visibleBookings(access) },
+    select: { name: true, email: true, phone: true, timeZone: true, booking: { select: { language: true, eventType: { select: { slug: true } } } } },
+  });
+
+const text = (form: FormData, name: string, max: number) => String(form.get(name) ?? "").trim().slice(0, max);
+
+function parseStart(value: unknown) {
+  const start = instantSchema.safeParse(value);
+  if (!start.success) throw new UserError("Wähle zuerst eine Zeit aus.");
+  const at = start.data.getTime();
+  if (at <= Date.now()) throw new UserError("Diese Zeit ist schon vorbei.");
+  if (at > Date.now() + MAX_PERIOD_DAYS * DAY) throw new UserError("Der Termin darf höchstens zwei Jahre in der Zukunft liegen.");
+  if (at % STEP) throw new UserError("Wähle eine Uhrzeit in Schritten von fünf Minuten, zum Beispiel 10:05 Uhr.");
+  return start.data;
+}
+
+function parsePerson(form: FormData) {
+  const name = nameSchema.safeParse(text(form, "name", 200));
+  if (!name.success) throw new UserError(text(form, "name", 200) ? errorTexts("DE").nameWithLink : "Gib an, für wen der Termin ist.");
+  const [address, phone] = [text(form, "email", 300), text(form, "phone", 40)];
+  const email = address ? emailSchema.safeParse(address) : null;
+  if (email && !email.success) throw new UserError("Diese E-Mail-Adresse ist nicht vollständig. Ohne Adresse lass das Feld leer.");
+  if (phone && !isPhone(phone)) throw new UserError(`Telefon: ${errorTexts("DE").phoneIncomplete}`);
+  return { name: name.data, email: email?.data ?? null, phone: phone.replace(/\s+/g, " ") || null };
+}
+
+/** Was am Telefon gesagt wurde. Fragen dürfen offen bleiben, und ein leeres Kästchen heißt nur, dass niemand gefragt hat. */
+function parseAnswers(et: LoadedEventType, form: FormData) {
+  const input = answersSchema.safeParse(answersFrom(form, askedQuestions(et.intake)));
+  if (!input.success) throw new UserError("Bitte prüfe die Antworten auf die Fragen.");
+  const questions = askedQuestions(et.intake)
+    .filter((q) => q.kind !== "checkbox" || input.data[q.id])
+    .map((q) => ({ ...q, required: false }));
+  const intake = { ...parseIntake(et.intake), questions };
+  const { answers, participants } = collectAnswers(intake, input.data);
+  const stored = storedAnswers(intake, answers, participants);
+  return { answers: stored.length ? stored : undefined, participants };
+}
+
+/** Trägt einen Termin aus dem Formular ein. Wer eine Adresse hat, bekommt die übliche Bestätigung. */
+export async function enterBooking(form: FormData, who: { organizationId: string; role: string; timeZone: string; by: Actor & { userId: string }; access: Access }) {
+  const { organizationId, role, by } = who;
+  const found = await loadEventTypeForTeam(organizationId, text(form, "typ", 80));
+  if (!found) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
+  const hostId = text(form, "bei", 40) || undefined;
+  const team = forHosts(found, hostsFor(found, by.userId, role), hostId);
+  if (!team) throw new UserError("Für diese Person darfst du keine Termine eintragen.");
+  const et = withDuration(team, Number(form.get("duration")));
+  if (!et) throw new UserError("Diese Dauer gibt es nicht mehr. Lade die Seite bitte neu.");
+  const person = parsePerson(form);
+  const start = parseStart(form.get("start"));
+  const { answers, participants } = parseAnswers(et, form);
+  const contact = text(form, "kunde", 40) ? await findContact(who.access, text(form, "kunde", 40)) : null;
+  return explained(et, start, by.userId, () =>
+    createBooking(
+      // Reihum zählt die ganze Mannschaft, auch wenn nur eine Person gefragt ist
+      atAnyTime({ ...et, hosts: found.hosts }),
+      {
+        ...person,
+        start,
+        // In dieser Zeitzone stehen die Zeiten in seinen Mails
+        timeZone: contact?.timeZone ?? who.timeZone,
+        guests: participants,
+        notes: text(form, "notes", 2000) || undefined,
+        language: languageFor(et, form.get("language")),
+      },
+      { approved: true, enteredBy: by, onlyHosts: et.hosts.map((h) => h.userId), answers, maxGuests: participants.length },
+    ),
+  );
+}
+
+/** Mit fester Sprache am Meeting-Typ oder in der Organisation gibt es nichts zu wählen. */
+export const asksLanguage = (et: { language: Language | null; organization: { language: Language | null } }) => !et.language && !et.organization.language;
+const languageFor = (et: LoadedEventType, chosen: unknown) => (asksLanguage(et) && readLanguage(String(chosen ?? ""))) || chooseLanguage({ eventType: et, org: et.organization });
+
+/** Verschiebt einen Termin auf eine beliebige freie Zeit */
+export async function moveBooking(booking: BookingDetails, startText: unknown, by: Actor & { userId: string }) {
+  const start = parseStart(startText);
+  const et = await loadEventTypeOf(booking, { forTeam: true });
+  if (booking.status !== "CONFIRMED" || !et) throw new UserError("Dieser Termin lässt sich nicht mehr verschieben.");
+  return explained(et, start, by.userId, () => rescheduleBooking(booking.manageToken, start, { by, anyTime: true }));
+}
+
+/** Sagt genauer als „nicht mehr frei“, woran es liegt. */
+async function explained<T>(et: LoadedEventType, start: Date, ownId: string, change: () => Promise<T>): Promise<T> {
+  try {
+    return await change();
+  } catch (err) {
+    const { taken, justTaken } = errorTexts("DE");
+    if (!(err instanceof CustomerError) || ![taken, justTaken].includes(err.message)) throw err;
+    throw new UserError(await whyNotFree(et, start, ownId));
+  }
+}
+
+async function whyNotFree({ mode, hosts: all, durationMin }: LoadedEventType, start: Date, ownId: string) {
+  const hosts = mode === "SINGLE" ? all.slice(0, 1) : all;
+  const end = new Date(start.getTime() + durationMin * 60_000);
+  const readable = await Promise.all(hosts.map((h) => getBusy(h.userId, start, end).then(() => true, () => false)));
+  const nameOf = ({ user }: (typeof hosts)[number]) => (user.id === ownId ? "dir" : (user.name ?? user.email ?? "einem Gastgeber"));
+  const unreadable = hosts.filter((_, i) => !readable[i]);
+  // Beim Reihum-Prinzip genügt eine Person mit lesbarem Kalender
+  const enough = mode === "ROUND_ROBIN" ? unreadable.length < hosts.length : !unreadable.length;
+  if (!enough) {
+    const calendar = unreadable.length === 1 && unreadable[0].userId === ownId ? "Dein Kalender" : `Der Kalender von ${unreadable.map(nameOf).join(" und ")}`;
+    return `${calendar} ist nicht verbunden oder antwortet gerade nicht. Ohne ihn lässt sich nicht prüfen, ob die Zeit frei ist.`;
+  }
+  if (hosts.length > 1) return mode === "ROUND_ROBIN" ? "Zu dieser Zeit hat niemand Zeit. Wähle eine andere." : "Zu dieser Zeit haben nicht alle Gastgeber Zeit. Wähle eine andere.";
+  return hosts[0].userId === ownId ? "Du hast zu dieser Zeit schon etwas vor. Wähle eine andere." : `${nameOf(hosts[0])} hat zu dieser Zeit schon etwas vor. Wähle eine andere.`;
+}

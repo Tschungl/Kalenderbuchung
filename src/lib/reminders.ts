@@ -87,6 +87,7 @@ export async function sendFollowUps({ organizationId, now = new Date() }: Option
       noShowAt: null,
       calendarGoneAt: null,
       anonymizedAt: null,
+      attendees: { some: { isGuest: false, email: { not: null } } },
     };
     const bookings = await db.booking.findMany({
       where: {

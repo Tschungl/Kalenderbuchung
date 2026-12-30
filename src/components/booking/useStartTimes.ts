@@ -14,6 +14,16 @@ export type Times = Map<number, number>;
 /** loadedAt = Stand der Zeiten, danach richten sich auch „heute“ und der letzte buchbare Tag */
 type State = { times: Times; coveredTo: number; loadedAt: number; failed: boolean };
 
+/** Wessen freie Zeiten gefragt sind, so wie /api/slots es erwartet */
+export type TimesQuery = {
+  org: string;
+  event: string;
+  /** Verwaltungs-Link des Termins, der verschoben wird */
+  move?: string;
+  /** Das Team trägt selbst ein: ein bestimmter Gastgeber oder „alle“ */
+  team?: string;
+};
+
 const readTimes = ({ starts, longer }: StartTimes): Times => new Map(starts.map((start, i) => [start, longer ? Number(longer[i]) : 0]));
 
 /**
@@ -21,17 +31,14 @@ const readTimes = ({ starts, longer }: StartTimes): Times => new Map(starts.map(
  * weitere werden nachgeladen, sobald `neededUntil` darüber hinausgeht.
  */
 export function useStartTimes({
-  org,
-  event,
+  query,
   first,
   now,
   firstBookable,
   neededUntil,
-  move,
   reloadSignal,
 }: {
-  org: string;
-  event: string;
+  query: TimesQuery;
   /** Erster Block vom Server. null = der Server konnte ihn nicht laden */
   first: StartTimes | null;
   /** Zeitpunkt, zu dem der Server die Seite gerendert hat */
@@ -39,8 +46,6 @@ export function useStartTimes({
   /** Beginn eines festen Zeitraums, davor gibt es nichts zu laden */
   firstBookable?: number;
   neededUntil: (loadedAt: number) => number;
-  /** Verwaltungs-Link des Termins, der verschoben wird */
-  move?: string;
   /** Jede Änderung lädt alles neu (z.B. wenn die gewählte Zeit gerade vergeben wurde) */
   reloadSignal: number;
 }) {
@@ -54,6 +59,7 @@ export function useStartTimes({
   const handledSignal = useRef(reloadSignal);
   /** Nach einem Neuladen dürfen ältere Antworten nichts mehr überschreiben */
   const generation = useRef(0);
+  const whose = new URLSearchParams(Object.entries(query).filter(([, value]) => value)).toString();
 
   const loadMore = useCallback(
     async (coveredTo: number) => {
@@ -61,16 +67,10 @@ export function useStartTimes({
       loading.current = true;
       const current = generation.current;
       const from = coveredTo || firstDayToLoad(Date.now(), firstBookable);
-      const query = new URLSearchParams({
-        org,
-        event,
-        from: new Date(from).toISOString(),
-        to: new Date(from + CHUNK_DAYS * DAY_MS).toISOString(),
-        ...(move ? { move } : {}),
-      });
+      const range = new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(from + CHUNK_DAYS * DAY_MS).toISOString() });
       let next: (s: State) => State;
       try {
-        const res = await fetch(`/api/slots?${query}`);
+        const res = await fetch(`/api/slots?${whose}&${range}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const chunk = (await res.json()) as StartTimes;
         next = (s) => ({ ...s, times: new Map([...s.times, ...readTimes(chunk)]), coveredTo: Date.parse(chunk.to), failed: false });
@@ -81,7 +81,7 @@ export function useStartTimes({
       // Eine veraltete Antwort ändert nichts, stößt aber das Laden der neuen an
       setState((s) => (current === generation.current ? next(s) : { ...s }));
     },
-    [org, event, move, firstBookable],
+    [whose, firstBookable],
   );
 
   const needed = neededUntil(state.loadedAt);

@@ -7,7 +7,7 @@ import { dayInZone } from "@/lib/zone";
 import { MonthCalendar } from "./MonthCalendar";
 import { TimeList } from "./TimeList";
 import { TimeZoneSelect } from "./TimeZoneSelect";
-import { useStartTimes } from "./useStartTimes";
+import { useStartTimes, type TimesQuery } from "./useStartTimes";
 import { useTexts } from "./VoiceProvider";
 
 const DAY_MS = 86_400_000;
@@ -25,20 +25,18 @@ export type BookablePeriod = { from: number; until: number; lastDay: string };
  * Seite erscheinen und nicht erst, wenn alle Skripte geladen sind.
  */
 export function TimePicker({
-  org,
-  event,
+  query,
   durations,
   duration,
   period,
   maxDaysAhead,
   initial,
   rendered,
-  move,
+  zone,
   reloadSignal,
   onPick,
 }: {
-  org: string;
-  event: string;
+  query: TimesQuery;
   /** Alle Längen, die zur Wahl stehen, aufsteigend */
   durations: number[];
   duration: number;
@@ -47,7 +45,8 @@ export function TimePicker({
   maxDaysAhead: number;
   initial: Promise<StartTimes | null>;
   rendered: RenderedWith;
-  move?: string;
+  /** Feste Zeitzone. Ohne sie gilt die des Browsers, und es steht eine Auswahl darunter. */
+  zone?: string;
   reloadSignal: number;
   onPick: (start: number, timeZone: string) => void;
 }) {
@@ -58,18 +57,16 @@ export function TimePicker({
   const [day, setDay] = useState<string | null>(null);
   const timesRef = useRef<HTMLDivElement>(null);
 
-  const timeZone = chosenZone ?? ownZone;
+  const timeZone = zone ?? chosenZone ?? ownZone;
   const firstMonth = (now: number) => monthOf(dayInZone(Math.max(now, period?.from ?? 0), timeZone));
   const lastBookable = (now: number) => (period ? period.until - 1 : now + maxDaysAhead * DAY_MS);
   const { times, coveredTo, loadedAt, failed, reload } = useStartTimes({
-    org,
-    event,
+    query,
     first: use(initial),
     now: rendered.now,
     firstBookable: period?.from,
     // Den Folgemonat gleich mitladen, damit Blättern ohne Warten geht
     neededUntil: (now) => Math.min(endOfMonth(addMonths(month ?? firstMonth(now), 1)), lastBookable(now)),
-    move,
     reloadSignal,
   });
 
@@ -111,7 +108,7 @@ export function TimePicker({
             }}
             onDay={pickDay}
           />
-          <TimeZoneSelect value={timeZone} now={loadedAt} onChange={setChosenZone} />
+          {!zone && <TimeZoneSelect value={timeZone} now={loadedAt} onChange={setChosenZone} />}
         </>
       }
       times={
@@ -123,7 +120,7 @@ export function TimePicker({
             </div>
           ) : shownDay ? (
             // Beim Anklicken zählt die Zeitzone des Browsers, auch wenn noch die Anzeige des Servers steht
-            <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, chosenZone ?? browserZone())} />
+            <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, zone ?? chosenZone ?? browserZone())} />
           ) : monthLoaded ? (
             <div className="space-y-3 text-sm text-soft">
               <p>{period && period.until <= loadedAt ? tx.lastDayWas(formatDay(period.lastDay, tx.locale)) : durations.length > 1 ? tx.monthFullFor(duration) : tx.monthFull}</p>

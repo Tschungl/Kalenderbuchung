@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { nowMs } from "@/lib/clock";
 import { findCustomer } from "@/lib/customers";
+import { phoneLink } from "@/lib/phone";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 import { deleteCustomerData } from "../actions";
 
@@ -31,26 +32,36 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
             <h1 className="page-title [overflow-wrap:anywhere]">{customer.name}</h1>
-            <a href={`mailto:${customer.email}`} className="link [overflow-wrap:anywhere]">{customer.email}</a>
+            <p className="mt-1 flex flex-wrap gap-x-4 [overflow-wrap:anywhere]">
+              {customer.email && <a href={`mailto:${customer.email}`} className="link">{customer.email}</a>}
+              {customer.phone && <a href={phoneLink(customer.phone)} className="link">{customer.phone}</a>}
+              {!customer.email && !customer.phone && <span className="text-muted">Keine E-Mail-Adresse oder Telefonnummer gespeichert</span>}
+            </p>
             {missed > 0 && <p className="mt-1 text-sm text-bad">{missed === 1 ? "Einmal" : `${missed}-mal`} nicht erschienen</p>}
           </div>
-          {manager && (
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
+            <WarmLink href={`/dashboard/bookings/neu?kunde=${customer.id}`} className="btn btn-sm">
+              <Icon name="plus" className="h-4 w-4" />
+              Termin eintragen
+            </WarmLink>
+            {manager && (
               <a href={`/dashboard/kunden/${customer.id}/auskunft`} download className="btn-secondary btn-sm" title="Alles, was über diese Person gespeichert ist, als Text zum Weiterschicken">
                 <Icon name="download" className="h-4 w-4" />
                 Auskunft laden
               </a>
+            )}
+            {manager && (
               <ConfirmButton
                 action={deleteCustomerData.bind(null, customer.id)}
                 label="Daten löschen"
                 icon="trash"
                 className="btn-secondary btn-sm"
                 title="Alle Daten dieser Person löschen?"
-                text="Name, E-Mail-Adresse, Nachrichten und Antworten verschwinden aus allen Terminen und Gesprächen. Das lässt sich nicht rückgängig machen. Einträge in euren Kalendern und schon verschickte Mails bleiben bestehen, die Statistik auch."
+                text="Name, E-Mail-Adresse, Telefonnummer, Nachrichten und Antworten verschwinden aus allen Terminen und Gesprächen. Das lässt sich nicht rückgängig machen. Einträge in euren Kalendern und schon verschickte Mails bleiben bestehen, die Statistik auch."
                 confirmLabel="Endgültig löschen"
               />
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 

@@ -58,7 +58,7 @@ async function HandoverForm({ booking, customer, ownId }: { booking: BookingDeta
       <input type="hidden" name="id" value={booking.id} />
       {!possible && (
         <p>
-          Zu dieser Zeit kann niemand übernehmen. <a href={`/booking/${booking.manageToken}/verschieben`} target="_blank" className="link">Termin verschieben</a>
+          Zu dieser Zeit kann niemand übernehmen. <Link href={`/dashboard/bookings/${booking.id}/verschieben`} className="link">Termin verschieben</Link>
         </p>
       )}
       <fieldset className="space-y-2">

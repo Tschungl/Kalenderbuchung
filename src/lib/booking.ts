@@ -15,20 +15,23 @@ import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
-import { collectAnswers, intakeActive, parseIntake, readAnswers, storedAnswers, type AnswerInputs, type IntakeAnswer } from "@/lib/intake";
+import { collectAnswers, intakeActive, parseIntake, phoneAnswer, readAnswers, storedAnswers, type AnswerInputs, type IntakeAnswer } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
+import { phoneKey } from "@/lib/phone";
 import { declineRequest, originalOf } from "@/lib/requests";
-import { getSlotsForEventType, loadEventTypeOf, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { atAnyTime, getSlotsForEventType, loadEventTypeOf, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
 
 export type BookingRequest = {
   start: Date;
   name: string;
-  email: string;
+  /** Fehlt nur, wenn das Team für jemanden ohne Adresse einträgt */
+  email: string | null;
+  phone?: string | null;
   timeZone: string;
   /** Weitere Teilnehmer, z.B. Kollegen des Buchenden: nur E-Mail oder mit Name */
   guests: (string | Guest)[];
@@ -42,8 +45,8 @@ export type BookingRequest = {
 export type Guest = { email: string; name?: string };
 
 /** Vereinheitlicht die Gästeliste: kleingeschrieben, ohne Dubletten, ohne den Buchenden selbst. */
-export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string): Guest[] {
-  const seen = new Set([bookerEmail.trim().toLowerCase()]);
+export function normalizeGuests(guests: (string | Guest)[], bookerEmail: string | null): Guest[] {
+  const seen = new Set([bookerEmail?.trim().toLowerCase()]);
   const out: Guest[] = [];
   for (const g of guests) {
     const email = (typeof g === "string" ? g : g.email).trim().toLowerCase();
@@ -63,6 +66,12 @@ type CreateOptions = {
   answers?: IntakeAnswer[];
   /** Der Gastgeber hat dieser Zeit schon zugestimmt */
   approved?: boolean;
+  /** Nur diese Gastgeber kommen in Frage. Ohne Angabe alle des Meeting-Typs. */
+  onlyHosts?: string[];
+  /** Wer aus dem Team den Termin für den Kunden einträgt */
+  enteredBy?: Actor;
+  /** Wer aus dem Team ihn verschiebt */
+  movedBy?: Actor;
 };
 
 export async function createBooking(et: LoadedEventType, req: BookingRequest, opts: CreateOptions = {}) {
@@ -94,7 +103,9 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
-  const slots = await getSlotsForEventType(et, req.start, end, { rules: opts.rules, moved: replaces && movedBooking(replaces) });
+  const { onlyHosts } = opts;
+  const asked = onlyHosts ? { ...et, hosts: et.hosts.filter((h) => onlyHosts.includes(h.userId)) } : et;
+  const slots = await getSlotsForEventType(asked, req.start, end, { rules: opts.rules, moved: replaces && movedBooking(replaces) });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
   if (!slot) {
     // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
@@ -104,12 +115,14 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
 
   // Ist jemand in genau diesem Moment vergeben worden, kommt bei Round Robin die nächste Person dran
   for (const team of possibleTeams(et, slot.hostIds, replaces?.hostId)) {
-    const reserved = await reserve(et, { ...req, guests, end }, team, { ...opts, asRequest });
+    const phone = req.phone ?? phoneAnswer(et.intake, opts.answers);
+    const reserved = await reserve(et, { ...req, phone, guests, end }, team, { ...opts, asRequest });
     if (!reserved) continue;
     const { booking, jobIds } = reserved;
     if (!asRequest) {
       return complete(booking, {
         replaces,
+        by: opts.enteredBy ?? opts.movedBy,
         undo: () =>
           db.$transaction([
             db.booking.delete({ where: { id: booking.id } }),
@@ -138,7 +151,7 @@ type Request = Omit<BookingRequest, "guests"> & { guests: Guest[]; end: Date };
 type ReserveOptions = CreateOptions & { replaces?: BookingDetails; asRequest: boolean };
 
 /** Trägt die Buchung ein, wenn die Zeit bei allen Gastgebern noch frei ist. Liefert sonst null. */
-async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, { replaces, asRequest, answers }: ReserveOptions) {
+async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, { replaces, asRequest, answers, enteredBy }: ReserveOptions) {
   const [hostId, ...coHostIds] = hostIds;
   const time = { startTime: req.start, endTime: req.end, hostId, coHostIds };
   return db.$transaction(async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
@@ -163,12 +176,13 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
             notes: req.notes,
             language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
             rescheduledFromId: replaces?.id,
+            enteredById: enteredBy?.userId ?? replaces?.enteredById,
             intakeAnswers: answers,
             followUpAllowed: req.followUpAllowed,
             ...(asRequest ? { status: "PENDING", approvalToken: randomBytes(24).toString("base64url") } : {}),
             attendees: {
               create: [
-                { name: req.name, email: req.email, timeZone: req.timeZone },
+                { name: req.name, email: req.email, phone: req.phone, phoneKey: req.phone ? phoneKey(req.phone) || null : null, timeZone: req.timeZone },
                 ...req.guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
               ],
             },
@@ -256,33 +270,43 @@ export function movedBooking(b: Moved): MovedBooking {
   return { id: b.id, hostIds, start: b.startTime, end: b.endTime, eventId: b.googleEventId, uid: b.calendarUid };
 }
 
+type MoveOptions = {
+  /** Wer aus dem Team es ist. Fehlt bei Kunden und über die REST-API. */
+  by?: Actor;
+  /** Das eigene Team braucht keine Bestätigung und keine Frist */
+  byTeam?: boolean;
+  /** Auch zu Zeiten, die Kunden nicht angeboten bekommen */
+  anyTime?: boolean;
+};
+
 /**
  * Verschiebt eine Buchung: Die neue ersetzt die alte in einem Schritt, mit allen Prüfungen.
- * Klappt das nicht, bleibt die alte bestehen. `byTeam`: Das eigene Team braucht keine Bestätigung und keine Frist.
+ * Klappt das nicht, bleibt die alte bestehen.
  */
-export async function rescheduleBooking(manageToken: string, newStart: Date, { byTeam = false } = {}) {
+export async function rescheduleBooking(manageToken: string, newStart: Date, { by, byTeam = !!by, anyTime = false }: MoveOptions = {}) {
   const old = await findByToken(manageToken);
   if (!old) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   if (isOver(old)) throw new CustomerError((tx) => tx.bookingCancelled, 409);
   if (old.startTime < new Date()) throw new CustomerError((tx) => tx.bookingOver);
   if (old.startTime.getTime() === newStart.getTime()) throw new CustomerError((tx) => tx.sameTime);
   if (!byTeam && old.status === "CONFIRMED") checkDeadline(old);
-  const et = await loadEventTypeOf(old);
+  const et = await loadEventTypeOf(old, { forTeam: anyTime });
   if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
   if (!main) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   return book(
-    et,
+    anyTime ? atAnyTime(et) : et,
     {
       start: newStart,
       name: main.name,
       email: main.email,
+      phone: main.phone,
       timeZone: main.timeZone,
-      guests: old.attendees.filter((a) => a.isGuest).map((a) => ({ email: a.email, name: a.name !== a.email ? a.name : undefined })),
+      guests: old.attendees.flatMap((a) => (a.isGuest && a.email ? { email: a.email, name: a.name !== a.email ? a.name : undefined } : [])),
       notes: old.notes ?? undefined,
       language: old.language,
       followUpAllowed: old.followUpAllowed,
     },
-    { replaces: old, approved: byTeam, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
+    { replaces: old, approved: byTeam, movedBy: by, answers: old.intakeAnswers ? readAnswers(old.intakeAnswers) : undefined },
   );
 }

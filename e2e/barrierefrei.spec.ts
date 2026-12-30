@@ -116,7 +116,7 @@ test.describe("Adresse ohne Seite", () => {
   });
 });
 
-const DASHBOARD = ["", "/bookings", "/bookings/…/uebergeben", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
+const DASHBOARD = ["", "/bookings", "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -132,6 +132,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         const id = path.startsWith("/kunden") ? customer.id : path.startsWith("/bookings") ? booking.id : type.id;
         await page.goto(`/dashboard${path.replace("…", id)}`);
         if (path.endsWith("/uebergeben")) await expect(page.getByRole("radio").first()).toBeVisible();
+        if (path.endsWith("/neu") || path.endsWith("/verschieben")) await page.locator(".slot-btn").first().waitFor();
         await check(page, path, dark);
       });
     }

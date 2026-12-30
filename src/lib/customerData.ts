@@ -1,5 +1,6 @@
 import { Prisma, type Negotiation } from "@prisma/client";
 import { OPEN_STATUS } from "@/lib/bookingStatus";
+import { entriesOf, type Person } from "@/lib/customers";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { readAnswers, type Participant } from "@/lib/intake";
@@ -61,19 +62,23 @@ const withoutThoughts = (messages: StoredMessage[]) =>
  * Löscht alles, was in dieser Organisation über eine Person gespeichert ist. Steht noch ein Termin mit ihr an,
  * geht das nicht: Ohne Namen und Adresse könnte ihn niemand mehr absagen.
  */
-export async function eraseCustomer(organizationId: string, email: string) {
+export async function eraseCustomer(organizationId: string, person: Person) {
+  const { email } = person;
+  const entries = entriesOf(person);
   await db.$transaction(async (tx) => {
     const upcoming = await tx.booking.count({
-      where: { organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() }, attendees: { some: { email } } },
+      where: { organizationId, status: { in: OPEN_STATUS }, endTime: { gt: new Date() }, attendees: { some: entries } },
     });
     if (upcoming) {
       throw new UserError(`${upcoming === 1 ? "Ein Termin mit dieser Person steht" : `${upcoming} Termine mit dieser Person stehen`} noch an. Sag ${upcoming === 1 ? "ihn" : "sie"} zuerst ab, dann lassen sich die Daten löschen.`);
     }
-    await wipeBookings(
-      tx,
-      Prisma.sql`SELECT b."id" FROM "Booking" b WHERE b."organizationId" = ${organizationId}
-        AND EXISTS (SELECT 1 FROM "Attendee" a WHERE a."bookingId" = b."id" AND a."email" = ${email} AND NOT a."isGuest")`,
-    );
+    const own = (await tx.booking.findMany({ where: { organizationId, attendees: { some: { ...entries, isGuest: false } } }, select: { id: true } })).map((b) => b.id);
+    await wipeBookings(tx, Prisma.sql`SELECT unnest(${own}::text[]) AS "id"`);
+    // Mails und Webhooks, die nicht ankamen, liegen sonst noch einen Monat bereit
+    await tx.$executeRaw`DELETE FROM "Job" WHERE "organizationId" = ${organizationId} AND "failedAt" IS NOT NULL
+      AND EXISTS (SELECT 1 FROM unnest(${email ? [...own, email] : own}::text[]) AS trace WHERE strpos("payload"::text, trace) > 0)`;
+    // Ohne Adresse gibt es weder Gespräche mit dem Assistenten noch Einladungen von anderen
+    if (!email) return;
     await wipeNegotiations(tx, Prisma.sql`SELECT "id" FROM "Negotiation" WHERE "organizationId" = ${organizationId} AND "customerEmail" = ${email}`);
 
     // War die Person bei jemand anderem nur eingeladen, bleibt dessen Termin mit seinen übrigen Angaben stehen
@@ -91,8 +96,6 @@ export async function eraseCustomer(organizationId: string, email: string) {
       const content = withoutAddress({ transcript, intakeAnswers, apiMessages: withoutThoughts(apiMessages as unknown as StoredMessage[]) }, email);
       await tx.negotiation.update({ where: { id }, data: { ...(content as Record<string, Prisma.InputJsonValue>), participants: others } });
     }
-    // Mails, die nicht ankamen, liegen sonst noch einen Monat bereit
-    await tx.$executeRaw`DELETE FROM "Job" WHERE "organizationId" = ${organizationId} AND "failedAt" IS NOT NULL AND strpos("payload"::text, ${email}) > 0`;
   }, { timeout: 30_000 });
 }
 

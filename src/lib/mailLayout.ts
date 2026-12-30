@@ -42,7 +42,7 @@ const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Nur Web- und Mailadressen werden anklickbar */
-const safeHref = (href: string) => (/^(https?:|mailto:)/i.test(href) ? escapeHtml(href) : "#");
+const safeHref = (href: string) => (/^(https?:|mailto:|tel:)/i.test(href) ? escapeHtml(href) : "#");
 
 /** Baut Text- und HTML-Fassung. Alle Werte werden maskiert, denn Namen und Nachrichten kommen von Kunden. */
 export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): Mail {

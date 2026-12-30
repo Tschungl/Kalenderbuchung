@@ -15,6 +15,8 @@ export const RULES = {
   /** Buchen, pro Adresse und zusätzlich pro E-Mail */
   booking: { limit: 20, windowMs: 10 * MINUTE },
   bookingEmail: { limit: 10, windowMs: HOUR },
+  /** Termine, die jemand aus dem Team einträgt, pro Person */
+  entry: { limit: 60, windowMs: HOUR },
   /** Absagen und Verschieben */
   manage: { limit: 30, windowMs: 10 * MINUTE },
   /** KI-Gespräche kosten Geld, deshalb enger */
