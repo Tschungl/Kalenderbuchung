@@ -11,7 +11,7 @@ export const calendarAccount = (id: string, more: Partial<Prisma.AccountCreateWi
   provider: "google",
   providerAccountId: `google-${id}`,
   refresh_token: "r",
-  scope: "openid https://www.googleapis.com/auth/calendar.events",
+  scope: "openid https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events",
   ...more,
 });
 

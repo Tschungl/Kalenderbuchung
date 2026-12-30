@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { forgetBusy } from "@/lib/busyCache";
 import { calendarOverview, getBusy } from "@/lib/calendar";
-import { MS_PROVIDER, PRIMARY, mayReadCalendar, targetOf } from "@/lib/calendarAccounts";
+import { MS_PROVIDER, PRIMARY, mayReadCalendar, mayWriteCalendar, targetOf } from "@/lib/calendarAccounts";
 import { CalendarProblem } from "@/lib/calendarProblems";
 import { UserError } from "@/lib/formAction";
 import { revokeGoogleAccess } from "@/lib/google";
@@ -50,8 +50,8 @@ export async function rememberLogin(login: Login, email?: string | null) {
 }
 
 /**
- * Ein weiteres Konto kommt dazu. Neue Termine gehen weiter dorthin, wo sie bisher hinkamen. Durfte die App bei den
- * bisherigen Konten keinen Kalender lesen, waren sie nur zum Anmelden da, und das neue übernimmt.
+ * Ein weiteres Konto kommt dazu. Neue Termine gehen weiter dorthin, wo sie bisher hinkamen, außer die App darf dort nichts
+ * eintragen. Durfte sie bei den bisherigen Konten keinen Kalender lesen, waren sie nur zum Anmelden da, und das neue übernimmt.
  */
 export async function addAccount(userId: string, providerAccountId: string) {
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, include: { accounts: true } });
@@ -63,7 +63,8 @@ export async function addAccount(userId: string, providerAccountId: string) {
     // Ohne Erlaubnis würde das Konto alle freien Zeiten sperren
     await db.account.update({ where: keyOf(added), ...loginOnly });
   } else if (others.some(mayReadCalendar)) {
-    const target = targetOf(user, others)!;
+    const before = targetOf(user, others)!;
+    const target = mayWriteCalendar(before.account) || !mayWriteCalendar(added) ? before : { account: added, calendarId: PRIMARY };
     await db.user.update({ where: { id: userId }, data: { targetAccountId: target.account.providerAccountId, targetCalendarId: target.calendarId } });
   } else {
     await db.$transaction([
@@ -93,7 +94,12 @@ export async function saveCalendarChoice(userId: string, choice: CalendarChoice)
     if (busy.length > MAX_CALENDARS) throw new UserError(`Es können höchstens ${MAX_CALENDARS} Kalender pro Konto zählen.`);
     return db.account.updateMany({ where: { userId, providerAccountId: account.id }, data: { busyCalendars: busy } });
   });
-  await db.$transaction([...updates, db.user.update({ where: { id: userId }, data: { targetAccountId: accountId, targetCalendarId: calendarId } })]);
+  await db.$transaction([
+    ...updates,
+    db.user.update({ where: { id: userId }, data: { targetAccountId: accountId, targetCalendarId: calendarId } }),
+    // Im neuen Kalender darf die App etwas eintragen, das wurde oben geprüft
+    ...(unchanged ? [] : [db.account.updateMany({ where: { userId, problem: "write" }, data: { problem: null, problemSince: null } })]),
+  ]);
   await recheck(userId);
 }
 

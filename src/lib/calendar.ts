@@ -1,8 +1,8 @@
 import type { Account, Booking } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
-import { PRIMARY, byAge, countedCalendars, demoCalendar, mayReadCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
-import { problemSolved, watch } from "@/lib/calendarHealth";
+import { PRIMARY, byAge, countedCalendars, demoCalendar, isReadOnly, mayReadCalendar, mayWriteCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
+import { remember, watch } from "@/lib/calendarHealth";
 import { CalendarProblem, inDoubt } from "@/lib/calendarProblems";
 import {
   cancelGoogleEvent,
@@ -65,6 +65,12 @@ export async function getBusy(userId: string, from: Date, to: Date, ignore?: Ign
   const setup = await loadSetup(userId);
   const counted = countedCalendars(setup, setup.accounts);
   if (!counted.length) throw new Error(`Kein Kalender für User ${userId} verbunden`);
+  const into = targetOf(setup, setup.accounts);
+  // Hier würde jede Buchung beim Eintragen scheitern, also gibt es auch keine freien Zeiten
+  if (into && isReadOnly(into.account)) {
+    await remember(into.account, "write");
+    throw new CalendarProblem("write", `In den Kalender von User ${userId} lässt sich nichts eintragen`);
+  }
   const busy = await Promise.all(
     counted.map(({ account, calendarIds }) =>
       watch(account, () => (providerOf(account) === "microsoft" ? getMicrosoftBusy : getGoogleBusy)(account, calendarIds, from, to, ignore)),
@@ -96,6 +102,8 @@ export async function createCalendarEvent(userId: string, event: NewEvent) {
     const created = await (provider === "microsoft" ? createMicrosoftEvent : createGoogleEvent)(account, calendarId, event);
     return { ...created, provider, accountId: account.providerAccountId, calendarId };
   } catch (err) {
+    // Beim Lesen fiele das nicht auf: Die Seite würde weiter Zeiten zeigen, und jeder Kunde bekäme dieselbe Fehlermeldung
+    if (err instanceof CalendarProblem) await remember(account, err.kind);
     if (!inDoubt(err)) throw err;
     throw new LostEntry(placeIn(userId, target, event), err);
   }
@@ -186,11 +194,13 @@ export async function calendarOverview(userId: string): Promise<{ accounts: Acco
       const base = { id: account.providerAccountId, provider: providerOf(account), busy: account.busyCalendars, problem: account.problem };
       if (!mayReadCalendar(account)) return { ...base, email: account.email, calendars: null, problem: "access" };
       try {
-        const { email, calendars } = await (base.provider === "microsoft" ? listMicrosoftCalendars : listGoogleCalendars)(account);
-        // Die Liste ist da, also klappt der Zugriff wieder. Fehlen kann nur noch ein ausgewählter Kalender.
+        const { email, calendars: listed } = await (base.provider === "microsoft" ? listMicrosoftCalendars : listGoogleCalendars)(account);
+        const calendars = mayWriteCalendar(account) ? listed : listed.map((c) => ({ ...c, writable: false }));
+        // Die Liste ist da, also klappt der Zugriff wieder. Fehlen kann nur noch ein ausgewählter Kalender oder das Recht, dort etwas einzutragen.
         const gone = counted.get(account)?.some((id) => !calendars.some((c) => c.id === id));
-        if (!gone) await problemSolved(account);
-        return { ...base, email: account.email ?? email, calendars, problem: gone ? "calendar" : null };
+        const locked = target?.account === account && !calendars.some((c) => c.id === target.calendarId && c.writable);
+        if (!gone) await remember(account, locked ? "write" : null);
+        return { ...base, email: account.email ?? email, calendars, problem: gone ? "calendar" : locked ? "write" : null };
       } catch (err) {
         console.error(`[kalender] Liste für ${userId} nicht geladen`, err);
         return { ...base, email: account.email, calendars: null, problem: err instanceof CalendarProblem ? err.kind : base.problem };

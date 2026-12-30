@@ -11,7 +11,6 @@ import { WEBHOOK_EVENT_LABEL, deliverWebhook, type WebhookEvent } from "@/lib/in
 import { sendMail } from "@/lib/mail";
 import type { AddressedMail } from "@/lib/mailLayout";
 import { inTurn } from "@/lib/parallel";
-import { deleteZoomMeeting } from "@/lib/zoom";
 
 /**
  * Nacharbeiten: Mails, Webhooks und das Aufräumen in fremden Kalendern.
@@ -63,9 +62,6 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number, attempts: number) 
     await cancelCalendarEvent(place);
     forgetBusy(place.userId);
   },
-  async zoom({ userId, meetingId }) {
-    await deleteZoomMeeting(userId, meetingId);
-  },
   async seats({ groupId }) {
     // Kommen viele auf einmal dazu, stimmt die Zahl meistens schon, wenn der Nächste dran ist
     await inTurn<number | undefined>(`seats ${groupId}`, async (written) => {
@@ -80,7 +76,10 @@ const HANDLERS: { [K in Kind]: (work: Work[K], jobId: number, attempts: number) 
       return written;
     });
   },
-  // Beide legen selbst Nacharbeiten an, deshalb werden sie erst hier geladen
+  // Diese drei legen selbst Nacharbeiten an, deshalb werden sie erst hier geladen
+  async zoom({ userId, meetingId }) {
+    await (await import("@/lib/zoom")).deleteZoomMeeting(userId, meetingId);
+  },
   async finish(work, jobId, attempts) {
     await (await import("@/lib/unfinished")).finishBooking(work, jobId, attempts);
   },

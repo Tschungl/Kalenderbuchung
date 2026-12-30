@@ -148,7 +148,7 @@ async function outlookApi(url, init) {
 }
 
 // ---------- Anmeldung ----------
-// Der Anmelde-Code enthält die Person als base64url-JSON: { sub, email, name }, mit `noCalendar` ohne Zugriff auf den Kalender
+// Der Anmelde-Code enthält die Person als base64url-JSON: { sub, email, name }, mit `noCalendar` ohne Zugriff auf den Kalender, mit `onlyRead` nur zum Lesen
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const TENANT = "11111111-2222-3333-4444-555555555555";
@@ -196,7 +196,7 @@ async function login(url, readBody) {
       refresh_token: `kalender-${person.sub}`,
       expires_in: 3599,
       token_type: "Bearer",
-      scope: `openid profile email${person.noCalendar ? "" : microsoft ? " Calendars.ReadWrite" : " https://www.googleapis.com/auth/calendar.events"}`,
+      scope: `openid profile email${person.noCalendar ? "" : microsoft ? " Calendars.ReadWrite" : ` https://www.googleapis.com/auth/calendar.readonly${person.onlyRead ? "" : " https://www.googleapis.com/auth/calendar.events"}`}`,
       id_token: signedToken({
         iss: microsoft ? `https://login.microsoftonline.com/${TENANT}/v2.0` : "https://accounts.google.com",
         tid: microsoft ? TENANT : undefined,

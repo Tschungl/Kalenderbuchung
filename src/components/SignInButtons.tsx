@@ -18,7 +18,8 @@ export function SignInButtons({ redirectTo, suffix = "anmelden" }: { redirectTo:
             await signIn("google", { redirectTo });
           }}
         >
-          <button className="btn w-full">Mit Google {suffix}</button>
+          <button className="btn w-full" aria-describedby="google-hinweis">Mit Google {suffix}</button>
+          <p id="google-hinweis" className="hint mb-3">Google fragt danach, was die App darf. Setze dort alle Häkchen zum Kalender, sonst kann dich niemand buchen.</p>
         </form>
       )}
       {microsoftEnabled && (

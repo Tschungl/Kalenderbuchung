@@ -54,6 +54,13 @@ async function request<T>(work: () => Promise<{ data: T }>): Promise<T> {
 const statusOf = (err: unknown) => (err as { status?: number }).status;
 const TIMEOUT = { timeout: 10_000 };
 
+/** Lesen darf die App vielleicht, eintragen nicht: Beim Verbinden fehlte ein Häkchen, oder der Kalender ist nur zum Lesen freigegeben. */
+function mayNotWrite(err: unknown): boolean {
+  const { status, response } = (err instanceof CalendarProblem ? err.cause : err) as GoogleError;
+  const error = response?.data?.error;
+  return status === 403 && typeof error === "object" && !!error.errors?.some((e) => /insufficient|requiredAccessLevel/i.test(e.reason ?? ""));
+}
+
 export type CalendarInfo = { id: string; name: string; writable: boolean };
 
 /** Alle Kalender des Kontos, deren Belegt-Zeiten die App lesen darf, der Hauptkalender zuerst */
@@ -70,7 +77,8 @@ export async function listGoogleCalendars(account: Account): Promise<{ email: st
       .map((c) => ({
         id: c.primary ? PRIMARY : c.id!,
         name: c.summaryOverride ?? c.summary ?? c.id!,
-        writable: c.accessRole === "owner" || c.accessRole === "writer",
+        // „writerWithoutPrivateAccess“ sieht private Termine nicht im Einzelnen, darf aber eintragen
+        writable: c.accessRole === "owner" || !!c.accessRole?.startsWith("writer"),
       })),
   };
 }
@@ -183,6 +191,7 @@ export async function createGoogleEvent(account: Account, calendarId: string, ev
   const created = await insert().catch(again).catch((err) => {
     // Den Eintrag gibt es schon: Ein früherer Versuch hatte doch geklappt, vielleicht vor einem Absturz der App
     if (statusOf(err) === 409) return request(() => client.events.get({ calendarId, eventId: id }, TIMEOUT));
+    if (mayNotWrite(err)) throw new CalendarProblem("write", `In den Google-Kalender ${calendarId} lässt sich nichts eintragen`, { cause: err });
     throw err;
   });
   const meetUrl = created.hangoutLink ?? created.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? null;

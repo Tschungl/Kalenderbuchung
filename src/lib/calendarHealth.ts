@@ -20,10 +20,8 @@ export async function watch<T>(account: Key, work: () => Promise<T>): Promise<T>
   }
 }
 
-/** Der Zugriff klappt nachweislich wieder */
-export const problemSolved = (account: Key) => remember(account, null);
-
-async function remember({ provider, providerAccountId, problem: known }: Key, problem: ProblemKind | null) {
+/** Hält fest, was mit dem Kalender eines Kontos nicht klappt. `null`: Es geht nachweislich wieder. */
+export async function remember({ provider, providerAccountId, problem: known }: Key, problem: ProblemKind | null) {
   if (problem === known) return;
   try {
     await db.account.updateMany({ where: { provider, providerAccountId }, data: { problem, problemSince: problem ? new Date() : null } });

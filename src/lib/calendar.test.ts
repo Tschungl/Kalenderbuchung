@@ -11,12 +11,13 @@ vi.mock("@/lib/google", () => google);
 vi.mock("@/lib/microsoft", () => microsoft);
 vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mail")>()), ...mail }));
 
+const [READ, WRITE] = ["https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events"];
 const account = (id: string, more = {}) => ({
   provider: "google",
   providerAccountId: id,
   createdAt: new Date("2026-01-01"),
   busyCalendars: ["primary"],
-  scope: "calendar",
+  scope: `openid ${READ} ${WRITE}`,
   problem: null as string | null,
   ...more,
 });
@@ -53,6 +54,22 @@ describe("Auswahl der Konten", () => {
     // Ein reines Anmelde-Konto stört nicht
     expect(state(work, account("c", { busyCalendars: [], scope: "openid", problem: "access" }))).toBe("ok");
   });
+
+  it("unterscheidet, ob die App lesen und ob sie eintragen darf", () => {
+    const state = (...accounts: ReturnType<typeof account>[]) => connectionOf({ ...nothingChosen, accounts }).state;
+    // Google fragt nach beidem mit eigenen Häkchen
+    expect(state(account("a", { scope: `openid ${READ}` }))).toBe("readonly");
+    expect(state(account("a", { scope: `${WRITE} openid` }))).toBe("missing");
+    expect(state(account("a", { scope: `openid ${READ} https://www.googleapis.com/auth/userinfo.email ${WRITE}` }))).toBe("ok");
+    expect(state(account("a", { scope: "https://www.googleapis.com/auth/calendar" }))).toBe("ok");
+    expect(state(account("a", { scope: "https://graph.microsoft.com/Calendars.ReadWrite User.Read" }))).toBe("ok");
+    expect(state(account("a", { scope: "Calendars.Read User.Read" }))).toBe("readonly");
+    // Konten von früher haben keine Angabe
+    expect(state(account("a", { scope: null }))).toBe("ok");
+    // Wo keine neuen Termine hinkommen, reicht das Lesen
+    expect(state(work, account("b", { createdAt: new Date("2026-02-01"), scope: READ, problem: "write" }))).toBe("ok");
+    expect(state(account("a", { problem: "write" }))).toBe("readonly");
+  });
 });
 
 describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
@@ -86,7 +103,7 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     google.getGoogleBusy.mockResolvedValue([]);
     mail.sendMail.mockClear();
     await db.account.deleteMany({ where: { userId, providerAccountId: { not: first } } });
-    await db.account.update({ where: { provider_providerAccountId: { provider: "google", providerAccountId: first } }, data: { busyCalendars: ["primary"], problem: null, problemSince: null, problemMailedAt: null, scope: "calendar" } });
+    await db.account.update({ where: { provider_providerAccountId: { provider: "google", providerAccountId: first } }, data: { busyCalendars: ["primary"], problem: null, problemSince: null, problemMailedAt: null, scope: `${READ} ${WRITE}` } });
     await db.user.update({ where: { id: userId }, data: nothingChosen });
   });
 
@@ -193,7 +210,7 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     expect(await getBusy(userId, from, to)).toEqual([]);
     expect(google.getGoogleBusy).toHaveBeenCalledTimes(1);
     // Mit Erlaubnis noch einmal verbunden: jetzt zählt es
-    await rememberLogin({ provider: "google", providerAccountId: second(), refresh_token: "neu", scope: "openid calendar.events" }, "privat@example.com");
+    await rememberLogin({ provider: "google", providerAccountId: second(), refresh_token: "neu", scope: calendarAccount("").scope }, "privat@example.com");
     expect(await load(second())).toMatchObject({ busyCalendars: ["primary"], email: "privat@example.com" });
 
     // Umgekehrt: Das erste Konto diente nur zum Anmelden, das neue übernimmt
@@ -203,6 +220,53 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     await connect();
     expect((await load(first)).busyCalendars).toEqual([]);
     expect(await target()).toEqual({ targetAccountId: second(), targetCalendarId: "primary" });
+  });
+
+  it("bietet keine Zeiten an, wo jede Buchung beim Eintragen scheitern würde, und sagt der Person Bescheid", async () => {
+    const event = { summary: "Test", start: from, end: to, timeZone: "UTC", attendees: [], withMeet: false, requestId: "0a1b" };
+    google.createGoogleEvent.mockRejectedValue(new CalendarProblem("write", "nur zum Lesen freigegeben"));
+    await db.user.update({ where: { id: userId }, data: { targetCalendarId: "team" } });
+    expect(await getBusy(userId, from, to)).toEqual([]);
+    // Lesen klappt, das Eintragen nicht. Danach soll es kein zweiter Kunde versuchen.
+    await expect(createCalendarEvent(userId, event)).rejects.toThrow("nur zum Lesen");
+    await expect(getBusy(userId, from, to)).rejects.toMatchObject({ kind: "write" });
+    expect(await load(first)).toMatchObject({ problem: "write", problemSince: expect.any(Date) });
+    await reportBrokenCalendars(new Date(Date.now() + 6 * 60_000));
+    const [, subject, text] = mail.sendMail.mock.calls.find(([address]) => address === f.hosts[0].email)!;
+    expect(subject).toBe("Bitte prüfen: In deinen Google Kalender lässt sich nichts eintragen");
+    expect(text).toContain("alle Häkchen");
+
+    // Der Kalender ist wieder beschreibbar: Es genügt, die Seite zu öffnen
+    google.listGoogleCalendars.mockResolvedValueOnce({ email: null, calendars: [{ id: "primary", name: "a", writable: true }, { id: "team", name: "b", writable: false }] });
+    expect((await calendarOverview(userId)).accounts[0].problem).toBe("write");
+    google.listGoogleCalendars.mockResolvedValue(list("primary", "team"));
+    expect((await calendarOverview(userId)).accounts[0].problem).toBeNull();
+    expect(await getBusy(userId, from, to)).toEqual([]);
+    // Oder ein anderer Kalender übernimmt
+    await createCalendarEvent(userId, event).catch(() => {});
+    await saveCalendarChoice(userId, { busy: { [first]: ["primary"] }, target: { accountId: first, calendarId: "primary" } });
+    expect(await getBusy(userId, from, to)).toEqual([]);
+    expect((await load(first)).problem).toBeNull();
+  });
+
+  it("kommt damit zurecht, wenn bei Google nur das Häkchen zum Lesen gesetzt wurde", async () => {
+    await db.account.updateMany({ where: { userId }, data: { scope: `openid ${READ}` } });
+    await expect(getBusy(userId, from, to)).rejects.toMatchObject({ kind: "write" });
+    expect(google.getGoogleBusy).not.toHaveBeenCalled();
+    google.listGoogleCalendars.mockResolvedValue(list("primary", "team"));
+    const { accounts } = await calendarOverview(userId);
+    expect(accounts[0]).toMatchObject({ problem: "write", calendars: [{ writable: false }, { writable: false }] });
+    // Ein weiteres Konto mit beiden Häkchen übernimmt die neuen Termine, das erste zählt weiter als belegt
+    await connect();
+    expect(await target()).toEqual({ targetAccountId: second(), targetCalendarId: "primary" });
+    google.getGoogleBusy.mockImplementation(async (a: { providerAccountId: string }) => (a.providerAccountId === first ? [busy(9)] : []));
+    expect(await getBusy(userId, from, to)).toEqual([busy(9)]);
+    // Oder die Person verbindet das erste neu und setzt beide
+    await db.account.deleteMany({ where: { userId, providerAccountId: second() } });
+    await db.user.update({ where: { id: userId }, data: nothingChosen });
+    await rememberLogin({ provider: "google", providerAccountId: first, refresh_token: "neu", scope: `${READ} ${WRITE}` });
+    expect(await getBusy(userId, from, to)).toEqual([busy(9)]);
+    expect(await load(first)).toMatchObject({ problem: null, busyCalendars: ["primary"] });
   });
 
   it("speichert nur Kalender, die es gibt, und nur beschreibbare für neue Termine", async () => {

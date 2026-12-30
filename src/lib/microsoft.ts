@@ -86,7 +86,8 @@ async function graph<T>(account: Account, path: string, init: RequestInit = {}):
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     const message = `Graph ${init.method ?? "GET"} ${path}: ${res.status} ${text.slice(0, 300)}`;
-    if (res.status === 401 || res.status === 403) throw new CalendarProblem("access", message);
+    // Ein nur zum Lesen freigegebener Kalender lehnt erst das Eintragen ab
+    if (res.status === 401 || res.status === 403) throw new CalendarProblem(res.status === 403 && init.method ? "write" : "access", message);
     throw Object.assign(new Error(message), { status: res.status });
   }
   return (res.status === 202 || res.status === 204 ? undefined : await res.json()) as T;
@@ -236,11 +237,14 @@ export async function findLostMicrosoftEvent(account: Account, calendarId: strin
 }
 
 export async function cancelMicrosoftEvent(account: Account, calendarId: string, eventId: string) {
+  // Der Weg über den Kalender klappt auch, wenn er einem Kollegen gehört und nur freigegeben ist
+  const path = `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const cancel = graph(account, `${path}/cancel`, { method: "POST", body: JSON.stringify({ comment: "Der Termin wurde abgesagt." }) });
   try {
-    // Der Weg über den Kalender klappt auch, wenn er einem Kollegen gehört und nur freigegeben ist
-    await graph(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}/cancel`, {
-      method: "POST",
-      body: JSON.stringify({ comment: "Der Termin wurde abgesagt." }),
+    // Absagen lässt sich nur eine Besprechung. Ein Termin ohne Eingeladene wird einfach gelöscht, zum Beispiel der eines Kunden ohne E-Mail-Adresse.
+    await cancel.catch((err) => {
+      if (statusOf(err) !== 400) throw err;
+      return graph(account, path, { method: "DELETE" });
     });
   } catch (err) {
     // Hat der Gastgeber den Termin schon selbst gelöscht, ist nichts mehr zu tun

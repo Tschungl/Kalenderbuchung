@@ -44,8 +44,15 @@ export function countedCalendars<A extends Selected>(target: Target, accounts: A
     .filter(({ calendarIds }) => calendarIds.length > 0);
 }
 
-/** Hat die Person beim Anmelden den Zugriff auf den Kalender erlaubt? Ohne Angabe (alte Konten) ist es unbekannt und gilt als Ja. */
-export const mayReadCalendar = ({ scope }: Pick<Account, "scope">) => !scope || /calendar/i.test(scope);
+/**
+ * Was die Person beim Verbinden erlaubt hat. Google fragt mit eigenen Häkchen nach dem Lesen und nach dem Eintragen,
+ * eins davon kann also fehlen. Ohne Angabe (alte Konten) ist es unbekannt und gilt als Ja.
+ */
+export const mayReadCalendar = ({ scope }: Pick<Account, "scope">) => !scope || /auth\/calendar(\.readonly)?(\s|$)|calendars\.read/i.test(scope);
+export const mayWriteCalendar = ({ scope }: Pick<Account, "scope">) => !scope || /auth\/calendar(\.events)?(\s|$)|calendars\.readwrite/i.test(scope);
+
+/** Lässt sich dort nichts eintragen? „write“ steht am Konto, wenn es zuletzt daran gescheitert ist. */
+export const isReadOnly = (account: Pick<Account, "scope" | "problem">) => account.problem === "write" || !mayWriteCalendar(account);
 
 /** Was connectionOf braucht, ohne die Zugangsdaten mitzuladen */
 export const CONNECTION = {
@@ -58,13 +65,17 @@ type ConnectedUser = Prisma.UserGetPayload<{ select: typeof CONNECTION }>;
 
 /**
  * Stand der Kalender-Verbindung einer Person. Nur bei „ok“ gibt es freie Zeiten:
- * - missing: kein Kalender verbunden oder der Zugriff wurde beim Anmelden nicht erlaubt
- * - broken:  ein Kalender ist nicht mehr lesbar (siehe src/lib/calendarProblems.ts)
+ * - missing:  kein Kalender verbunden oder der Zugriff wurde beim Anmelden nicht erlaubt
+ * - readonly: lesen darf die App, aber in den Kalender für neue Termine nichts eintragen
+ * - broken:   ein Kalender ist nicht mehr lesbar (siehe src/lib/calendarProblems.ts)
  */
-export function connectionOf(user: ConnectedUser): { state: "ok" | "missing" | "broken"; providers: CalendarProvider[] } {
+export function connectionOf(user: ConnectedUser): { state: "ok" | "missing" | "readonly" | "broken"; providers: CalendarProvider[] } {
   const accounts = countedCalendars(user, user.accounts).map((c) => c.account);
   const providers = [...new Set(accounts.map(providerOf))];
   if (demoCalendar()) return { state: "ok", providers: providers.length ? providers : ["google"] };
   if (!accounts.length || !accounts.every(mayReadCalendar)) return { state: "missing", providers };
-  return { state: accounts.some((a) => a.problem) ? "broken" : "ok", providers };
+  const into = targetOf(user, user.accounts);
+  if (into && isReadOnly(into.account)) return { state: "readonly", providers };
+  // „write“ zählt nur beim Kalender für neue Termine, der steht oben
+  return { state: accounts.some((a) => a.problem && a.problem !== "write") ? "broken" : "ok", providers };
 }

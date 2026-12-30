@@ -1,7 +1,7 @@
 import type { LocationType } from "@prisma/client";
 import { providerFor } from "@/lib/calendar";
 import { demoCalendar, type CalendarProvider } from "@/lib/calendarAccounts";
-import { createZoomMeeting, hasZoom } from "@/lib/zoom";
+import { ZoomNotConnected, createZoomMeeting, hasZoom } from "@/lib/zoom";
 
 /**
  * Entscheidet pro Buchung, wie die Videokonferenz entsteht:
@@ -51,6 +51,12 @@ function demoDigits(seed: string, n: number) {
   return String(h).padEnd(n, "7").slice(0, n);
 }
 
+/** Gilt die Verbindung nicht mehr, geht es weiter wie ohne. Sonst könnte niemand buchen, bis die Person es merkt. */
+function whenConnected(err: unknown): null {
+  if (err instanceof ZoomNotConnected) return null;
+  throw err;
+}
+
 export async function planConference(
   et: Location,
   organizerId: string,
@@ -82,8 +88,9 @@ export async function planConference(
         const url = `https://zoom.us/j/${demoDigits(meeting.seed, 11)}`;
         return { withMeet: false, meetingUrl: url, location: url, zoomMeetingId: `demo-${meeting.seed}`, descriptionLine: `Zoom: ${url}` };
       }
-      if (zoom || (await hasZoom(organizerId))) {
-        const { meetingId, joinUrl } = zoom ?? (await createZoomMeeting(organizerId, meeting));
+      const made = zoom ?? ((await hasZoom(organizerId)) ? await createZoomMeeting(organizerId, meeting).catch(whenConnected) : null);
+      if (made) {
+        const { meetingId, joinUrl } = made;
         return { withMeet: false, meetingUrl: joinUrl, location: joinUrl, zoomMeetingId: meetingId, descriptionLine: `Zoom: ${joinUrl}` };
       }
       return fixedLink

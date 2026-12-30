@@ -107,7 +107,7 @@ function Account({ account, name, removable, children }: { account: AccountCalen
       <div className="px-4 py-3">
         {account.problem && (
           <div className="mb-3 space-y-2 rounded-lg bg-warn-wash p-3 text-sm text-warn">
-            <p>{problemText(account.problem)}</p>
+            <p>{problemText(account.problem, account.provider)}</p>
             {account.problem !== "calendar" && <ConnectButton provider={account.provider} email={account.email} icon="repeat">Neu verbinden</ConnectButton>}
           </div>
         )}
