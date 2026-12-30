@@ -185,8 +185,12 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
     await integrations.deleteWebhook(hook.id, null, form());
     await integrations.deleteWebhook(hook.id, null, form());
     await integrations.deleteApiKey(key.id, null, form());
+    expect(await integrations.createApiKey({}, form({ name: "Kurz", days: "31" }))).toEqual({ error: "Bitte wähle aus, wie lange der Schlüssel gilt." });
+    await integrations.createApiKey({}, form({ name: "Kurz", days: "30" }));
+    const { expiresAt } = await db.apiKey.findFirstOrThrow({ where: { organizationId: f.org.id } });
+    expect(Math.round((expiresAt!.getTime() - Date.now()) / 86_400_000)).toBe(30);
     expect(await news()).toEqual(
-      ["hat einen Webhook an hooks.example.com angelegt", "hat den API-Schlüssel „n8n“ angelegt", "hat den Webhook an hooks.example.com pausiert", "hat den Webhook an hooks.example.com gelöscht", "hat den API-Schlüssel „n8n“ widerrufen"].map((text) => `Gastgeber 2 ${text}`),
+      ["hat einen Webhook an hooks.example.com angelegt", "hat den API-Schlüssel „n8n“ angelegt", "hat den Webhook an hooks.example.com pausiert", "hat den Webhook an hooks.example.com gelöscht", "hat den API-Schlüssel „n8n“ widerrufen", `hat den API-Schlüssel „Kurz“ angelegt, gültig bis ${when(expiresAt!)}`].map((text) => `Gastgeber 2 ${text}`),
     );
     await signIn(0);
   });

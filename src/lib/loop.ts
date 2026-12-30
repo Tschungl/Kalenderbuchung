@@ -3,6 +3,7 @@ import { checkCalendars, reportBrokenCalendars } from "@/lib/calendarCheck";
 import { askAboutGone, syncCalendars } from "@/lib/calendarSync";
 import { eraseExpired } from "@/lib/customerData";
 import { db } from "@/lib/db";
+import { warnAboutKeys } from "@/lib/integrations/keyExpiry";
 import { runDueJobs } from "@/lib/jobs";
 import { sendDueReminders, sendFollowUps } from "@/lib/reminders";
 import { settleRequests } from "@/lib/requests";
@@ -10,13 +11,14 @@ import { keepZoomConnected } from "@/lib/zoom";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** So oft wird nachgesehen, ob die Kalender aller Gastgeber noch erreichbar sind und Zoom verbunden bleibt */
+/** So oft wird nachgesehen, ob die Kalender aller Gastgeber noch erreichbar sind, Zoom verbunden bleibt und API-Schlüssel ablaufen */
 const CONNECTION_CHECK_MS = 6 * 60 * MINUTE;
 
 let connectionsCheckedAt = 0;
 
 /** Läuft neben allem anderen her: Antwortet ein Anbieter nicht, sollen Erinnerungen und Mails nicht darauf warten. */
 async function checkConnections() {
+  await warnAboutKeys().catch((err) => console.error("[hintergrund] API-Schlüssel nicht geprüft", err));
   await checkCalendars().catch((err) => console.error("[hintergrund] Kalender nicht geprüft", err));
   await keepZoomConnected().catch((err) => console.error("[hintergrund] Zoom nicht geprüft", err));
 }

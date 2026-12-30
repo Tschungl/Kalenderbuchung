@@ -36,4 +36,16 @@ describe.skipIf(!hasDb)("API-Authentifizierung", async () => {
     const stored = await db.apiKey.findUnique({ where: { hash } });
     expect(stored?.lastUsedAt).not.toBeNull();
   });
+
+  it("erkennt abgelaufene Schlüssel", async () => {
+    const keys = await Promise.all(
+      [-1000, 60_000].map(async (ms) => {
+        const { key, prefix, hash } = generateApiKey();
+        await db.apiKey.create({ data: { organizationId: org.id, name: "Kurz", prefix, hash, expiresAt: new Date(Date.now() + ms) } });
+        return { hash, access: await authenticateApiKey(req(`Bearer ${key}`)) };
+      }),
+    );
+    expect(keys.map((k) => k.access?.expired)).toEqual([true, false]);
+    expect((await db.apiKey.findUniqueOrThrow({ where: { hash: keys[0].hash } })).lastUsedAt).toBeNull();
+  });
 });
