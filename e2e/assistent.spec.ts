@@ -78,6 +78,36 @@ test("Muss jeder Termin freigegeben werden, steht das im Chat und es bleibt eine
   await world.mails(host.email!);
 });
 
+test("Mehrere Zeiten vorschlagen, der Gastgeber sucht sich eine aus", async ({ page, world }) => {
+  const [host] = world.hosts;
+  await db.schedule.update({ where: { userId: host.id }, data: { weekly: OFFICE } });
+  const type = await world.eventType({ negotiation: { ...RULES, approval: "always" } });
+  await page.goto(`/${world.org.slug}/${type.slug}?name=Erika%20Beispiel&email=${world.address("erika")}`);
+  await page.getByRole("button", { name: "Sagen Sie uns, wann es Ihnen passt" }).click();
+  await expect(page.getByText("bis zu drei Zeiten vorschlagen")).toBeVisible();
+  await page.getByLabel("Wann passt es Ihnen?").fill("Nächste Woche");
+  await page.getByRole("button", { name: "Nachricht senden" }).click();
+  const chat = page.getByRole("log");
+  await chat.getByRole("button", { name: "Mehrere Zeiten vorschlagen" }).click();
+  await expect(chat.getByRole("button", { name: "Zeiten auswählen" })).toBeDisabled();
+  await chat.getByRole("button").nth(0).click();
+  await chat.getByRole("button").nth(1).click();
+  await expect(chat.getByRole("button", { pressed: true })).toHaveCount(2);
+  await chat.getByRole("button", { name: "2 Zeiten vorschlagen" }).click();
+  await expect(page.getByText("Wir fragen beim Gastgeber nach.")).toBeVisible();
+
+  const [request] = await world.mails(host.email!);
+  expect(request).toContain("schlägt dir 2 Zeiten vor");
+  await page.goto(new URL(request.match(/https?:\/\/\S+\/verhandlung\/freigabe\/[\w-]+/)![0]).pathname);
+  await expect(page.getByRole("heading", { name: "Welche Zeit passt dir?" })).toBeVisible();
+  await page.getByRole("button", { name: /buchen$/ }).nth(1).click();
+  await expect(page.getByRole("heading", { name: "Freigegeben und gebucht" })).toBeVisible();
+  expect(await world.calendar(host)).toHaveLength(1);
+  const { pendingStarts } = await db.negotiation.findFirstOrThrow({ where: { organizationId: world.org.id } });
+  expect((await db.booking.findFirstOrThrow({ where: { organizationId: world.org.id } })).startTime).toEqual(pendingStarts[1]);
+  await world.mails(world.address("erika"));
+});
+
 test("Uhrzeiten mit Mittagspause und Freigabe einstellen", async ({ page, world }) => {
   const type = await world.eventType({ negotiation: { enabled: true } });
   await world.signIn(page);

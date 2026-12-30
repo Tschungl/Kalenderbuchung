@@ -541,6 +541,8 @@ model Negotiation {
   // Der Kunde hat angekreuzt, dass er nach dem Termin eine Nachricht bekommen darf
   followUpAllowed Boolean          @default(false)
   pendingStart   DateTime?
+  // Alle Zeiten, unter denen der Gastgeber wählen kann. Leer = nur pendingStart (Anfragen aus älteren Versionen)
+  pendingStarts  DateTime[]        @default([])
   pendingReason  String?
   approvalToken  String?           @unique
   // Solange der Assistent an einer Antwort arbeitet, nimmt er keine weitere Nachricht an

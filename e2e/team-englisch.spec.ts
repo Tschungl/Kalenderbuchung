@@ -85,4 +85,11 @@ test("Einladung, Anfrage und Freigabe folgen dem Link aus der Mail", async ({ pa
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await checkEnglish(page, path);
   }
+
+  // Schlägt der Kunde mehrere Zeiten vor, sieht die Seite anders aus
+  const start = waiting.pendingStart!;
+  await db.negotiation.update({ where: { id: waiting.id }, data: { pendingStarts: [start, new Date(start.getTime() + 3_600_000)] } });
+  await page.goto(`/verhandlung/freigabe/${waiting.approvalToken}?lang=en&ergebnis=vergeben`);
+  await expect(page.getByRole("button", { name: /^Book / })).toHaveCount(2);
+  await checkEnglish(page, "Mehrere Zeiten");
 });

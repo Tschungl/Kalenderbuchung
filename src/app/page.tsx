@@ -65,8 +65,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
     <TeamLanguage language={t.language}>
       <main className="app mx-auto max-w-6xl px-5 py-6 sm:px-8">
         <header className="flex items-center justify-between">
-          <span className="flex items-center gap-3 font-bold"><Logo />Kalenderbuchung</span>
-          <div className="flex items-center gap-5">
+          <span className="flex items-center gap-3 font-bold"><Logo /><span className={session ? "max-sm:sr-only" : "max-[24rem]:sr-only"}>Kalenderbuchung</span></span>
+          <div className="flex items-center gap-4 sm:gap-5">
             <LanguageLink t={t} path="/" className="link text-sm" />
             <Link href={session ? "/dashboard" : login} className="btn-secondary">{session ? t("Zum Dashboard", "Go to dashboard") : t("Anmelden", "Sign in")}</Link>
           </div>

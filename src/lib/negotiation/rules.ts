@@ -47,6 +47,9 @@ export function parseRules(value: unknown): NegotiationRules {
   return parsed.success ? parsed.data : DEFAULT_RULES;
 }
 
+/** So viele Zeiten kann ein Kunde dem Gastgeber auf einmal vorschlagen */
+export const MAX_SUGGESTIONS = 3;
+
 /** Ist jeder Termin, den der Assistent vereinbart, zuerst nur eine Anfrage? */
 export const assistantAsksFirst = (et: { requiresConfirmation: boolean }, rules: NegotiationRules) =>
   et.requiresConfirmation || (rules.enabled && rules.approval === "always");

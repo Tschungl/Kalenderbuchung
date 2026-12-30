@@ -41,7 +41,7 @@ import { voiceOf } from "@/lib/texts/voice";
 import { translator } from "@/lib/translation";
 import { emailSchema } from "@/lib/validation";
 import { wishFor, type Wish } from "@/lib/wish";
-import { assistantAsksFirst, classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
+import { MAX_SUGGESTIONS, assistantAsksFirst, classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import { readRange, readStart, timesByDay, writeStart } from "./times";
 
 export const NEGOTIATION_MODEL = process.env.NEGOTIATION_MODEL || "claude-opus-5-5";
@@ -200,16 +200,17 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "request_host_approval",
     description:
-      "Bittet den Gastgeber per E-Mail, eine Zeit der Art 'approval' freizugeben, nachdem der Kunde " +
-      "sie gewählt hat. Der Kunde bekommt die Antwort per E-Mail.",
+      "Bittet den Gastgeber per E-Mail, eine Zeit der Art 'approval' freizugeben, nachdem der Kunde sie gewählt hat. " +
+      `Passen dem Kunden mehrere Zeiten, gib bis zu ${MAX_SUGGESTIONS} an, auch 'regular': Der Gastgeber sucht sich eine aus. ` +
+      "Der Kunde bekommt die Antwort per E-Mail.",
     strict: true,
     input_schema: {
       type: "object",
       properties: {
-        start: { type: "string", description: START },
+        starts: { type: "array", items: { type: "string" }, description: `Eine bis ${MAX_SUGGESTIONS} Zeiten, je ${START}` },
         reason: { type: "string", description: "Kurze Begründung des Kunden für den Gastgeber" },
       },
-      required: ["start", "reason"],
+      required: ["starts", "reason"],
       additionalProperties: false,
     },
   },
@@ -322,12 +323,19 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
 
     case "request_host_approval": {
       const reason = String(input.reason ?? "").slice(0, 500);
-      const slot = await checkStart(ctx, input.start);
-      if ("error" in slot) return JSON.stringify(slot);
-      if (slot.kind !== "approval") return JSON.stringify({ error: "Diese Zeit ist direkt buchbar: book_time verwenden." });
+      const wanted = [...new Set(Array.isArray(input.starts) ? input.starts : [])];
+      if (!wanted.length || wanted.length > MAX_SUGGESTIONS) return JSON.stringify({ error: `Bitte eine bis ${MAX_SUGGESTIONS} Zeiten angeben.` });
+      const slots = await Promise.all(wanted.map(async (value) => ({ value, ...(await checkStart(ctx, value)) })));
+      const wrong = slots.flatMap((s) => ("error" in s ? [{ start: s.value, error: s.error }] : []));
+      if (wrong.length) return JSON.stringify({ error: "Nicht alle Zeiten gehen.", rejected: wrong });
+      const chosen = slots.flatMap((s) => ("error" in s ? [] : [s])).sort((a, b) => a.start.getTime() - b.start.getTime());
+      const several = chosen.length > 1;
+      // Bestätigt der Gastgeber ohnehin jeden Termin, kann er auch unter normalen Zeiten wählen. Eine einzelne reserviert book_time gleich.
+      if (!chosen.some((s) => s.kind === "approval") && !(several && assistantAsksFirst(ctx.et, ctx.rules))) return JSON.stringify({ error: "Diese Zeit ist direkt buchbar: book_time verwenden." });
       const missing = missingError(ctx);
       if (missing) return missing;
-      const { start } = slot;
+      const starts = chosen.map((s) => s.start);
+      const [start] = starts;
       const approvalToken = randomUUID();
       const { organization } = ctx.et;
       const answers = answerLines(storedAnswers(ctx.intake, ctx.answers, ctx.participants));
@@ -344,23 +352,30 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
               {
                 lang: t.lang,
                 subject: t(`Freigabe nötig: ${ctx.et.title} mit ${withCompany(ctx.customer)}`, `Approval needed: ${ctx.et.title} with ${withCompany(ctx.customer)}`),
-                title: t("Eine Zeit wartet auf deine Freigabe", "A time is waiting for your approval"),
+                title: several ? t("Such dir eine Zeit aus", "Choose a time") : t("Eine Zeit wartet auf deine Freigabe", "A time is waiting for your approval"),
                 greeting: mailTexts(voiceOf(user.language, "DU")).hello(user.name ?? undefined),
-                paragraphs: [t(`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`, `${ctx.customer.name} would like to book “${ctx.et.title}” outside the usual times.`)],
+                paragraphs: [
+                  several
+                    ? t(
+                        `${ctx.customer.name} möchte „${ctx.et.title}“ buchen und schlägt dir ${starts.length} Zeiten vor. Sie sind noch nicht reserviert.`,
+                        `${ctx.customer.name} would like to book “${ctx.et.title}” and suggests ${starts.length} times. They are not reserved yet.`,
+                      )
+                    : t(`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`, `${ctx.customer.name} would like to book “${ctx.et.title}” outside the usual times.`),
+                ],
                 facts: [
-                  { label: t("Wann", "When"), value: formatDateTime(start, user.timeZone, t.locale) },
+                  { label: t("Wann", "When"), value: starts.map((s) => formatDateTime(s, user.timeZone, t.locale)).join("\n") },
                   { label: t("Dauer", "Duration"), value: t(`${ctx.et.durationMin} Minuten`, `${ctx.et.durationMin} minutes`) },
                   { label: t("Kunde", "Customer"), value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
                   ...(ctx.customer.company ? [{ label: t("Firma", "Company"), value: ctx.customer.company }] : []),
                   { label: t("Begründung", "Reason"), value: reason || t("keine angegeben", "none given") },
                   ...(answers.length ? [{ label: t("Antworten", "Answers"), value: answers.join("\n") }] : []),
                 ],
-                action: { label: t("Freigeben oder ablehnen", "Approve or decline"), href: `${appUrl()}/verhandlung/freigabe/${approvalToken}${t.language === "EN" ? "?lang=en" : ""}` },
+                action: { label: several ? t("Zeit aussuchen", "Choose a time") : t("Freigeben oder ablehnen", "Approve or decline"), href: `${appUrl()}/verhandlung/freigabe/${approvalToken}${t.language === "EN" ? "?lang=en" : ""}` },
               },
               forTeam(organization),
             ),
           },
-          expiresAt: start,
+          expiresAt: starts[starts.length - 1],
         };
         });
       const jobIds = await db.$transaction(async (tx) => {
@@ -369,6 +384,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
           data: {
             status: "AWAITING_APPROVAL",
             pendingStart: start,
+            pendingStarts: starts,
             durationMin: ctx.et.durationMin,
             pendingReason: reason,
             approvalToken,
@@ -376,13 +392,13 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             participants: ctx.participants as unknown as Prisma.InputJsonValue,
           },
         });
-        const data = { eventTypeId: ctx.et.id, start: start.toISOString(), reason, customer: { name: ctx.customer.name, email: ctx.customer.email, company: ctx.customer.company } };
+        const data = { eventTypeId: ctx.et.id, start: start.toISOString(), starts: starts.map((s) => s.toISOString()), reason, customer: { name: ctx.customer.name, email: ctx.customer.email, company: ctx.customer.company } };
         return enqueue(tx, organization.id, [...mails, ...(await webhookJobs(tx, organization.id, [{ event: "negotiation.approval_requested", data }]))]);
       });
       ctx.status = "AWAITING_APPROVAL";
       ctx.proposals = [];
       await runSoon(jobIds);
-      return JSON.stringify({ requested: true, when: label(start, ctx.customer) });
+      return JSON.stringify({ requested: true, when: starts.map((s) => label(s, ctx.customer)) });
     }
 
     case "record_answer": {
@@ -485,6 +501,9 @@ function systemPrompt(ctx: Ctx) {
     ...(assistantAsksFirst(et, rules)
       ? [`- Jede Buchung ist hier zuerst eine Anfrage: Der Gastgeber muss sie noch bestätigen, dann bekommt der Kunde eine E-Mail. Sag ihm das, bevor du buchst.`]
       : []),
+    ...(assistantAsksFirst(et, rules)
+      ? [`- Biete dem Kunden an, dass er auch 2 oder ${MAX_SUGGESTIONS} passende Zeiten vorschlagen kann, wenn er mag. Dann schickst du sie zusammen mit request_host_approval, und der Gastgeber sucht sich eine aus. Möchte er nur eine, reicht das: "regular" mit book_time, "approval" mit request_host_approval.`]
+      : [`- Passen dem Kunden mehrere "approval"-Zeiten, kannst du bis zu ${MAX_SUGGESTIONS} zusammen anfragen.`]),
     `- Findest du nichts Passendes, sag das offen und frag nach anderen Tagen oder Tageszeiten.`,
     `- Antworte kurz und freundlich, in der Sprache des Kunden, ohne Markdown. Nenne Zeiten in der Zeitzone ${timeZone}.`,
     `- ${assistantTexts(voiceOf(ctx.customer.language, et.organization.salutation)).address}`,
@@ -507,7 +526,7 @@ function withNotes(ctx: Ctx, text: string, { first, declined }: { first: boolean
     first && `Der Kunde heißt ${ctx.customer.name}.`,
     `Jetzt ist ${now}.`,
     durationsOf(ctx.et).length > 1 && `Der Termin soll ${ctx.et.durationMin} Minuten dauern.`,
-    declined && "Der Gastgeber hat die zuletzt angefragte Zeit abgelehnt.",
+    declined && "Der Gastgeber hat abgelehnt, was zuletzt angefragt war.",
   ];
   return `[${notes.filter(Boolean).join(" ")}]\n${text}`;
 }
