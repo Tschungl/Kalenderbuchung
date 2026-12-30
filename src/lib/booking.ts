@@ -78,6 +78,8 @@ type CreateOptions = {
   enteredBy?: Actor;
   /** Wer aus dem Team ihn verschiebt */
   movedBy?: Actor;
+  /** Serie, mit der er entsteht. Mails dazu gehen erst raus, wenn alle Termine feststehen (siehe src/lib/series.ts). */
+  seriesId?: string;
 };
 
 export async function createBooking(et: LoadedEventType, req: BookingRequest, opts: CreateOptions = {}) {
@@ -141,6 +143,7 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
       return complete(booking, {
         replaces,
         by: opts.enteredBy ?? opts.movedBy,
+        inSeries: !!opts.seriesId,
         undo: () =>
           db.$transaction([
             db.booking.delete({ where: { id: booking.id } }),
@@ -169,7 +172,7 @@ type Request = Omit<BookingRequest, "guests"> & { guests: Guest[]; end: Date };
 type ReserveOptions = CreateOptions & { replaces?: BookingDetails; asRequest: boolean; /** Eröffnet einen Gruppentermin */ group: boolean };
 
 /** Was an einer neuen Buchung vom Kunden kommt, unabhängig von Zeit und Gastgeber */
-const contents = (et: LoadedEventType, req: Request, { replaces, answers, enteredBy }: Pick<ReserveOptions, "replaces" | "answers" | "enteredBy">) =>
+const contents = (et: LoadedEventType, req: Request, { replaces, answers, enteredBy, seriesId }: Pick<ReserveOptions, "replaces" | "answers" | "enteredBy" | "seriesId">) =>
   ({
     organizationId: et.organizationId,
     eventTypeId: et.id,
@@ -177,6 +180,7 @@ const contents = (et: LoadedEventType, req: Request, { replaces, answers, entere
     language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
     rescheduledFromId: replaces?.id,
     enteredById: enteredBy?.userId ?? replaces?.enteredById,
+    seriesId: seriesId ?? replaces?.seriesId,
     intakeAnswers: answers,
     followUpAllowed: req.followUpAllowed,
     attendees: {
@@ -206,7 +210,7 @@ const JOIN_RETRY_MS = 250;
  * steht er schon. null = Zu dieser Zeit kommt noch niemand, "full" = Es sind nicht mehr genug Plätze frei.
  */
 async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { replaces?: BookingDetails }): Promise<BookingDetails | "full" | null> {
-  const { replaces, onlyHosts, enteredBy, movedBy } = opts;
+  const { replaces, onlyHosts, enteredBy, movedBy, seriesId } = opts;
   const giveUpAt = Date.now() + JOIN_WAIT_MS;
   const { earliest, latest } = joinWindow(et);
   if (req.start.getTime() < earliest || req.start.getTime() >= latest) return null;
@@ -219,7 +223,7 @@ async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { r
       const shared = await tx.booking.findFirstOrThrow({ where: { groupId: session.id, status: "CONFIRMED" }, select: SHARED });
       if (replaces) await makeWay(tx, replaces, shared, false, true);
       const booking = await tx.booking.create({ data: { ...shared, ...contents(et, req, opts) }, include: BOOKING_DETAILS });
-      return { booking, jobIds: await settle(tx, booking, { replaces, by: enteredBy ?? movedBy }) };
+      return { booking, jobIds: await settle(tx, booking, { replaces, by: enteredBy ?? movedBy, inSeries: !!seriesId }) };
     });
     if (!result || result === "full") return result;
     if (result !== "wait") {
@@ -312,8 +316,11 @@ function checkDeadline(booking: BookingDetails) {
 const findByToken = (manageToken: string) => db.booking.findUnique({ where: { manageToken }, include: BOOKING_DETAILS });
 const isOver = (booking: BookingDetails) => booking.status === "CANCELLED" || booking.status === "DECLINED";
 
-/** Sagt einen Termin ab oder zieht eine Anfrage zurück. `by` = wer aus dem Team es war; fehlt es, war es der Kunde. */
-export async function cancelBooking(manageToken: string, { by, reason }: { by?: Actor; reason?: string } = {}) {
+/**
+ * Sagt einen Termin ab oder zieht eine Anfrage zurück. `by` = wer aus dem Team es war; fehlt es, war es der Kunde.
+ * `inSeries`: Es trifft mehrere Termine einer Serie, darüber informiert eine einzige Mail (siehe src/lib/series.ts).
+ */
+export async function cancelBooking(manageToken: string, { by, reason, inSeries }: { by?: Actor; reason?: string; inSeries?: boolean } = {}) {
   const booking = await findByToken(manageToken);
   if (!booking) throw new CustomerError((tx) => tx.bookingNotFound, 404);
   if (isOver(booking)) return booking;
@@ -335,8 +342,8 @@ export async function cancelBooking(manageToken: string, { by, reason }: { by?: 
     await closeMoveRequests(tx, booking, closedBy);
     return enqueue(tx, booking.organizationId, [
       // Aufgeräumt wird, wo der Termin jetzt steht. Vielleicht hat ihn eben jemand übernommen.
-      ...(await leaveJobs(tx, { ...booking, ...current })),
-      ...mailJobs(cancelled, hosts, { type: "cancelled", by, reason: cancelReason ?? undefined }, { taken: await takenIn(tx, booking) }),
+      ...(await leaveJobs(tx, { ...booking, ...current }, inSeries)),
+      ...(inSeries ? [] : mailJobs(cancelled, hosts, { type: "cancelled", by, reason: cancelReason ?? undefined }, { taken: await takenIn(tx, booking) })),
       ...(await webhookJobs(tx, booking.organizationId, [{ event: "booking.cancelled", data: bookingPayload(cancelled) }])),
     ]);
   });

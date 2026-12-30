@@ -20,7 +20,7 @@ import { GoneEntry } from "./GoneEntry";
 type RowBooking = Pick<
   Booking,
   | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt" | "groupId"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt" | "groupId" | "seriesId"
 > & {
   /** Siehe Appointment: Die Zeile steht für einen ganzen Gruppentermin mit so vielen belegten Plätzen */
   taken?: number;
@@ -153,7 +153,7 @@ export function readBooking(b: RowBooking, { timeZone, editable }: { timeZone: s
     pending,
     over,
     upcoming,
-    changeable: !!editable && !begun,
+    changeable: !!editable && !begun && !over,
     /** Lässt sich als nicht erschienen vermerken */
     missable: !!editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt,
     gone: upcoming && b.calendarGoneAt !== null,
@@ -202,6 +202,7 @@ export function BookingActions({ booking: b, info, editable, oneGroup, loneHost 
         email={customer?.email}
         phone={customer?.phone}
         scope={b.groupId ? "seat" : undefined}
+        inSeries={b.seriesId !== null}
         nextUrl={editable && customer ? `/dashboard/bookings/neu?kunde=${customer.id}` : undefined}
         meetingUrl={upcoming && !oneGroup ? b.meetingUrl : undefined}
         moveUrl={changeable && !pending ? `${bookingPath(b.id)}/verschieben` : undefined}
@@ -241,6 +242,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
               {[
                 !oneCustomer && b.eventType.title,
                 details && `bei ${b.host.name ?? b.host.email}`,
+                b.seriesId && "Serie",
                 guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
               ].filter(Boolean).join(" · ")}
             </p>

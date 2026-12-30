@@ -165,7 +165,7 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     const place = (await failed())!;
     expect(place).toMatchObject({ userId, eventId: "0a1b", provider: "google", accountId: first, calendarId: "primary" });
     await cancelCalendarEvent(place);
-    expect(google.cancelGoogleEvent.mock.calls.at(-1)?.slice(1)).toEqual(["primary", "0a1b"]);
+    expect(google.cancelGoogleEvent.mock.calls.at(-1)?.slice(1)).toEqual(["primary", "0a1b", false]);
     // Bei einer klaren Ablehnung gibt es keinen
     google.createGoogleEvent.mockRejectedValueOnce(Object.assign(new Error("invalid"), { status: 400 }));
     expect(await failed()).toBeNull();
@@ -237,6 +237,6 @@ describe.skipIf(!hasDb)("Mehrere Kalender pro Person", async () => {
     expect(google.cancelGoogleEvent).not.toHaveBeenCalled();
     // Ohne Angabe (ältere Buchungen) gilt das zuerst verbundene Konto
     await cancelCalendarEvent({ userId, eventId: "e", provider: "google" });
-    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ providerAccountId: first }), "primary", "e");
+    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.objectContaining({ providerAccountId: first }), "primary", "e", false);
   });
 });

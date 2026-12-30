@@ -38,18 +38,24 @@ async function fill(world: World) {
   });
   await world.eventType({ title: "Teamgespräch", mode: "COLLECTIVE" });
   await world.eventType({ title: "Herbstaktion", bookableFrom: "2026-10-01", bookableUntil: "2026-11-30" });
-  const booking = await db.booking.create({
-    data: {
-      organizationId: world.org.id,
-      eventTypeId: type.id,
-      hostId: world.hosts[0].id,
-      startTime: inDays(3, "10:00"),
-      endTime: inDays(3, "10:30"),
-      meetingUrl: "https://meet.google.com/abc-defg-hij",
-      notes: "Fragen zum Umbau",
-      attendees: { create: { name: "Erika Beispiel", email: world.address("erika") } },
-    },
-  });
+  // Zwei Wochen lang derselbe Termin, als Serie eingetragen
+  const [booking] = await Promise.all(
+    [3, 10].map((days) =>
+      db.booking.create({
+        data: {
+          organizationId: world.org.id,
+          eventTypeId: type.id,
+          hostId: world.hosts[0].id,
+          seriesId: `serie-${world.org.slug}`,
+          startTime: inDays(days, "10:00"),
+          endTime: inDays(days, "10:30"),
+          meetingUrl: "https://meet.google.com/abc-defg-hij",
+          notes: "Fragen zum Umbau",
+          attendees: { create: { name: "Erika Beispiel", email: world.address("erika") } },
+        },
+      }),
+    ),
+  );
   const request = await db.booking.create({
     data: {
       organizationId: world.org.id,
@@ -144,7 +150,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       test(`/dashboard${path}`, async ({ page, world }) => {
         const { type, booking, course, groupId } = await fill(world);
         await world.signIn(page);
-        const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika") } });
+        const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika"), bookingId: booking.id } });
         const own = world.hosts[0].id;
         await db.schedule.update({ where: { userId: own }, data: { overrides: [{ date: DAY, intervals: [] }] } });
         const id = path.startsWith("/kunden") ? customer.id : path.includes("/gruppe/") ? groupId : path.startsWith("/bookings") ? booking.id : path.endsWith("?gruppe") ? course.id : type.id;
@@ -153,9 +159,23 @@ for (const colorScheme of ["light", "dark"] as const) {
         if (path.includes("/gruppe/")) await page.getByText("Eine Absage").click();
         if (path.endsWith("/uebergeben")) await expect(page.getByRole("radio").first()).toBeVisible();
         if (path.endsWith("/neu") || path.endsWith("/verschieben")) await page.locator(".slot-btn").first().waitFor();
+        if (path === "/bookings/…" || path === "/kunden/…") await expect(page.getByRole("heading", { name: /Serie/ })).toBeVisible();
         await check(page, path, dark);
       });
     }
+
+    test("Serie eintragen", async ({ page, world }) => {
+      await fill(world);
+      await world.signIn(page);
+      await page.goto("/dashboard/bookings/neu");
+      await page.getByRole("button", { name: "Andere Uhrzeit eintragen" }).click();
+      await page.getByLabel("Tag", { exact: true }).fill(DAY);
+      await page.getByLabel("Beginn", { exact: true }).fill("10:00");
+      await page.getByRole("button", { name: "Übernehmen" }).click();
+      await page.getByLabel("Wiederholen").selectOption("Jede Woche");
+      await expect(page.getByText("belegt", { exact: true })).toHaveCount(2);
+      await check(page, "Serie eintragen", dark);
+    });
 
     test("Menü und Rückfrage", async ({ page, world }) => {
       await fill(world);

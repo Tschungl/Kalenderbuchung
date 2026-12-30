@@ -9,13 +9,14 @@ import { Icon } from "@/components/ui/Icon";
 import { addDays, formatDay, isDay } from "@/lib/calendarGrid";
 import type { StartTimes } from "@/lib/slots";
 import { dayInZone, formatTime, instantInZone } from "@/lib/zone";
+import { RepeatField } from "./RepeatField";
 
 /** Wie weit im Voraus das Team einträgt, siehe MAX_PERIOD_DAYS */
 const MAX_DAYS_AHEAD = 730;
 
 /**
  * Zeit eines Termins, den das Team einträgt oder verschiebt: eine der freien Zeiten oder eine eigene Uhrzeit.
- * Im Formular steht sie danach als `start`, die gewählte Länge als `duration`.
+ * Im Formular steht sie danach als `start`, die gewählte Länge als `duration`. Eine Serie hat mehrere `start`.
  */
 export function WhenField({
   query,
@@ -24,6 +25,7 @@ export function WhenField({
   initial,
   picked,
   rendered,
+  repeat,
 }: {
   query: TimesQuery;
   durations: number[];
@@ -33,6 +35,8 @@ export function WhenField({
   picked?: number;
   /** In der Zeitzone der angemeldeten Person, wie überall im Dashboard */
   rendered: RenderedWith;
+  /** Es darf eine Serie werden. „hostOpen“: Dafür muss erst feststehen, bei wem. Fehlt beim Verschieben. */
+  repeat?: "possible" | "hostOpen";
 }) {
   const [duration, setDuration] = useState(durationMin);
   const [start, setStart] = useState(picked ?? null);
@@ -41,7 +45,7 @@ export function WhenField({
   return (
     <VoiceProvider voice="DU">
       <div className="flex flex-col gap-5">
-        <input type="hidden" name="start" value={start ? new Date(start).toISOString() : ""} />
+        {!repeat && <input type="hidden" name="start" value={start ? new Date(start).toISOString() : ""} />}
         {choice ? <div className="-mt-4"><DurationPicker durations={durations} value={duration} onChange={setDuration} /></div> : <input type="hidden" name="duration" value={duration} />}
         {start !== null && (
           <div className="step-in flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-accent-wash px-4 py-3" aria-live="polite">
@@ -53,6 +57,7 @@ export function WhenField({
             <button type="button" className="btn-secondary btn-sm" onClick={() => setStart(null)}>Andere Zeit wählen</button>
           </div>
         )}
+        {repeat && <RepeatField query={query} start={start} duration={duration} until={rendered.now + MAX_DAYS_AHEAD * 86_400_000} timeZone={timeZone} hostOpen={repeat === "hostOpen"} />}
         {/* Bleibt erhalten, damit beim Zurückgehen Monat und Tag noch stimmen */}
         <Activity mode={start === null ? "visible" : "hidden"}>
           <div className={choice ? "-mt-2" : "-mt-5"}>

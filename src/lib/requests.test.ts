@@ -134,7 +134,7 @@ describe.skipIf(!hasDb)("Anfragen, die ein Gastgeber bestätigt", async () => {
     mail.sendMail.mockClear();
     const moved = await confirmRequest(second);
     expect((await stored(fixed.id)).status).toBe("CANCELLED");
-    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.anything(), "primary", fixed.googleEventId);
+    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.anything(), "primary", fixed.googleEventId, false);
     expect(moved).toMatchObject({ status: "CONFIRMED", rescheduledFromId: fixed.id });
     expect(mailTo("kundin@example.com")).toHaveLength(1);
     expect(mailTo("kundin@example.com")[0][2]).toMatch(/Wann: .*17:00[\s\S]*Bisher: .*09:00/);
@@ -177,7 +177,7 @@ describe.skipIf(!hasDb)("Anfragen, die ein Gastgeber bestätigt", async () => {
     mail.sendMail.mockClear();
     await expect(confirmRequest(request)).rejects.toThrow("in diesem Moment abgesagt");
     expect((await stored(request.id)).status).toBe("CANCELLED");
-    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.anything(), "primary", "evt-spaet");
+    expect(google.cancelGoogleEvent).toHaveBeenCalledWith(expect.anything(), "primary", "evt-spaet", false);
     expect(mailTo("kundin@example.com").map(([, subject]) => subject)).toEqual([expect.stringContaining("Abgesagt")]);
   });
 

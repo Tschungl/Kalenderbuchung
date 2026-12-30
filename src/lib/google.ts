@@ -135,6 +135,8 @@ export type NewEvent = {
   location?: string;
   /** Eindeutige Kennung aus Ziffern und den Buchstaben a bis f. Geht die Antwort verloren, findet sich der Eintrag damit wieder. */
   requestId: string;
+  /** Google verschickt keine Einladungen, der Kunde erfährt davon anders. Outlook lädt immer ein. */
+  quiet?: boolean;
 };
 
 /** Google liest HTML in der Beschreibung. Hier ist alles gewöhnlicher Text, auch das, was Kunden schreiben: Mit einem Leerzeichen dahinter ist „<“ kein Anfang eines Tags mehr. */
@@ -143,7 +145,7 @@ const plain = (text?: string) => text?.replace(/<(?=[a-z/!?])/gi, "< ");
 export type CreatedEvent = { eventId: string | null; meetUrl: string | null; uid?: string | null };
 
 /**
- * Legt den Termin im Kalender des Gastgebers an; Google verschickt die Einladungen. Die Kennung des Eintrags kommt von uns:
+ * Legt den Termin im Kalender des Gastgebers an; die Einladungen verschickt Google. Die Kennung des Eintrags kommt von uns:
  * Bleibt die Antwort aus, darf ein zweiter Versuch deshalb nichts doppelt anlegen.
  */
 export async function createGoogleEvent(account: Account, calendarId: string, event: NewEvent): Promise<CreatedEvent> {
@@ -154,7 +156,7 @@ export async function createGoogleEvent(account: Account, calendarId: string, ev
       client.events.insert(
         {
           calendarId,
-          sendUpdates: "all",
+          sendUpdates: event.quiet ? "none" : "all",
           conferenceDataVersion: event.withMeet ? 1 : 0,
           requestBody: {
             id,
@@ -221,10 +223,11 @@ export async function findGoogleEvent(account: Account, calendarId: string, even
   return null;
 }
 
-export async function cancelGoogleEvent(account: Account, calendarId: string, eventId: string) {
+/** Löscht einen Eintrag. `quiet`: Google sagt den Eingeladenen nicht einzeln ab. */
+export async function cancelGoogleEvent(account: Account, calendarId: string, eventId: string, quiet = false) {
   const client = clientFor(account);
   try {
-    await request(() => client.events.delete({ calendarId, eventId, sendUpdates: "all" }, TIMEOUT));
+    await request(() => client.events.delete({ calendarId, eventId, sendUpdates: quiet ? "none" : "all" }, TIMEOUT));
   } catch (err) {
     // Hat der Gastgeber den Termin schon selbst gelöscht, ist nichts mehr zu tun
     if (![404, 410].includes(statusOf(err) ?? 0)) throw err;

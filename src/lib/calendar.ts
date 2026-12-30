@@ -113,6 +113,8 @@ export type EventPlace = {
   calendarId?: string;
   /** `eventId` ist nur unsere eigene Kennung. In diesem Zeitraum steht der Eintrag, falls es ihn gibt. */
   lost?: { from: string; to: string };
+  /** Beim Löschen verschickt Google keine Absagen, siehe NewEvent */
+  quiet?: boolean;
 };
 
 /** Wo der Eintrag einer Buchung steht. null = sie hat keinen */
@@ -125,11 +127,11 @@ async function accountWith({ userId, provider, accountId }: EventPlace) {
 }
 
 export async function cancelCalendarEvent(place: EventPlace) {
-  const { eventId, provider, calendarId = PRIMARY, lost } = place;
+  const { eventId, provider, calendarId = PRIMARY, lost, quiet = false } = place;
   if (demoCalendar() || eventId.startsWith("demo-")) return;
   const account = await accountWith(place);
   if (!account) throw new Error("Das Konto mit diesem Kalender ist nicht mehr verbunden. Bitte den Termin dort von Hand löschen.");
-  if (provider !== "microsoft") return cancelGoogleEvent(account, calendarId, eventId);
+  if (provider !== "microsoft") return cancelGoogleEvent(account, calendarId, eventId, quiet);
   const id = lost ? await findLostMicrosoftEvent(account, calendarId, eventId, new Date(lost.from), new Date(lost.to)) : eventId;
   if (id) await cancelMicrosoftEvent(account, calendarId, id);
 }

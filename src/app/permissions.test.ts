@@ -62,6 +62,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     };
     const [cancelled, moved, handedOver, restored, kept] = [await book(type.id), await book(type.id), await book(type.id), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" }), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" })];
     const absent = await book(type.id);
+    const [weekly] = [await book(type.id, { seriesId: `serie-${org.slug}` }), await book(type.id, { seriesId: `serie-${org.slug}` })];
     const [past, session, request] = [await book(type.id, {}, -3), await book(course.id, { groupId: `gruppe-${org.slug}` }), await book(type.id, { status: "PENDING", approvalToken: `geheim-${org.slug}` })];
     const [webhook, apiKey, invitation, job, membership] = await Promise.all([
       db.webhook.create({ data: { organizationId: org.id, url: "https://example.com/hook", events: ["booking.created"], secret: "s" } }),
@@ -98,6 +99,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     };
     forms = {
       cancelled: form({ id: cancelled.id }),
+      series: form({ id: weekly.id }),
       moved: form({ id: moved.id, start: inDays(7, "12:00").toISOString() }),
       entered: form({ start: inDays(7, "13:00").toISOString() }),
       handedOver: form({ id: handedOver.id }),
@@ -181,7 +183,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     Object.assign(signedIn, { id: victim.hosts[0].id, org: victim.org.id });
     /** Diese passen nur zu einem bestimmten Termin. Alle anderen Aktionen probieren wieder alles durch. */
     const formFor: Record<string, string> = {
-      cancelBookingFromDashboard: "cancelled", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept",
+      cancelBookingFromDashboard: "cancelled", cancelSeriesFromDashboard: "series", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept",
       markNoShow: "past", enterBookingFromDashboard: "entered", settleJob: "job", saveAbsence: "absence", endAbsence: "absence",
     };
     /** Hinterlassen nichts in den Daten der Organisation, es zählt die Rückmeldung */

@@ -372,6 +372,8 @@ model Booking {
   groupId        String?
   // Bis dahin entsteht oder ändert sich gerade der gemeinsame Kalendereintrag. Wer dazukommt, wartet so lange
   calendarBusyUntil DateTime?
+  // Dieselbe Kennung bei allen Terminen, die das Team auf einmal für einen Kunden eingetragen hat (siehe src/lib/series.ts)
+  seriesId       String?
   attendees      Attendee[]
   // Kundendaten wurden gelöscht, der Termin zählt nur noch für die Statistik
   anonymizedAt   DateTime?
@@ -387,6 +389,7 @@ model Booking {
   @@index([eventTypeId, status, startTime])
   @@index([rescheduledFromId])
   @@index([groupId])
+  @@index([seriesId])
 }
 
 // Verschickte Erinnerungen (verhindert doppelte Mails)

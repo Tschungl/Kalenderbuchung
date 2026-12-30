@@ -28,6 +28,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
 - **Selbst eintragen:** Ruft ein Kunde an oder kommt vorbei, trägt das Team den Termin in wenigen Sekunden ein, auch ohne E-Mail-Adresse und zu jeder freien Uhrzeit. Vorlauf, Limits und Buchungszeitraum gelten nur für Kunden. Genauso lässt sich ein Termin verschieben.
+- **Serientermine:** Stammkunden für bis zu 26 Termine auf einmal eintragen, zum Beispiel zehnmal dienstags um 10 Uhr. Belegte Tage fallen weg, Feiertage und Urlaub sind schon abgewählt. Der Kunde bekommt eine einzige Mail mit allen Terminen und kann jeden davon einzeln verschieben oder absagen. Das Team sagt auf Wunsch alle übrigen in einem Schritt ab.
 - **Im Team übergeben:** Ist jemand krank, übernimmt eine andere Person den Termin. Die App zeigt, wer zu dieser Zeit frei ist, trägt ihn dort in den Kalender ein und schreibt dem Kunden, wer jetzt für ihn da ist. Zeit und Link des Kunden bleiben gleich.
 - **Urlaub und Krankheit:** Alle Termine einer Person in einem Zeitraum auf einmal regeln. Die App schlägt zu jedem Termin eine freie Vertretung vor, die Vorschläge lassen sich einzeln ändern, und was niemand übernehmen kann, wird mit einer Nachricht abgesagt. Neue Buchungen sind in dieser Zeit gesperrt. Mitglieder regeln das für sich, Inhaber und Admins für alle.
 - **Wochenansicht:** Das ganze Team auf einen Blick oder eine Person als Stundenplan mit Arbeitszeiten, Feiertagen und belegten Zeiten aus ihrem Kalender. Ein Klick auf eine freie Stelle trägt dort einen Termin ein, ein Klick auf einen Termin öffnet seine Seite mit allen Angaben.
@@ -267,6 +268,8 @@ Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting
 In `attendees` steht die Telefonnummer als `phone`, wenn sie bekannt ist. `email` ist `null`, wenn das Team einen Termin für jemanden ohne Adresse eingetragen hat.
 
 Bei Gruppenterminen hat jeder Kunde eine eigene Buchung, und jede Person in `attendees` belegt einen Platz. Welche Buchungen zusammengehören, steht in `groupId`. Über die Schnittstelle lässt sich immer nur eine davon absagen oder verschieben, für die anderen bleibt der Termin bestehen.
+
+Auch jeder Termin einer Serie ist eine eigene Buchung. Alle, die zusammen eingetragen wurden, haben dieselbe `seriesId`.
 
 `followUpAllowed: true` heißt, dass der Kunde einer Nachricht nach dem Termin zugestimmt hat. Ohne die Angabe bekommt er keine, wenn der Meeting-Typ nach Zustimmung fragt.
 
