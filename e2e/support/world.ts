@@ -100,7 +100,9 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
 
   /** Jeder Test ist ein anderer Besucher, und keine Seite darf Fehler in die Konsole schreiben. */
   visitor: [
-    async ({ context, expectedErrors }, use) => {
+    async ({ context, expectedErrors, world }, use) => {
+      // Mit `world` als Voraussetzung zählen nur Fehler, bevor die Testdaten gelöscht werden. Danach lädt die letzte Seite vielleicht noch etwas nach.
+      void world;
       // Eigene Adresse, sonst greift der Schutz vor Massenanfragen
       await context.setExtraHTTPHeaders({ "x-forwarded-for": `45.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}` });
       const problems: string[] = [];

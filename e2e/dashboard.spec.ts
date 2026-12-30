@@ -220,8 +220,9 @@ test("Einstellungen: Impressum, Erinnerungen und Verfügbarkeit bleiben gespeich
   await expect(page.getByRole("status").filter({ hasText: "Gespeichert" }).first()).toBeVisible();
   expect(await db.schedule.findUnique({ where: { userId: world.hosts[0].id }, select: { maxPerDay: true } })).toEqual({ maxPerDay: 4 });
   await page.locator('input[name="notifyBookings"]').click({ force: true });
-  await page.getByRole("button", { name: "Speichern", exact: true }).last().click();
-  await expect(page.getByRole("status").first()).toBeVisible();
+  const notifications = page.locator("form", { has: page.locator('input[name="notifyBookings"]') });
+  await notifications.getByRole("button", { name: "Speichern" }).click();
+  await expect(notifications.getByRole("status")).toBeVisible();
   await page.reload();
   expect(await db.user.findUnique({ where: { id: world.hosts[0].id }, select: { notifyBookings: true } })).toEqual({ notifyBookings: false });
 });
