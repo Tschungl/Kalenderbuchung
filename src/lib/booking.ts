@@ -9,9 +9,9 @@ import {
   giveBackTurn,
   hostsOf,
   mailJobs,
-  type Actor,
   type BookingDetails,
 } from "@/lib/bookingEffects";
+import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
@@ -21,7 +21,7 @@ import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { declineRequest, originalOf } from "@/lib/requests";
-import { getSlotsForEventType, loadEventTypeById, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { getSlotsForEventType, loadEventTypeOf, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
 
@@ -264,7 +264,7 @@ export async function rescheduleBooking(manageToken: string, newStart: Date, { b
   if (old.startTime < new Date()) throw new CustomerError((tx) => tx.bookingOver);
   if (old.startTime.getTime() === newStart.getTime()) throw new CustomerError((tx) => tx.sameTime);
   if (!byTeam && old.status === "CONFIRMED") checkDeadline(old);
-  const et = await loadEventTypeById(old.eventTypeId);
+  const et = await loadEventTypeOf(old);
   if (!et) throw new CustomerError((tx) => tx.eventTypeGone, 404);
   const main = old.attendees.find((a) => !a.isGuest) ?? old.attendees[0];
   if (!main) throw new CustomerError((tx) => tx.bookingNotFound, 404);

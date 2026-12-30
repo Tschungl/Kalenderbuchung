@@ -9,7 +9,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
-import { openRequests, visibleBookings } from "@/lib/bookingFilter";
+import { ROW_DETAILS, openRequests, visibleBookings } from "@/lib/bookingFilter";
 import { CONNECTION, connectionOf } from "@/lib/calendarAccounts";
 import { addDays } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
@@ -33,24 +33,23 @@ function greeting(hour: number, name: string | null) {
 const MAX_OPEN = 5;
 
 export default async function OverviewPage() {
-  const { org, user, membership } = await requireMember();
+  const { org, user, membership, hasColleagues } = await requireMember();
   const manager = canManage(membership.role);
   const now = new Date();
   const today = dayInZone(now.getTime(), user.timeZone);
   const access = { organizationId: org.id, onlyHost: user.id };
   const mine: Prisma.BookingWhereInput = { ...visibleBookings(access), status: "CONFIRMED" };
-  const details = { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } } satisfies Prisma.BookingInclude;
   const [eventTypes, requests, gone, next, leftToday, failed, me] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: "asc" },
     }),
-    db.booking.findMany({ where: openRequests(access, now), include: details, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
-    db.booking.findMany({ where: { ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, include: details, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
+    db.booking.findMany({ where: openRequests(access, now), include: ROW_DETAILS, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
+    db.booking.findMany({ where: { ...mine, startTime: { gt: now }, calendarGoneAt: { not: null } }, include: ROW_DETAILS, orderBy: { startTime: "asc" }, take: MAX_OPEN + 1 }),
     db.booking.findMany({
       where: { ...mine, startTime: { gte: earliestStart(now) }, endTime: { gte: now } },
-      include: details,
+      include: ROW_DETAILS,
       orderBy: { startTime: "asc" },
       take: 4,
     }),
@@ -59,6 +58,7 @@ export default async function OverviewPage() {
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: CONNECTION }),
   ]);
   const calendar = connectionOf(me).state;
+  const rows = { timeZone: user.timeZone, hasColleagues };
   const following = next.find((b) => b.startTime > now);
   const summary = !following
     ? "Zurzeit sind keine Termine mit dir geplant."
@@ -92,8 +92,8 @@ export default async function OverviewPage() {
         </div>
       )}
 
-      <OpenSection title="Wartet auf deine Bestätigung" bookings={requests} timeZone={user.timeZone} more={{ href: "/dashboard/bookings?zeit=anfragen", label: "Alle Anfragen" }} />
-      <OpenSection title="Steht nicht mehr in deinem Kalender" bookings={gone} timeZone={user.timeZone} more={{ href: "/dashboard/bookings", label: "Alle Buchungen" }} />
+      <OpenSection title="Wartet auf deine Bestätigung" bookings={requests} {...rows} more={{ href: "/dashboard/bookings?zeit=anfragen", label: "Alle Anfragen" }} />
+      <OpenSection title="Steht nicht mehr in deinem Kalender" bookings={gone} {...rows} more={{ href: "/dashboard/bookings", label: "Alle Buchungen" }} />
 
       {manager && next.length === 0 && requests.length === 0 && <FirstSteps org={org} connected={calendar === "ok"} />}
 
@@ -124,7 +124,7 @@ export default async function OverviewPage() {
           <WarmLink href="/dashboard/bookings" className="link text-sm">Alle Buchungen</WarmLink>
         </div>
         <div className="card p-0">
-          <DayGroups bookings={next} timeZone={user.timeZone} />
+          <DayGroups bookings={next} {...rows} />
           {next.length === 0 && (
             <p className="px-5 py-6 text-soft">Keine kommenden Termine. Teile den Link zu deiner Buchungsseite, dann können Kunden direkt buchen.</p>
           )}
@@ -185,10 +185,10 @@ export default async function OverviewPage() {
   );
 }
 
-type Bookings = { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string };
+type Bookings = { bookings: React.ComponentProps<typeof BookingRow>["booking"][]; timeZone: string; hasColleagues: boolean };
 
 /** Termine, zu denen eine Antwort fehlt */
-function OpenSection({ title, bookings, timeZone, more }: Bookings & { title: string; more: { href: string; label: string } }) {
+function OpenSection({ title, bookings, more, ...rows }: Bookings & { title: string; more: { href: string; label: string } }) {
   if (!bookings.length) return null;
   return (
     <section>
@@ -197,18 +197,18 @@ function OpenSection({ title, bookings, timeZone, more }: Bookings & { title: st
         {bookings.length > MAX_OPEN && <WarmLink href={more.href} className="link shrink-0 text-sm">{more.label}</WarmLink>}
       </div>
       <div className="card border-warn/40 p-0">
-        <DayGroups bookings={bookings.slice(0, MAX_OPEN)} timeZone={timeZone} details />
+        <DayGroups bookings={bookings.slice(0, MAX_OPEN)} {...rows} details />
       </div>
     </section>
   );
 }
 
 /** Eigene Termine nach Tagen, in einer gemeinsamen Karte */
-function DayGroups({ bookings, timeZone, details }: Bookings & { details?: boolean }) {
+function DayGroups({ bookings, timeZone, ...options }: Bookings & { details?: boolean }) {
   return groupBookingsByDay(bookings, timeZone).map((g) => (
     <div key={g.day} className="border-line [&+&]:border-t">
       <p className="px-5 pt-4 text-sm font-semibold text-muted">{g.label}</p>
-      {g.bookings.map((b) => <BookingRow key={b.id} booking={b} timeZone={timeZone} details={details} editable />)}
+      {g.bookings.map((b) => <BookingRow key={b.id} booking={b} timeZone={timeZone} {...options} editable />)}
     </div>
   ));
 }

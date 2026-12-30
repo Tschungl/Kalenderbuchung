@@ -9,6 +9,7 @@ import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
 import { BOOKING_DETAILS } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
+import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
 import { slugify } from "@/lib/slug";
 import { mayEdit, requireManager, requireMember } from "@/lib/session";
@@ -244,6 +245,14 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
   await cancelBooking(booking.manageToken, { by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
   revalidatePath("/dashboard", "layout");
   return "Termin abgesagt";
+});
+
+/** Übergibt einen Termin an jemand anderen aus dem Team */
+export const handOverBooking = formAction(async (formData: FormData) => {
+  const { booking, by } = await editableBooking(formData);
+  await handOver(booking, String(formData.get("to") ?? ""), by, String(formData.get("note") ?? "").trim().slice(0, 500) || undefined);
+  revalidatePath("/dashboard", "layout");
+  redirect("/dashboard/bookings?uebergeben=1");
 });
 
 /** Trägt einen Termin wieder ein, der im Kalender gelöscht wurde */

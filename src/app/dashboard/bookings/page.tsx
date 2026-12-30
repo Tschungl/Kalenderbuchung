@@ -2,7 +2,7 @@ import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { MAX_ROWS, PAGE, bookingsWhere, openRequests, readBookingFilter, readLimit, type View } from "@/lib/bookingFilter";
+import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, type View } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 
@@ -14,11 +14,11 @@ const NOTHING: Record<View, string> = {
   anfragen: "Keine offenen Anfragen.",
 };
 
-type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string };
+type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string; /** Gerade wurde ein Termin übergeben */ uebergeben?: string };
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const ctx = await requireMember();
-  const { org, user, membership } = ctx;
+  const { org, user, membership, hasColleagues } = ctx;
   const access = accessOf(ctx);
   const params = await searchParams;
   const filter = readBookingFilter(params);
@@ -29,7 +29,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const [found, hosts, requests, withRequests] = await Promise.all([
     db.booking.findMany({
       where: bookingsWhere(access, filter),
-      include: { attendees: true, eventType: { select: { title: true } }, host: { select: { name: true, email: true } } },
+      include: ROW_DETAILS,
       orderBy: { startTime: view === "vergangen" ? "desc" : "asc" },
       take: limit + 1,
     }),
@@ -72,6 +72,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           </a>
         )}
       </div>
+      {params.uebergeben && (
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-good-wash px-4 py-3 text-sm font-medium text-good">
+          <Icon name="check" className="h-5 w-5" />
+          Der Termin ist übergeben. Alle Beteiligten bekommen eine E-Mail.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           {tab("kommend", "Kommend")}
@@ -81,7 +87,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         <BookingFilter view={view} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
       </div>
 
-      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} />
+      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} hasColleagues={hasColleagues} />
       {bookings.length === 0 && (
         <p className="card text-soft">
           {query || host ? "Dazu wurde nichts gefunden." : NOTHING[view]}

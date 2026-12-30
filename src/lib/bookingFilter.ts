@@ -26,6 +26,13 @@ export const visibleBookings = ({ organizationId, onlyHost }: Access): Prisma.Bo
   ...(onlyHost ? hostedBy(onlyHost) : {}),
 });
 
+/** Was eine Zeile in einer Buchungsliste zeigt */
+export const ROW_DETAILS = {
+  attendees: true,
+  eventType: { select: { title: true, mode: true } },
+  host: { select: { name: true, email: true } },
+} satisfies Prisma.BookingInclude;
+
 /** Auswahl über der Buchungsliste. „anfragen“ sind Termine, denen noch ein Gastgeber zustimmen muss. */
 const VIEWS = ["kommend", "vergangen", "anfragen"] as const;
 export type View = (typeof VIEWS)[number];

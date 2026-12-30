@@ -8,7 +8,7 @@ import { changeDeadline } from "@/lib/deadline";
 import { formatDateTime } from "@/lib/mail";
 import { privateMetadata } from "@/lib/orgPage";
 import { editorOf } from "@/lib/session";
-import { loadEventTypeById } from "@/lib/slots";
+import { loadEventTypeOf } from "@/lib/slots";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
 
@@ -32,7 +32,7 @@ export default async function ReschedulePage({ params }: Props) {
   const booking = await loadBooking((await params).token);
   const { manageToken: token, voice } = booking;
   // Lädt nur aktive Meeting-Typen
-  const et = await loadEventTypeById(booking.eventTypeId);
+  const et = await loadEventTypeOf(booking);
   const now = new Date();
   const pending = booking.status === "PENDING";
   if (!et || !(pending || booking.status === "CONFIRMED") || booking.startTime < now) redirect(`/booking/${token}`);

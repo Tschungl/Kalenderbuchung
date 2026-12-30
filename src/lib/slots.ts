@@ -39,6 +39,24 @@ export async function loadEventTypeById(id: string) {
 }
 
 export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>>;
+type Host = LoadedEventType["hosts"][number];
+
+/** Jemand aus dem Team als Gastgeber eines Meeting-Typs, der dort nicht eingetragen ist */
+export const standIn = (user: Host["user"], eventTypeId: string): Host => ({ id: `vertretung-${user.id}`, eventTypeId, userId: user.id, user, required: true, weight: 1, turn: 0 });
+
+/**
+ * Meeting-Typ eines Termins, der verschoben werden soll. Hat ihn jemand übernommen, der dort nicht eingetragen ist,
+ * geht es um die freien Zeiten dieser Person. Sonst fiele der Termin beim Verschieben an den alten Gastgeber zurück.
+ */
+export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: string }) {
+  const et = await loadEventTypeById(booking.eventTypeId);
+  if (!et || et.mode === "COLLECTIVE" || et.hosts.some((h) => h.userId === booking.hostId)) return et;
+  const user = await db.user.findFirst({ where: { id: booking.hostId, memberships: { some: { organizationId: et.organizationId } } }, include: { schedule: true } });
+  // Wer nicht mehr im Team ist, nimmt auch keine neuen Zeiten an
+  if (!user) return et;
+  const host = standIn(user, et.id);
+  return { ...et, hosts: et.mode === "SINGLE" ? [host] : [...et.hosts, host] };
+}
 
 const MIN_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -116,6 +134,15 @@ export async function occupancy(
   );
 }
 
+/** Arbeitszeiten einer Person samt Feiertagen und eigenen Ausnahmen */
+export function workingHours({ schedule, timeZone }: Host["user"], from: Date, to: Date) {
+  return {
+    timeZone: schedule?.timeZone ?? timeZone,
+    weekly: (schedule?.weekly ?? {}) as WeeklyHours,
+    overrides: [...holidayOverrides(schedule?.holidays, from, to), ...((schedule?.overrides ?? []) as DateOverride[])],
+  };
+}
+
 /** Eine Buchung, die gerade verschoben wird: ihre bisherige Zeit gilt als frei. */
 export type MovedBooking = IgnoredEvent & { id: string; hostIds: string[] };
 
@@ -152,17 +179,16 @@ async function freeStarts(et: LoadedEventType, from: Date, to: Date, opts: SlotO
     ),
   ]);
   const hosts: HostAvailabilityInput[] = et.hosts.map((h, i) => {
-    const schedule = h.user.schedule;
     const calendarBusy = calendars[i];
-    const weekly = (schedule?.weekly ?? {}) as WeeklyHours;
+    const { timeZone, weekly, overrides } = workingHours(h.user, from, to);
     // Ist der Kalender nicht erreichbar, lieber keine Slots anbieten als Doppelbuchungen riskieren
     const unreachable = calendarBusy === null;
     return {
       id: h.userId,
       required: h.required,
-      timeZone: schedule?.timeZone ?? h.user.timeZone,
+      timeZone,
       weekly: unreachable ? {} : rules ? extendWeekly(weekly, rules) : weekly,
-      overrides: unreachable ? [] : [...holidayOverrides(schedule?.holidays, from, to), ...((schedule?.overrides ?? []) as DateOverride[])],
+      overrides: unreachable ? [] : overrides,
       busy: [...(calendarBusy ?? []), ...own.get(h.userId)!.busy],
       full: own.get(h.userId)!.full,
     };

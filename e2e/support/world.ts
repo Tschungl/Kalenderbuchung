@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { expect, test as base, type FrameLocator, type Page } from "@playwright/test";
+import { expect, test as base, type CDPSession, type FrameLocator, type Page } from "@playwright/test";
 import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashSessionToken } from "@/lib/security/sessionStore";
@@ -89,19 +89,28 @@ export { expect };
 
 export type Person = { sub: string; email: string; name: string; /** Erlaubt den Zugriff auf den Kalender nicht */ noCalendar?: boolean };
 
-/** Ersetzt die Anmeldeseite von Google oder Microsoft: schickt sofort mit dieser Person zurück (ohne: Abbruch). */
+const loginPages = new WeakMap<Page, CDPSession>();
+
+/**
+ * Ersetzt die Anmeldeseite von Google oder Microsoft: schickt sofort mit dieser Person zurück (ohne: Abbruch).
+ * `page.route` genügt dafür nicht. Wer klickt, bevor die Skripte geladen sind, kommt über eine Weiterleitung dorthin,
+ * und Weiterleitungen fängt Playwright nicht ab: Der Test landete dann beim echten Google.
+ */
 export async function loginAs(page: Page, person: Person | null) {
-  const target = /accounts\.google\.com\/o\/oauth2|login\.microsoftonline\.com\/common\/oauth2/;
-  await page.unroute(target);
-  await page.route(target, (route) => {
-    const request = new URL(route.request().url());
-    const back = new URL(request.searchParams.get("redirect_uri")!);
+  await loginPages.get(page)?.detach();
+  const browser = await page.context().newCDPSession(page);
+  loginPages.set(page, browser);
+  browser.on("Fetch.requestPaused", ({ requestId, request }) => {
+    const asked = new URL(request.url).searchParams;
+    const back = new URL(asked.get("redirect_uri")!);
     if (person) back.searchParams.set("code", Buffer.from(JSON.stringify(person)).toString("base64url"));
     else back.searchParams.set("error", "access_denied");
-    const state = request.searchParams.get("state");
+    const state = asked.get("state");
     if (state) back.searchParams.set("state", state);
-    return route.fulfill({ status: 302, headers: { location: back.href } });
+    void browser.send("Fetch.fulfillRequest", { requestId, responseCode: 302, responseHeaders: [{ name: "location", value: back.href }] });
   });
+  const pages = ["https://accounts.google.com/o/oauth2/*", "https://login.microsoftonline.com/common/oauth2/*"];
+  await browser.send("Fetch.enable", { patterns: pages.map((urlPattern) => ({ urlPattern })) });
 }
 
 /** Blättert einen Monat weiter und wählt einen freien Tag. Dort ist sicher genug Vorlauf. */

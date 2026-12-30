@@ -4,7 +4,7 @@ import { movedBooking } from "@/lib/booking";
 import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { db } from "@/lib/db";
 import { limited } from "@/lib/security/http";
-import { MAX_RANGE_DAYS, getStartTimes, loadEventType } from "@/lib/slots";
+import { MAX_RANGE_DAYS, getStartTimes, loadEventType, loadEventTypeOf } from "@/lib/slots";
 import { instantSchema } from "@/lib/validation";
 
 const Query = z.object({
@@ -26,9 +26,8 @@ export async function GET(req: Request) {
   if (to.getTime() - from.getTime() > MAX_RANGE_DAYS * 24 * 3600_000 + 3600_000) {
     return NextResponse.json({ error: "Zeitraum zu groß (max. 6 Wochen)" }, { status: 400 });
   }
-  const et = await loadEventType(org, event);
+  const moved = move ? await db.booking.findUnique({ where: { manageToken: move, status: { in: OPEN_STATUS } } }) : null;
+  const et = moved ? await loadEventTypeOf(moved) : await loadEventType(org, event);
   if (!et) return NextResponse.json({ error: "Meeting-Typ nicht gefunden" }, { status: 404 });
-
-  const moved = move ? await db.booking.findFirst({ where: { manageToken: move, eventTypeId: et.id, status: { in: OPEN_STATUS } } }) : null;
   return NextResponse.json(await getStartTimes(et, from, to, moved ? movedBooking(moved) : undefined));
 }

@@ -1,5 +1,6 @@
 import type { ClosedBy, Prisma } from "@prisma/client";
-import { BOOKING_DETAILS, closeRequest, complete, giveBackTurn, hostsOf, mailJobs, type Actor, type BookingDetails } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, closeRequest, complete, giveBackTurn, hostsOf, mailJobs, type BookingDetails } from "@/lib/bookingEffects";
+import type { Actor } from "@/lib/bookingMails";
 import { getBusyCached } from "@/lib/busyCache";
 import { db } from "@/lib/db";
 import { requestDeadline, requestReminderAt } from "@/lib/deadline";

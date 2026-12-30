@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { expect, openBeforeScripts, test } from "./support/world";
+import { expect, loginAs, openBeforeScripts, test } from "./support/world";
 
 /** Bei langsamer Verbindung ist eine Seite zu sehen, bevor ihre Skripte geladen sind. Was dann schon eingegeben wird, zählt. */
 
@@ -52,4 +52,16 @@ test("eine früh getippte Antwort im Chat lässt sich senden", async ({ page, wo
   await finish();
   await page.getByRole("button", { name: "Senden" }).click();
   await expect(page.getByRole("log").getByText("Diese Zeiten sind frei:")).toBeVisible();
+});
+
+test("ein weiterer Kalender lässt sich verbinden, noch bevor die Skripte da sind", async ({ page, world }) => {
+  const second = { sub: `zweit-${world.org.slug}`, email: world.address("zweit"), name: "Zweitkonto" };
+  await world.signIn(page);
+  await loginAs(page, second);
+  const finish = await openBeforeScripts(page, "/dashboard/availability");
+  await page.getByRole("button", { name: "Weiteren Google Kalender verbinden" }).click();
+  const added = page.getByRole("region", { name: second.email });
+  await expect(added.getByLabel(/Mein Kalender/)).toBeVisible();
+  await finish();
+  await expect(added.getByLabel(/Mein Kalender/)).toBeChecked();
 });

@@ -21,9 +21,13 @@ const DE = {
   created: { subject: "Bestätigt", title: "Der Termin steht" },
   restored: { subject: "Findet statt", title: "Der Termin findet statt" },
   moved: { subject: "Verschoben", title: "Der Termin ist verschoben" },
+  handedOver: { subject: "Neue Ansprechperson", title: "Neue Ansprechperson für den Termin" },
   invited: { subject: "Einladung", title: (title: string) => `Einladung zu „${title}“` },
   cancelled: { subject: "Abgesagt", title: "Der Termin ist abgesagt", again: "Neuen Termin buchen" },
   reminded: { subject: "Erinnerung" },
+  takenOver: (title: string, host: string, previous: string) => `der Termin „${title}“ findet zur vereinbarten Zeit statt. ${host} übernimmt ihn für ${previous}.`,
+  newVideoLink: "Der Link zur Videokonferenz hat sich geändert.",
+  newInvitation: "Im Kalender ersetzt eine neue Einladung die bisherige.",
   /** Der Gastgeber hat eine Zeit abgelehnt, die der KI-Assistent angefragt hat */
   timeDeclined: { subject: (when: string) => `Termin am ${when} leider nicht möglich`, title: "Diese Zeit geht leider nicht", again: "Andere Zeit finden" },
 };
@@ -98,9 +102,13 @@ const EN: MailTexts = {
   created: { subject: "Confirmed", title: "Your appointment is booked" },
   restored: { subject: "Going ahead", title: "Your appointment is going ahead" },
   moved: { subject: "Rescheduled", title: "The appointment has been moved" },
+  handedOver: { subject: "New contact person", title: "New contact person for your appointment" },
   invited: { subject: "Invitation", title: (title) => `Invitation to “${title}”` },
   cancelled: { subject: "Cancelled", title: "The appointment has been cancelled", again: "Book a new appointment" },
   reminded: { subject: "Reminder" },
+  takenOver: (title, host, previous) => `The appointment “${title}” will take place at the agreed time. ${host} is taking over from ${previous}.`,
+  newVideoLink: "The link to the video call has changed.",
+  newInvitation: "A new calendar invitation replaces the previous one.",
   timeDeclined: { subject: (when) => `Appointment on ${when} is unfortunately not possible`, title: "Unfortunately, this time is not possible", again: "Find another time" },
 
   hello: (name) => (name ? `Hello ${name},` : "Hello,"),

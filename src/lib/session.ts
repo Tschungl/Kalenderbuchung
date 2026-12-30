@@ -2,8 +2,8 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import type { Actor } from "@/lib/bookingEffects";
 import type { Access } from "@/lib/bookingFilter";
+import type { Actor } from "@/lib/bookingMails";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import { CURRENT_ORG_COOKIE } from "@/lib/org";
@@ -16,14 +16,15 @@ export const requireMember = cache(async () => {
   if (!session?.user?.id) redirect("/login");
   const found = await db.user.findUnique({
     where: { id: session.user.id },
-    include: { memberships: { include: { organization: true }, orderBy: { createdAt: "asc" } } },
+    include: { memberships: { include: { organization: { include: { _count: { select: { memberships: true } } } } }, orderBy: { createdAt: "asc" } } },
   });
   if (!found) redirect("/login");
   const { memberships, ...user } = found;
   const preferred = (await cookies()).get(CURRENT_ORG_COOKIE)?.value;
   const membership = memberships.find((m) => m.organizationId === preferred) ?? memberships[0];
   if (!membership) redirect("/onboarding");
-  return { user, membership, org: membership.organization, memberships };
+  const { _count, ...org } = membership.organization;
+  return { user, membership, org, memberships, /** Gibt es noch jemanden im Team? */ hasColleagues: _count.memberships > 1 };
 });
 
 /** Kennung der eigenen Sitzung, so wie sie in der Datenbank steht */

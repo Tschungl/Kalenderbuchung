@@ -11,6 +11,7 @@ export const WEBHOOK_EVENTS = [
   "booking.declined",
   "booking.cancelled",
   "booking.rescheduled",
+  "booking.reassigned",
   "negotiation.approval_requested",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -21,6 +22,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEvent, string> = {
   "booking.declined": "Anfrage abgelehnt oder verfallen",
   "booking.cancelled": "Termin abgesagt",
   "booking.rescheduled": "Termin verschoben",
+  "booking.reassigned": "Termin im Team übergeben",
   "negotiation.approval_requested": "Freigabe für Ausnahmezeit angefragt",
 };
 
