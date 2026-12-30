@@ -152,8 +152,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Absturz mitten in einer Buchung", as
     next = "gestört";
     const book = (requestKey?: string) => createBooking(et, request, { requestKey });
     await expect(bookOnce("formular-1", request, book)).rejects.toMatchObject({ status: 502 });
-    // Die Zeit ist wieder frei, der Eintrag vom ersten Mal verschwindet und das Zoom-Meeting auch
+    // Die Zeit ist gleich wieder frei, der Eintrag vom ersten Mal verschwindet und das Zoom-Meeting auch
     expect(await bookings()).toEqual([]);
+    await later();
     expect(entries.size).toBe(0);
     expect(zoom.deleteZoomMeeting.mock.calls).toEqual([[f.hosts[0].id, "z3"]]);
     expect(told()).toEqual([]);
@@ -180,6 +181,31 @@ describe.skipIf(!process.env.DATABASE_URL)("Absturz mitten in einer Buchung", as
       expect(told()).toEqual(mine.length ? ["Gastgeber: Neue Buchung", "kim@example.com: Bestätigt"] : []);
       expect(await jobs()).toEqual([]);
     }
+  });
+
+  it("sagt dem Kunden zu, wenn sein Versuch scheitert, aber der Minutentakt gerade schneller war", async () => {
+    const et = await type();
+    const request = kim(inDays(3, "15:00"));
+    // Der Reihe nach: Dieser Anlauf wartet auf den Kalender, ein anderer wird fertig, dann erst kommt der Fehler
+    const overtaken = async (work: () => Promise<unknown>) => {
+      const before = google.createGoogleEvent.mock.calls.length;
+      let fail = () => {};
+      google.createGoogleEvent.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(Object.assign(new Error("backendError"), { status: 503 })))));
+      const answer = work();
+      await vi.waitFor(() => expect(google.createGoogleEvent.mock.calls.length).toBe(before + 1), { timeout: 5000 });
+      await later();
+      fail();
+      return answer;
+    };
+    await crash("nachher", () => createBooking(et, request, { requestKey: fingerprint("a", request) }));
+    const again = await overtaken(() => bookOnce("a", request, () => Promise.reject(new Error("bucht ein zweites Mal"))));
+    const other = kim(inDays(3, "16:00"));
+    const first = await overtaken(() => createBooking(et, other));
+    const all = await bookings();
+    expect(all.map((b) => [b.status, b.googleEventId])).toEqual([again, first].map((b) => ["CONFIRMED", (b as { googleEventId: string }).googleEventId]));
+    expect([...entries.keys()]).toEqual(all.map((b) => b.googleEventId));
+    expect(told()).toEqual(["Gastgeber: Neue Buchung", "Gastgeber: Neue Buchung", "kim@example.com: Bestätigt", "kim@example.com: Bestätigt"]);
+    expect(await jobs()).toEqual([]);
   });
 
   it("nimmt die Buchung zurück, wenn der Kalender auf Dauer nicht antwortet", async () => {

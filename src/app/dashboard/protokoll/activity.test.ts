@@ -173,6 +173,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
     await signIn(1); // Admin
     await integrations.createWebhook(null, form({ url: "https://hooks.example.com/geheim123", events: "booking.created" }));
     expect(await integrations.createApiKey({}, form({ name: "n8n" }))).toMatchObject({ key: expect.any(String) });
+    expect(await db.apiKey.findFirst({ where: { organizationId: f.org.id } })).toMatchObject({ readOnly: false });
     const [owner, admin] = f.hosts;
     const { name } = await db.organization.findUniqueOrThrow({ where: { id: f.org.id } });
     expect(mail.sendMail.mock.calls.map(([to, subject]) => `${to} ${subject}`).sort()).toEqual(

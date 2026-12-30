@@ -85,6 +85,12 @@ Eine Belastungsprobe (`src/lib/stress.test.ts`) lässt Kunden und Team zufällig
 STRESS_STEPS=3000 STRESS_SEED=7 npx vitest run --silent=false src/lib/stress.test.ts
 ```
 
+Freie Zeiten rechnen die Tests zweimal aus, einmal wie die App und einmal so einfach wie möglich, mit zufälligen Arbeitszeiten, Puffern, Limits und Zeitzonen und auch über Zeitumstellungen hinweg. Beide Ergebnisse müssen gleich sein, und was die Buchungsseite anzeigt, muss sich auch buchen lassen. Mit mehr Fällen:
+
+```bash
+RANDOM_CASES=6000 RANDOM_SEED=7 npx vitest run --testTimeout=120000 src/lib/availability.random.test.ts
+```
+
 Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft, der KI-Assistent und der Mailserver sind dabei simuliert, die Datenbank ist echt:
 
 ```bash
@@ -261,7 +267,7 @@ Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-
 
 ## REST-API und Webhooks
 
-Eigene Programme können Meeting-Typen und freie Zeiten lesen, Termine buchen, verschieben, absagen und im Team übergeben, Anfragen beantworten und nicht erschienene Kunden vermerken. Schlüssel gibt es im Dashboard unter „Integrationen“.
+Eigene Programme können Meeting-Typen und freie Zeiten lesen, Termine buchen, verschieben, absagen und im Team übergeben, Anfragen beantworten und nicht erschienene Kunden vermerken. Schlüssel gibt es im Dashboard unter „Integrationen“, auf Wunsch auch solche, die nur lesen dürfen.
 
 - **Zum Lesen:** Dort führt ein Link zur Anleitung mit allen Aufrufen, Feldern und fertigen Befehlen, die auch n8n über „Import cURL“ versteht.
 - **Für Programme:** `/api/v1/openapi.json` beschreibt dasselbe als OpenAPI 3.1, zum Beispiel für Postman oder zum Erzeugen von Code.

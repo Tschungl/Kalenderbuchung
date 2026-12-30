@@ -29,6 +29,22 @@ test("Die Befehle aus der Anleitung buchen und sagen wirklich ab", async ({ page
   expect((await run(page, "Absagen", key, booked.data.id)).data).toMatchObject({ id: booked.data.id, status: "CANCELLED", cancelReason: "Krankheit" });
 });
 
+test("Ein Schlüssel zum Lesen zeigt Buchungen, kann aber keine anlegen", async ({ page, world }) => {
+  await world.eventType({ title: "Beratung" });
+  await world.signIn(page);
+  await page.goto("/dashboard/integrationen");
+  await page.getByLabel("Neuer Schlüssel").fill("Auswertung");
+  await page.getByRole("switch", { name: "Darf nur lesen" }).check();
+  await page.getByRole("button", { name: "Erzeugen" }).click();
+  const key = (await page.getByText(/^kb_[\w-]{20,}$/).textContent())!;
+  await expect(page.getByRole("listitem").filter({ hasText: "Auswertung" })).toContainText("nur lesen");
+
+  await page.goto("/dashboard/integrationen/schnittstelle");
+  expect((await run(page, "Buchungen lesen", key)).data).toEqual([]);
+  expect((await run(page, "Termin buchen", key)).error).toBe("Dieser API-Schlüssel darf nur lesen");
+  expect(await db.booking.count({ where: { organizationId: world.org.id } })).toBe(0);
+});
+
 test("Mitglieder lesen die Anleitung, die Beschreibung für Programme braucht keinen Schlüssel", async ({ page, world }) => {
   await world.signIn(page, world.hosts[1]);
   await page.goto("/dashboard/integrationen/schnittstelle");

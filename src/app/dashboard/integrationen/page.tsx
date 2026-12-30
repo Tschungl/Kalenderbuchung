@@ -163,6 +163,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                     <span>
                       <span className="font-medium">{k.name}</span>{" "}
                       <code className="text-muted">{k.prefix}…</code>
+                      {k.readOnly && <span className="badge ml-2 bg-raised text-soft">nur lesen</span>}
                       <span className="ml-2 text-xs text-muted">
                         {k.lastUsedAt ? `zuletzt genutzt ${dt.format(k.lastUsedAt)}` : "noch nie genutzt"}
                       </span>

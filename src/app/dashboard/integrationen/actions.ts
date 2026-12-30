@@ -69,10 +69,12 @@ export async function createApiKey(_prev: NewKeyState, formData: FormData): Prom
   const { org, user } = await requireManager();
   const name = z.string().trim().min(1).max(80).safeParse(formData.get("name"));
   if (!name.success) return { error: "Bitte einen Namen angeben." };
+  const readOnly = formData.get("readOnly") === "on";
   const { key, prefix, hash } = generateApiKey();
-  await db.apiKey.create({ data: { organizationId: org.id, name: name.data, prefix, hash, createdById: user.id } });
-  await note(org.id, user, { area: "integrationen", text: `hat den API-Schlüssel „${name.data}“ angelegt` });
-  await alertOwners(org, user, { title: "Neuer API-Schlüssel", text: `den API-Schlüssel „${name.data}“ angelegt. Damit kann ein anderes Programm alle Buchungen und Kunden lesen, Termine buchen und absagen.`, page: PAGE, undo: "widerrufe den Schlüssel" });
+  await db.apiKey.create({ data: { organizationId: org.id, name: name.data, prefix, hash, readOnly, createdById: user.id } });
+  await note(org.id, user, { area: "integrationen", text: `hat den API-Schlüssel „${name.data}“ angelegt${readOnly ? ", nur zum Lesen" : ""}` });
+  const allowed = readOnly ? "alle Buchungen und Kunden lesen, aber nichts ändern" : "alle Buchungen und Kunden lesen, Termine buchen und absagen";
+  await alertOwners(org, user, { title: "Neuer API-Schlüssel", text: `den API-Schlüssel „${name.data}“ angelegt. Damit kann ein anderes Programm ${allowed}.`, page: PAGE, undo: "widerrufe den Schlüssel" });
   revalidatePath(PATH);
   return { key };
 }

@@ -48,7 +48,7 @@ export default async function ApiPage() {
       <section className="card space-y-4 text-sm" aria-labelledby="start">
         <h2 id="start" className="section-title">So geht es los</h2>
         <ol className="list-decimal space-y-2 pl-5">
-          <li>Lege unter <WarmLink href="/dashboard/integrationen#schluessel" className="link">Integrationen</WarmLink> einen API-Schlüssel an. Das können Inhaber und Admins.</li>
+          <li>Lege unter <WarmLink href="/dashboard/integrationen#schluessel" className="link">Integrationen</WarmLink> einen API-Schlüssel an. Das können Inhaber und Admins. Für Auswertungen reicht einer, der nur lesen darf.</li>
           <li>Kopiere unten einen Befehl und setze den Schlüssel ein. Die Kennungen darin gehören schon zu {org.name}.</li>
           <li>In n8n fügst du den Befehl im Knoten „HTTP Request“ über „Import cURL“ ein.</li>
         </ol>

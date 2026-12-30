@@ -577,6 +577,8 @@ model ApiKey {
   prefix         String
   // SHA-256 des Schlüssels; der Klartext wird nur einmal angezeigt
   hash           String       @unique
+  // Fragt nur ab, kann nichts buchen, ändern oder absagen
+  readOnly       Boolean      @default(false)
   createdById    String?
   lastUsedAt     DateTime?
   createdAt      DateTime     @default(now())

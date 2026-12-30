@@ -20,17 +20,20 @@ describe.skipIf(!hasDb)("API-Authentifizierung", async () => {
   const org = await db.organization.create({ data: { name: "API", slug: `api-${suffix}` } });
   const { key, prefix, hash } = generateApiKey();
   await db.apiKey.create({ data: { organizationId: org.id, name: "Test", prefix, hash } });
+  const reader = generateApiKey();
+  await db.apiKey.create({ data: { organizationId: org.id, name: "Auswertung", prefix: reader.prefix, hash: reader.hash, readOnly: true } });
 
   afterAll(() => db.organization.delete({ where: { id: org.id } }));
 
   const req = (auth?: string) => new Request("http://x/api/v1/bookings", { headers: auth ? { authorization: auth } : {} });
 
   it("akzeptiert gültige Schlüssel und lehnt alles andere ab", async () => {
-    expect((await authenticateApiKey(req(`Bearer ${key}`)))?.id).toBe(org.id);
+    expect(await authenticateApiKey(req(`Bearer ${key}`))).toMatchObject({ org: { id: org.id }, readOnly: false });
+    expect(await authenticateApiKey(req(`Bearer ${reader.key}`))).toMatchObject({ org: { id: org.id }, readOnly: true });
     expect(await authenticateApiKey(req())).toBeNull();
     expect(await authenticateApiKey(req(`Bearer ${key}x`))).toBeNull();
     expect(await authenticateApiKey(req(`Basic ${key}`))).toBeNull();
-    const stored = await db.apiKey.findFirst({ where: { organizationId: org.id } });
+    const stored = await db.apiKey.findUnique({ where: { hash } });
     expect(stored?.lastUsedAt).not.toBeNull();
   });
 });
