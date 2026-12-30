@@ -29,7 +29,7 @@ type Props = {
   /** Mit wem der Termin stattfindet, z.B. „bei dir und Ben Koch“ */
   withWhom: string;
   /** Angaben aus einem früheren Termin */
-  contact?: { id: string; name: string; email: string | null; phone: string | null };
+  contact?: { id: string; name: string; email: string | null; company: string | null; phone: string | null };
   questions: IntakeQuestion[];
   /** Sprache der Mails, wenn sie nicht fest eingestellt ist */
   language?: Language;
@@ -84,9 +84,15 @@ export function EntryForm({ types, choice, start = "", hosts, withWhom, contact,
         </div>
       </Section>
       <Section title="Kunde" text="Nur der Name ist Pflicht.">
-        <div>
-          <label className="label" htmlFor="name">Name</label>
-          <input className="input" id="name" name="name" autoComplete="off" maxLength={120} required defaultValue={contact?.name} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="name">Name</label>
+            <input className="input" id="name" name="name" autoComplete="off" maxLength={120} required defaultValue={contact?.name} />
+          </div>
+          <div>
+            <label className="label" htmlFor="company">Firma <span className="font-normal text-muted">(optional)</span></label>
+            <input className="input" id="company" name="company" autoComplete="off" maxLength={120} defaultValue={contact?.company ?? ""} />
+          </div>
         </div>
         {/* Eine eigene Frage nach der Nummer kann lang sein und bekommt eine eigene Zeile */}
         <div className={`grid gap-5 ${phone ? "" : "sm:grid-cols-2"}`}>

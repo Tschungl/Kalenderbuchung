@@ -7,7 +7,7 @@ import { dayInZone, formatTime } from "@/lib/zone";
 
 const BATCH = 500;
 const HEAD = [
-  "Datum", "Beginn", "Ende", "Meeting-Typ", "Status", "Kunde", "E-Mail", "Telefon", "Weitere Teilnehmer", "Gastgeber", "Anliegen",
+  "Datum", "Beginn", "Ende", "Meeting-Typ", "Status", "Kunde", "Firma", "E-Mail", "Telefon", "Weitere Teilnehmer", "Gastgeber", "Anliegen",
   "Gebucht am", "Eingetragen von", "Grund der Absage",
 ];
 
@@ -46,7 +46,7 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
   const select = {
     id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, closedBy: true, noShowAt: true, intakeAnswers: true, hostId: true, coHostIds: true,
     eventType: { select: { title: true } },
-    attendees: { select: { name: true, email: true, phone: true, isGuest: true } },
+    attendees: { select: { name: true, email: true, company: true, phone: true, isGuest: true } },
     enteredBy: { select: { name: true, email: true } },
   } satisfies Prisma.BookingSelect;
   for await (const rows of batches((page) => db.booking.findMany({ where, select, orderBy, ...page }))) {
@@ -66,6 +66,7 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
           b.eventType.title,
           statusLabel(b),
           customer?.name,
+          customer?.company,
           customer?.email,
           customer?.phone,
           b.attendees.filter((a) => a !== customer).map(person).join(", "),

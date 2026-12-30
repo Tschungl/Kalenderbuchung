@@ -8,7 +8,7 @@ import { parseRules } from "@/lib/negotiation/rules";
 import { pageLanguage, readJson } from "@/lib/security/http";
 import { getSlotsForEventType, loadEventType, onlyAt } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
-import { durationSchema, emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
+import { companySchema, durationSchema, emailSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "@/lib/validation";
 import { readWish } from "@/lib/wish";
 
 /** Obergrenze pro Organisation und Tag, damit niemand die KI-Kosten hochtreiben kann */
@@ -19,6 +19,7 @@ const Body = z.object({
   event: z.string().min(1).max(80),
   name: nameSchema,
   email: emailSchema,
+  company: companySchema,
   timeZone: timeZoneSchema,
   /** Erste Nachricht; fehlt sie, beginnt der Assistent mit den Vorabfragen */
   message: z.string().trim().min(1).max(1000).optional(),
@@ -35,7 +36,7 @@ export const POST = customerRoute("negotiation", async (req) => {
   if (!negotiationAvailable()) throw new CustomerError((tx) => tx.assistantOff, 503);
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new CustomerError(issueText(parsed.error));
-  const { org, event, name, email, timeZone, message, start, duration, host, followUpAllowed } = parsed.data;
+  const { org, event, name, email, company, timeZone, message, start, duration, host, followUpAllowed } = parsed.data;
 
   const found = await loadEventType(org, event);
   const intake = intakeActive(parseIntake(found?.intake));
@@ -68,6 +69,7 @@ export const POST = customerRoute("negotiation", async (req) => {
       eventTypeId: et.id,
       customerName: name,
       customerEmail: email,
+      customerCompany: company || null,
       timeZone,
       language: pageLanguage(req, et),
       preferredStart: preferred,

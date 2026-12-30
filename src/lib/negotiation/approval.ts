@@ -61,6 +61,7 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
           start: neg.pendingStart,
           name: neg.customerName,
           email: neg.customerEmail,
+          company: neg.customerCompany,
           timeZone: neg.timeZone,
           language: neg.language,
           followUpAllowed: neg.followUpAllowed,

@@ -86,6 +86,7 @@ export function BookingForm({
         host,
         name: form.get("name"),
         email: form.get("email"),
+        company: form.get("company") || undefined,
         notes: form.get("notes") || undefined,
         guests: invited,
         answers: answersFrom(form, questions),
@@ -114,6 +115,10 @@ export function BookingForm({
         <div>
           <label className="label" htmlFor="email">{tx.email}</label>
           <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={fromLink("email")} ref={email} onChange={emailQuestion.drop} />
+        </div>
+        <div>
+          <label className="label" htmlFor="company">{tx.company} <span className="font-normal text-muted">{tx.optional}</span></label>
+          <input className="input" id="company" name="company" autoComplete="organization" maxLength={120} />
         </div>
         <QuestionFields questions={questions} />
         <div>

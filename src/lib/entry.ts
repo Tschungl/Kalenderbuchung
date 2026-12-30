@@ -21,7 +21,7 @@ import { canManage, mayEdit } from "@/lib/session";
 import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, onlyAt, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { chooseLanguage, readLanguage } from "@/lib/texts/voice";
-import { answersSchema, emailSchema, instantSchema, nameSchema } from "@/lib/validation";
+import { companySchema, answersSchema, emailSchema, instantSchema, nameSchema } from "@/lib/validation";
 
 /**
  * Termine, die das Team selbst einträgt oder verschiebt, zum Beispiel für jemanden am Telefon. Die Regeln für Kunden
@@ -120,7 +120,7 @@ export async function groupTimes(orgSlug: string, groupId: string) {
 export const findContact = (access: Access, attendeeId: string) =>
   db.attendee.findFirst({
     where: { id: attendeeId, booking: visibleBookings(access) },
-    select: { name: true, email: true, phone: true, timeZone: true, booking: { select: { language: true, eventType: { select: { slug: true } } } } },
+    select: { name: true, email: true, company: true, phone: true, timeZone: true, booking: { select: { language: true, eventType: { select: { slug: true } } } } },
   });
 
 const text = (form: FormData, name: string, max: number) => String(form.get(name) ?? "").trim().slice(0, max);
@@ -146,11 +146,13 @@ function parseStarts(form: FormData): Date[] {
 function parsePerson(form: FormData) {
   const name = nameSchema.safeParse(text(form, "name", 200));
   if (!name.success) throw new UserError(text(form, "name", 200) ? errorTexts("DE").nameWithLink : "Gib an, für wen der Termin ist.");
+  const company = companySchema.safeParse(text(form, "company", 200));
+  if (!company.success) throw new UserError("Der Name der Firma darf höchstens 120 Zeichen lang sein.");
   const [address, phone] = [text(form, "email", 300), text(form, "phone", 40)];
   const email = address ? emailSchema.safeParse(address) : null;
   if (email && !email.success) throw new UserError("Diese E-Mail-Adresse ist nicht vollständig. Ohne Adresse lass das Feld leer.");
   if (phone && !isPhone(phone)) throw new UserError(`Telefon: ${errorTexts("DE").phoneIncomplete}`);
-  return { name: name.data, email: email?.data ?? null, phone: phone.replace(/\s+/g, " ") || null };
+  return { name: name.data, email: email?.data ?? null, company: company.data, phone: phone.replace(/\s+/g, " ") || null };
 }
 
 /** Was am Telefon gesagt wurde. Fragen dürfen offen bleiben, und ein leeres Kästchen heißt nur, dass niemand gefragt hat. */

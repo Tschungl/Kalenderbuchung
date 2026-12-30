@@ -42,6 +42,8 @@ export type BookingRequest = {
   name: string;
   /** Fehlt nur, wenn das Team für jemanden ohne Adresse einträgt */
   email: string | null;
+  /** Firma des Kunden, freiwillig */
+  company?: string | null;
   phone?: string | null;
   timeZone: string;
   /** Weitere Teilnehmer, z.B. Kollegen des Buchenden: nur E-Mail oder mit Name */
@@ -182,7 +184,7 @@ const contents = (et: LoadedEventType, req: Request, { replaces, answers, entere
     followUpAllowed: req.followUpAllowed,
     attendees: {
       create: [
-        { name: req.name, email: req.email, phone: req.phone, phoneKey: req.phone ? phoneKey(req.phone) || null : null, timeZone: req.timeZone },
+        { name: req.name, email: req.email, company: req.company || null, phone: req.phone, phoneKey: req.phone ? phoneKey(req.phone) || null : null, timeZone: req.timeZone },
         ...req.guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
       ],
     },
@@ -416,6 +418,7 @@ async function move(manageToken: string, newStart: Date, { by, byTeam = !!by, an
       start: newStart,
       name: main.name,
       email: main.email,
+      company: main.company,
       phone: main.phone,
       timeZone: main.timeZone,
       guests: old.attendees.flatMap((a) => (a.isGuest && a.email ? { email: a.email, name: a.name !== a.email ? a.name : undefined } : [])),

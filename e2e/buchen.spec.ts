@@ -13,6 +13,7 @@ test("Kunde bucht, verschiebt und sagt ab", async ({ page, world }) => {
   const time = await chooseTime(page);
   await expect(page.locator(".booking-stub")).toContainText(time);
   await fillContact(page, "Erika Beispiel", customer);
+  await page.getByLabel("Firma (optional)").fill("Beispiel GmbH");
   await page.getByLabel(/Worum geht es/).fill("Fragen zum Umbau");
   await page.getByRole("button", { name: "Kollegen einladen" }).click();
   await page.getByLabel("E-Mail Kollege 1").fill(colleague);
@@ -27,6 +28,8 @@ test("Kunde bucht, verschiebt und sagt ab", async ({ page, world }) => {
   await world.mails(colleague);
   const [notice] = await world.mails(host.email!);
   expect(notice).toContain("Fragen zum Umbau");
+  expect(notice).toContain("Firma: Beispiel GmbH");
+  expect(event.description).toContain("Firma: Beispiel GmbH");
   expect(notice).toContain(`Reply-To: ${customer}`);
 
   // Verschieben über den Link aus der Mail. Auch Zeiten, die den alten Termin überlappen, sind möglich.

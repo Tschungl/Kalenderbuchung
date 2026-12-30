@@ -44,7 +44,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                 <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
                   <span className="block min-w-0 flex-1">
                     <span className="block font-semibold [overflow-wrap:anywhere]">{c.name}</span>
-                    {c.name !== c.email && <span className="block text-sm text-muted [overflow-wrap:anywhere]">{c.email ?? c.phone ?? "ohne E-Mail-Adresse"}</span>}
+                    {c.name !== c.email && <span className="block text-sm text-muted [overflow-wrap:anywhere]">{[c.company, c.email ?? c.phone ?? "ohne E-Mail-Adresse"].filter(Boolean).join(" · ")}</span>}
                   </span>
                   <span className="block text-sm text-soft sm:text-right">
                     {c.next ? <span className="font-medium text-accent-text">Nächster Termin {day(c.next)}</span> : c.last ? `Zuletzt ${day(c.last)}` : "Kein Termin"}

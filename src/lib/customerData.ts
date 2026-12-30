@@ -24,7 +24,7 @@ const wipeBookings = (client: Prisma.TransactionClient, ids: Prisma.Sql) =>
 /** Löscht den Inhalt der ausgewählten Gespräche mit dem Assistenten */
 const wipeNegotiations = (client: Prisma.TransactionClient, ids: Prisma.Sql) =>
   client.$executeRaw`
-    UPDATE "Negotiation" SET "anonymizedAt" = now() AT TIME ZONE 'UTC', "customerName" = '', "customerEmail" = '', "pendingReason" = NULL,
+    UPDATE "Negotiation" SET "anonymizedAt" = now() AT TIME ZONE 'UTC', "customerName" = '', "customerEmail" = '', "customerCompany" = NULL, "pendingReason" = NULL,
       "apiMessages" = '[]', "transcript" = '[]', "knownSlots" = '[]', "intakeAnswers" = '[]', "participants" = '[]',
       "status" = CASE WHEN "status" = 'BOOKED' THEN "status" ELSE 'CLOSED' END, "approvalToken" = NULL
     WHERE "id" IN (${ids})`;

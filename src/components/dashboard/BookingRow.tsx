@@ -27,7 +27,7 @@ type RowBooking = Pick<
   eventType: { title: string; mode: SchedulingMode; seats: number };
   host: { name: string | null; email: string | null };
   enteredBy: { name: string | null; email: string | null } | null;
-  attendees: { id: string; name: string; email: string | null; phone: string | null; isGuest: boolean }[];
+  attendees: { id: string; name: string; email: string | null; company: string | null; phone: string | null; isGuest: boolean }[];
 };
 
 const SOON_MS = 60 * 60_000;
@@ -156,6 +156,7 @@ export function StatusBadges({ booking: b, info: { pending, gone } }: { booking:
 export function CustomerFacts({ booking: b, info: { customer, guests, answers, over }, inList }: { booking: RowBooking; info: ReadBooking; inList?: boolean }) {
   return (
     <>
+      {customer?.company && !inList && <Detail label="Firma">{customer.company}</Detail>}
       {customer?.email && !inList && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
       {customer?.phone && !inList && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
       {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
@@ -219,6 +220,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
           </p>
           {oneGroup ? (
             <p className="flex flex-wrap gap-x-4 text-sm text-muted [overflow-wrap:anywhere]">
+              {customer?.company && <span className="py-0.5">{customer.company}</span>}
               {customer?.email && <a className="link py-0.5" href={`mailto:${customer.email}`}>{customer.email}</a>}
               {customer?.phone && <a className="link py-0.5" href={phoneLink(customer.phone)}>{customer.phone}</a>}
               {guests.length > 0 && <span className="py-0.5">mit {guests.map((g) => g.name).join(", ")}</span>}
@@ -226,6 +228,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
           ) : (
             <p className="text-sm text-muted">
               {[
+                !oneCustomer && customer?.company,
                 !oneCustomer && b.eventType.title,
                 details && `bei ${b.host.name ?? b.host.email}`,
                 b.groupId && "Gruppe",

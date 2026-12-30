@@ -70,6 +70,7 @@ export default async function ApprovalPage({
           <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz)}</span></Fact>
           <Fact label="Dauer">{neg.durationMin ?? neg.eventType.durationMin} Minuten</Fact>
           <Fact label="Kunde">{neg.customerName}{neg.customerEmail && <>, <a className="link" href={`mailto:${neg.customerEmail}`}>{neg.customerEmail}</a></>}</Fact>
+          {neg.customerCompany && <Fact label="Firma">{neg.customerCompany}</Fact>}
           {neg.pendingReason && <Fact label="Begründung">{neg.pendingReason}</Fact>}
         </Facts>
         <div className="flex flex-wrap gap-3">

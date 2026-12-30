@@ -424,6 +424,8 @@ model Attendee {
   name      String
   // Fehlt nur bei Terminen, die das Team für jemanden ohne Adresse eingetragen hat. Dann gibt es keine Mails.
   email     String?
+  // Freiwillige Angabe des Kunden, bei Gästen leer
+  company   String?
   // So, wie sie genannt wurde
   phone     String?
   // Dieselbe Nummer ohne Leerzeichen, Striche und Vorwahl des Landes, zum Suchen und Wiedererkennen (src/lib/phone.ts)
@@ -436,6 +438,7 @@ model Attendee {
   @@index([phoneKey])
   // Für die Suche nach einem Teil des Namens, der Adresse oder der Nummer
   @@index([name(ops: raw("gin_trgm_ops")), email(ops: raw("gin_trgm_ops")), phoneKey(ops: raw("gin_trgm_ops"))], type: Gin, map: "Attendee_search_idx")
+  @@index([company(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 // ---------- Nacharbeiten ----------
@@ -501,6 +504,7 @@ model Negotiation {
   eventType      EventType         @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
   customerName   String
   customerEmail  String
+  customerCompany String?
   timeZone       String
   language       Language          @default(DE)
   status         NegotiationStatus @default(OPEN)

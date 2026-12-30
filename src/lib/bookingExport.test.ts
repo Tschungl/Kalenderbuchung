@@ -36,7 +36,7 @@ describe.skipIf(!hasDb)("Buchungen als Tabelle", async () => {
     const base = (org: typeof f, eventTypeId: string, startTime: Date) => ({
       organizationId: org.org.id, eventTypeId, hostId: org.hosts[0].id, startTime, endTime: new Date(startTime.getTime() + 1_800_000),
     });
-    const attendees = (name: string) => ({ create: [{ name, email: `${name.toLowerCase()}@example.com` }, { name: "Gast", email: "gast@example.com", isGuest: true }] });
+    const attendees = (name: string) => ({ create: [{ name, company: `${name} GmbH`, email: `${name.toLowerCase()}@example.com` }, { name: "Gast", email: "gast@example.com", isGuest: true }] });
     const answer = (question: string, value: string) => [{ questionId: "x", question, answer: value }];
     await db.booking.create({ data: { ...base(f, et.id, inDays(5, "23:30")), attendees: attendees("Kim"), intakeAnswers: answer("Thema?", "=HYPERLINK(1)"), coHostIds: [f.hosts[1].id] } });
     await db.booking.create({ data: { ...base(f, et.id, inDays(6, "10:00")), attendees: attendees("Lea"), status: "CANCELLED", cancelReason: "Krank" } });
@@ -55,7 +55,7 @@ describe.skipIf(!hasDb)("Buchungen als Tabelle", async () => {
     expect(rows.map((r) => r.Kunde)).toEqual(["Kim", "Lea"]);
     // 23:30 Uhr UTC ist in Berlin schon der nächste Tag
     const date = inDays(6, "00:00").toISOString().slice(0, 10).split("-").reverse().join(".");
-    expect(rows[0]).toMatchObject({ Datum: date, Status: "gebucht", "Weitere Teilnehmer": "Gast <gast@example.com>", Gastgeber: "Gastgeber 1, Gastgeber 2", "Thema?": "'=HYPERLINK(1)" });
+    expect(rows[0]).toMatchObject({ Datum: date, Firma: "Kim GmbH", Status: "gebucht", "Weitere Teilnehmer": "Gast <gast@example.com>", Gastgeber: "Gastgeber 1, Gastgeber 2", "Thema?": "'=HYPERLINK(1)" });
     expect(rows[0].Beginn).toMatch(/^0[01]:30$/);
     expect(rows[1]).toMatchObject({ Status: "abgesagt", "Grund der Absage": "Krank", "Thema?": "" });
     expect(rows[0]).not.toHaveProperty("Budget");
@@ -63,6 +63,7 @@ describe.skipIf(!hasDb)("Buchungen als Tabelle", async () => {
 
   it("filtert wie die Liste", async () => {
     expect((await load("?zeit=vergangen")).rows).toMatchObject([{ Kunde: "Mo", Budget: "viel" }]);
+    expect((await load("?suche=lea%20gmbh")).rows.map((r) => r.Kunde)).toEqual(["Lea"]);
     expect((await load("?suche=lea@")).rows.map((r) => r.Kunde)).toEqual(["Lea"]);
     expect((await load(`?host=${f.hosts[1].id}`)).rows.map((r) => r.Kunde)).toEqual(["Kim"]);
     expect((await load("?suche=%00nichts")).rows).toEqual([]);

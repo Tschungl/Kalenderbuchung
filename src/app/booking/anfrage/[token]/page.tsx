@@ -48,6 +48,7 @@ async function OpenRequest({ request }: { request: BookingDetails }) {
         <Fact label="Dauer">{minutesOf(request)} Minuten</Fact>
         {place && <Fact label="Ort">{place}</Fact>}
         <Fact label="Kunde">{customer.name}{customer.email && <>, <a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></>}</Fact>
+        {customer.company && <Fact label="Firma">{customer.company}</Fact>}
         {customer.phone && <Fact label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Fact>}
         {guests.length > 0 && <Fact label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Fact>}
         {request.notes && <Fact label="Anliegen">{request.notes}</Fact>}

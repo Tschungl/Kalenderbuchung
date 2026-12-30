@@ -38,7 +38,7 @@ export function NegotiationChat(props: Props) {
   const [transcript, setTranscript] = useState<Entry[]>(mode === "resume" ? props.initialTranscript : []);
   const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
   const [booking, setBooking] = useState(mode === "resume" ? props.booking : undefined);
-  const [contact, setContact] = useState(() => ({ ...(mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }), followUpAllowed: false }));
+  const [contact, setContact] = useState(() => ({ ...(mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }), company: "", followUpAllowed: false }));
   const emailQuestion = useEmailQuestion((email) => setContact({ ...contact, email }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,6 +126,10 @@ export function NegotiationChat(props: Props) {
                 emailQuestion.drop();
               }}
             />
+          </div>
+          <div>
+            <label className="label" htmlFor={`${id}company`}>{tx.company} <span className="font-normal text-muted">{tx.optional}</span></label>
+            <input className="input" id={`${id}company`} autoComplete="organization" maxLength={120} value={contact.company} onChange={(e) => setContact({ ...contact, company: e.target.value })} />
           </div>
           {asking && (
             <div>

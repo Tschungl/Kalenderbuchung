@@ -6,7 +6,7 @@ import { hashSessionToken } from "@/lib/security/sessionStore";
 import { createFixture, type Fixture } from "@/test/fixtures";
 import { CRON_SECRET, MOCK_PORT } from "../../playwright.config";
 
-type CalendarEvent = { id: string; calendar: string; summary?: string; subject?: string; start: { dateTime: string }; attendees?: { email: string }[] };
+type CalendarEvent = { id: string; calendar: string; summary?: string; description?: string; subject?: string; start: { dateTime: string }; attendees?: { email: string }[] };
 
 /** Eigene Organisation pro Test: Gastgeber 1 ist Inhaber, alle haben einen simulierten Google-Kalender. */
 export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {

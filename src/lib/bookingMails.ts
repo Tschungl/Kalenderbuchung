@@ -38,7 +38,7 @@ export type MailBooking = {
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
-  attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
+  attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; company: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
 };
 export type MailHost = { id: string; name: string | null; email: string | null; timeZone: string; notifyBookings: boolean };
 
@@ -388,6 +388,7 @@ function aboutCustomer(b: MailBooking, customer: MailBooking["attendees"][number
   return {
     person: [
       customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
+      ...(customer.company ? [{ label: "Firma", value: customer.company }] : []),
       ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
       ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
       ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),

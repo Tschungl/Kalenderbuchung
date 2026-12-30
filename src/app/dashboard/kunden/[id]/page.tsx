@@ -38,6 +38,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           <div className="min-w-0">
             <h1 className="page-title [overflow-wrap:anywhere]">{customer.name}</h1>
             <p className="mt-1 flex flex-wrap gap-x-4 [overflow-wrap:anywhere]">
+              {customer.company && <span>{customer.company}</span>}
               {customer.email && <a href={`mailto:${customer.email}`} className="link">{customer.email}</a>}
               {customer.phone && <a href={phoneLink(customer.phone)} className="link">{customer.phone}</a>}
               {!customer.email && !customer.phone && <span className="text-muted">Keine E-Mail-Adresse oder Telefonnummer gespeichert</span>}
@@ -62,7 +63,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 icon="trash"
                 className="btn-secondary btn-sm"
                 title="Alle Daten dieser Person löschen?"
-                text="Name, E-Mail-Adresse, Telefonnummer, Nachrichten und Antworten verschwinden aus allen Terminen und Gesprächen. Das lässt sich nicht rückgängig machen. Einträge in euren Kalendern und schon verschickte Mails bleiben bestehen, die Statistik auch."
+                text="Name, Firma, E-Mail-Adresse, Telefonnummer, Nachrichten und Antworten verschwinden aus allen Terminen und Gesprächen. Das lässt sich nicht rückgängig machen. Einträge in euren Kalendern und schon verschickte Mails bleiben bestehen, die Statistik auch."
                 confirmLabel="Endgültig löschen"
               />
             )}
