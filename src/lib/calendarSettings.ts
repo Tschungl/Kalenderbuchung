@@ -84,14 +84,14 @@ export async function saveCalendarChoice(userId: string, choice: CalendarChoice)
   const into = accounts.find((a) => a.id === accountId);
   const unchanged = before?.accountId === accountId && before.calendarId === calendarId;
   if (!into || !(unchanged || into.calendars?.some((c) => c.id === calendarId && c.writable))) {
-    throw new UserError("In diesen Kalender lassen sich keine Termine eintragen. Bitte wähle einen anderen.");
+    throw new UserError("In diesen Kalender lassen sich keine Termine eintragen. Bitte wähle einen anderen.", "Appointments can’t be added to this calendar. Please choose another one.");
   }
   const updates = accounts.flatMap((account) => {
     // Lässt sich die Liste gerade nicht laden, bleibt die Auswahl dieses Kontos, wie sie ist
     if (!account.calendars) return [];
     const known = new Set(account.calendars.map((c) => c.id));
     const busy = [...new Set(choice.busy[account.id] ?? [])].filter((id) => known.has(id));
-    if (busy.length > MAX_CALENDARS) throw new UserError(`Es können höchstens ${MAX_CALENDARS} Kalender pro Konto zählen.`);
+    if (busy.length > MAX_CALENDARS) throw new UserError(`Es können höchstens ${MAX_CALENDARS} Kalender pro Konto zählen.`, `At most ${MAX_CALENDARS} calendars per account can count.`);
     return db.account.updateMany({ where: { userId, providerAccountId: account.id }, data: { busyCalendars: busy } });
   });
   await db.$transaction([
@@ -116,8 +116,8 @@ async function recheck(userId: string) {
 export async function disconnectAccount(userId: string, providerAccountId: string) {
   const accounts = await db.account.findMany({ where: { userId } });
   const account = accounts.find((a) => a.providerAccountId === providerAccountId);
-  if (!account) throw new UserError("Dieses Konto ist schon getrennt.");
-  if (accounts.length === 1) throw new UserError("Mit diesem Konto meldest du dich an. Verbinde zuerst ein anderes.");
+  if (!account) throw new UserError("Dieses Konto ist schon getrennt.", "This account has already been disconnected.");
+  if (accounts.length === 1) throw new UserError("Mit diesem Konto meldest du dich an. Verbinde zuerst ein anderes.", "You sign in with this account. Connect another one first.");
   await db.$transaction([
     db.account.delete({ where: keyOf(account) }),
     db.user.updateMany({ where: { id: userId, targetAccountId: providerAccountId }, data: { targetAccountId: null, targetCalendarId: PRIMARY } }),

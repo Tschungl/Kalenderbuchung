@@ -17,6 +17,7 @@ import { seatsOf } from "@/lib/seats";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
+import { teamTexts } from "@/lib/texts/team";
 import { voiceOf } from "@/lib/texts/voice";
 
 /** Was zu einer Buchung außerhalb der eigenen Datenbank gehört: Kalender, Videokonferenz, Mails und Webhooks. */
@@ -257,7 +258,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
     if (conference.zoomMeetingId && !zoom) await onZoom?.({ meetingId: conference.zoomMeetingId, joinUrl: conference.meetingUrl! });
     // Bei Gruppen sehen den Eintrag nur die Gastgeber. Wer kommt, steht im Dashboard und bleibt dort aktuell.
     const content = groupId
-      ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0), details: [`Teilnehmer: ${groupUrl(groupId)}`], people: coHosts }
+      ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0, organizer.language), details: [`${teamTexts(organizer.language)("Teilnehmer", "Participants")}: ${groupUrl(groupId)}`], people: coHosts }
       : {
           summary: `${et.title}: ${customer.name}`,
           // Absagen soll nur können, wer gebucht hat

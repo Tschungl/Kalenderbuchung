@@ -1,23 +1,26 @@
 import { notFound, redirect } from "next/navigation";
+import { TeamLanguage } from "@/components/TeamLanguage";
 import { Fact, Facts } from "@/components/Facts";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
 import { editorOf } from "@/lib/session";
+import { getT, openPageTitle } from "@/lib/teamLanguage";
+import { both, type Both } from "@/lib/texts/team";
 import { APP_VIEWPORT } from "@/lib/theme";
 
-const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
-  gebucht: { title: "Freigegeben und gebucht", text: "Der Termin steht im Kalender, der Kunde ist eingeladen." },
-  abgelehnt: { title: "Abgelehnt", text: "Der Kunde ist informiert und kann eine andere Zeit wählen." },
+const RESULT: Record<ApprovalResult, { title: Both; text: Both }> = {
+  gebucht: { title: both("Freigegeben und gebucht", "Approved and booked"), text: both("Der Termin steht im Kalender, der Kunde ist eingeladen.", "The appointment is in the calendar and the customer has been invited.") },
+  abgelehnt: { title: both("Abgelehnt", "Declined"), text: both("Der Kunde ist informiert und kann eine andere Zeit wählen.", "The customer has been informed and can choose another time.") },
   belegt: {
-    title: "Diese Zeit ist inzwischen belegt",
-    text: "Der Termin wurde nicht gebucht. Der Kunde ist informiert und kann eine andere Zeit wählen.",
+    title: both("Diese Zeit ist inzwischen belegt", "This time has been taken in the meantime"),
+    text: both("Der Termin wurde nicht gebucht. Der Kunde ist informiert und kann eine andere Zeit wählen.", "The appointment was not booked. The customer has been informed and can choose another time."),
   },
-  erledigt: { title: "Schon erledigt", text: "Diese Anfrage ist nicht mehr offen. Du musst nichts weiter tun." },
+  erledigt: { title: both("Schon erledigt", "Already dealt with"), text: both("Diese Anfrage ist nicht mehr offen. Du musst nichts weiter tun.", "This request is no longer open. You don’t need to do anything else.") },
 };
 
 export const viewport = APP_VIEWPORT;
-export const metadata = { title: "Ausnahmezeit freigeben" };
+export const generateMetadata = openPageTitle("Ausnahmezeit freigeben", "Approve exceptional time");
 
 /**
  * Freigabe-Seite für den Gastgeber. Die Entscheidung läuft über Buttons (POST),
@@ -28,10 +31,11 @@ export default async function ApprovalPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ ergebnis?: string }>;
+  searchParams: Promise<{ ergebnis?: string; lang?: string }>;
 }) {
   const { token } = await params;
-  const { ergebnis } = await searchParams;
+  const { ergebnis, lang } = await searchParams;
+  const t = await getT(lang);
   const neg = await db.negotiation.findUnique({
     where: { approvalToken: token },
     include: { eventType: { include: { hosts: { orderBy: { id: "asc" }, include: { user: true } } } } },
@@ -43,8 +47,8 @@ export default async function ApprovalPage({
     return (
       <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
         <div className="card">
-          <h1 className="page-title">{result.title}</h1>
-          <p className="mt-2 text-soft">{result.text}</p>
+          <h1 className="page-title">{t(result.title)}</h1>
+          <p className="mt-2 text-soft">{t(result.text)}</p>
         </div>
       </main>
     );
@@ -56,28 +60,30 @@ export default async function ApprovalPage({
   async function decide(approve: boolean) {
     "use server";
     const by = await editorOf({ organizationId, hostId, coHostIds });
-    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve, by ?? undefined)}`);
+    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve, by ?? undefined)}${lang ? `&lang=${t.lang}` : ""}`);
   }
 
   return (
-    <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
-      <div className="card space-y-6">
-        <div>
-          <h1 className="page-title">Ausnahmezeit freigeben?</h1>
-          <p className="mt-1 text-soft">{neg.customerName} möchte „{neg.eventType.title}“ außerhalb der üblichen Zeiten buchen.</p>
+    <TeamLanguage language={t.language}>
+      <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
+        <div className="card space-y-6">
+          <div>
+            <h1 className="page-title">{t("Ausnahmezeit freigeben?", "Approve exceptional time?")}</h1>
+            <p className="mt-1 text-soft">{neg.customerName}{t(" möchte „", " would like to book “")}{neg.eventType.title}{t("“ außerhalb der üblichen Zeiten buchen.", "” outside the usual times.")}</p>
+          </div>
+          <Facts>
+            <Fact label={t("Wann", "When")}><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz, t.locale)}</span></Fact>
+            <Fact label={t("Dauer", "Duration")}>{neg.durationMin ?? neg.eventType.durationMin}{t(" Minuten", " minutes")}</Fact>
+            <Fact label={t("Kunde", "Customer")}>{neg.customerName}{neg.customerEmail && <>, <a className="link" href={`mailto:${neg.customerEmail}`}>{neg.customerEmail}</a></>}</Fact>
+            {neg.customerCompany && <Fact label={t("Firma", "Company")}>{neg.customerCompany}</Fact>}
+            {neg.pendingReason && <Fact label={t("Begründung", "Reason")}>{neg.pendingReason}</Fact>}
+          </Facts>
+          <div className="flex flex-wrap gap-3">
+            <form action={decide.bind(null, true)}><button className="btn">{t("Freigeben und buchen", "Approve and book")}</button></form>
+            <form action={decide.bind(null, false)}><button className="btn-secondary">{t("Ablehnen", "Decline")}</button></form>
+          </div>
         </div>
-        <Facts>
-          <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz)}</span></Fact>
-          <Fact label="Dauer">{neg.durationMin ?? neg.eventType.durationMin} Minuten</Fact>
-          <Fact label="Kunde">{neg.customerName}{neg.customerEmail && <>, <a className="link" href={`mailto:${neg.customerEmail}`}>{neg.customerEmail}</a></>}</Fact>
-          {neg.customerCompany && <Fact label="Firma">{neg.customerCompany}</Fact>}
-          {neg.pendingReason && <Fact label="Begründung">{neg.pendingReason}</Fact>}
-        </Facts>
-        <div className="flex flex-wrap gap-3">
-          <form action={decide.bind(null, true)}><button className="btn">Freigeben und buchen</button></form>
-          <form action={decide.bind(null, false)}><button className="btn-secondary">Ablehnen</button></form>
-        </div>
-      </div>
-    </main>
+      </main>
+    </TeamLanguage>
   );
 }

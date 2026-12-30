@@ -22,12 +22,12 @@ function parseCursor(cursor: string) {
 }
 
 /** GET /api/v1/bookings?from=&to=&status=&eventTypeId=&hostId=&email=&limit=&cursor=  ->  { data, nextCursor } */
-export const GET = withApiKey(async (req, org) => {
+export const GET = withApiKey(async (req, org, _ctx, t) => {
   const parsed = BookingsQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams));
-  if (!parsed.success) return NextResponse.json({ error: "Ungültige Parameter", issues: parsed.error.issues }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: t("Ungültige Parameter", "Invalid parameters"), issues: parsed.error.issues }, { status: 400 });
   const { from, to, status, eventTypeId, hostId, email, limit, cursor } = parsed.data;
   const after = cursor ? parseCursor(cursor) : undefined;
-  if (after === null) return NextResponse.json({ error: "Ungültiger cursor" }, { status: 400 });
+  if (after === null) return NextResponse.json({ error: t("Ungültiger cursor", "Invalid cursor") }, { status: 400 });
   const bookings = await db.booking.findMany({
     where: {
       organizationId: org.id,
@@ -55,22 +55,22 @@ export const GET = withApiKey(async (req, org) => {
  * Meeting-Typs. Verlangt der eine Bestätigung, ist das Ergebnis eine Anfrage (status PENDING). Mit der Kopfzeile
  * `Idempotency-Key` darf dieselbe Buchung mehrmals ankommen, es bleibt bei einem Termin.
  */
-export const POST = withApiKey(async (req, org) => {
+export const POST = withApiKey(async (req, org, _ctx, t) => {
   const key = readIdempotencyKey(req);
   const parsed = CreateBody.safeParse(await readJson(req));
-  if (!parsed.success) return NextResponse.json({ error: "Bitte Eingaben prüfen", issues: parsed.error.issues }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: t("Bitte Eingaben prüfen", "Please check your input"), issues: parsed.error.issues }, { status: 400 });
   const { eventTypeId, durationMin, hostId, answers, language, ...data } = parsed.data;
   const found = await loadEventTypeById(eventTypeId);
   if (!found || found.organizationId !== org.id) {
-    return NextResponse.json({ error: "Meeting-Typ nicht gefunden" }, { status: 404 });
+    return NextResponse.json({ error: t("Meeting-Typ nicht gefunden", "Meeting type not found") }, { status: 404 });
   }
   const et = withDuration(found, durationMin);
-  if (!et) return noSuchDuration(found);
+  if (!et) return noSuchDuration(found, t);
   const wish = wishFor(et, hostId);
-  if (hostId && !wish.onlyHosts) return noSuchHost();
+  if (hostId && !wish.onlyHosts) return noSuchHost(t);
   const known = new Set(askedQuestions(et.intake).map((q) => q.id));
   const unknown = Object.keys(answers).filter((id) => !known.has(id));
-  if (unknown.length) return NextResponse.json({ error: `Diese Fragen gibt es nicht: ${unknown.join(", ")}` }, { status: 400 });
+  if (unknown.length) return NextResponse.json({ error: t(`Diese Fragen gibt es nicht: ${unknown.join(", ")}`, `These questions do not exist: ${unknown.join(", ")}`) }, { status: 400 });
   const booking = await bookOnce(key, [org.id, parsed.data], (requestKey) =>
     createBookingWithAnswers(et, { ...data, language: readLanguage(language) ?? undefined }, answers, { ...wish, requestKey }),
   );

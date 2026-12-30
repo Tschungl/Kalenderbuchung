@@ -15,6 +15,8 @@ import { lock } from "@/lib/lock";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
 import { inParallel } from "@/lib/parallel";
+import { hello } from "@/lib/personalMail";
+import { both, teamTexts, type T } from "@/lib/texts/team";
 
 /**
  * Abgleich mit dem Kalender: Gastgeber verschieben und löschen Termine auch direkt bei Google oder Outlook.
@@ -175,7 +177,7 @@ async function noticeDecline(b: Entry, declined: string[] = [], current: Prisma.
   }
   if (b.calendarDeclinedAt || b.calendarDeclineKept) return false;
   const { count } = await db.booking.updateMany({ where: { ...current, calendarDeclinedAt: null, calendarDeclineKept: false }, data: { calendarDeclinedAt: now } });
-  if (count) await note(b.organizationId, IN_CALENDAR, { area: "termine", text: `hat der Kunde den Termin am ${at(b.startTime)} abgesagt`, bookingId: b.id });
+  if (count) await note(b.organizationId, IN_CALENDAR, { area: "termine", text: both(`hat der Kunde den Termin am ${at(b.startTime)} abgesagt`, `the customer cancelled the appointment on ${at(b.startTime)}`), bookingId: b.id });
   return count > 0;
 }
 
@@ -198,7 +200,7 @@ async function adopt(old: Entry, startTime: Date, endTime: Date, now: Date) {
   const { first, moved, jobIds } = done;
   for (const id of [first.hostId, ...first.coHostIds]) forgetBusy(id);
   await runSoon(jobIds);
-  if (moved) await note(first.organizationId, IN_CALENDAR, { area: "termine", text: `wurde der Termin vom ${at(old.startTime)} auf den ${at(startTime)} verschoben`, bookingId: old.groupId ?? old.id });
+  if (moved) await note(first.organizationId, IN_CALENDAR, { area: "termine", text: both(`wurde der Termin vom ${at(old.startTime)} auf den ${at(startTime)} verschoben`, `the appointment on ${at(old.startTime)} was moved to ${at(startTime)}`), bookingId: old.groupId ?? old.id });
   return true;
 }
 
@@ -218,7 +220,7 @@ export function askAboutDeclined({ organizationId, now = new Date() }: Run = {})
 }
 
 /** Schickt jedem Gastgeber eine Mail zu allen Terminen, bei denen seine Antwort fehlt. `asked` vermerkt, dass gefragt wurde. */
-async function askHosts(open: Prisma.BookingWhereInput, asked: Prisma.BookingUpdateManyMutationInput, question: (bookings: Asked[], host: Asked["host"]) => Question): Promise<number> {
+async function askHosts(open: Prisma.BookingWhereInput, asked: Prisma.BookingUpdateManyMutationInput, question: Ask): Promise<number> {
   const groups = await db.booking.groupBy({ by: ["organizationId", "hostId"], where: open });
   let count = 0;
   for (const { organizationId, hostId } of groups) {
@@ -237,68 +239,78 @@ async function askHosts(open: Prisma.BookingWhereInput, asked: Prisma.BookingUpd
 
 type Question = { subject: string; title: string; paragraph: string; note: string };
 
-const what = (b: Asked) => (b.groupId ? b.eventType.title : `${b.eventType.title} mit ${customerOf(b)?.name ?? "Unbekannt"}`);
+type Ask = (bookings: Asked[], host: Asked["host"], t: T) => Question;
 
-function aboutGone(bookings: Asked[], { timeZone }: Asked["host"]): Question {
+const what = (b: Asked, t: T) => {
+  const { title } = b.eventType;
+  const name = customerOf(b)?.name ?? t("Unbekannt", "Unknown");
+  return b.groupId ? title : t(`${title} mit ${name}`, `${title} with ${name}`);
+};
+
+function aboutGone(bookings: Asked[], { timeZone }: Asked["host"], t: T): Question {
   const [first] = bookings;
-  const note = "Dort kannst du absagen, wieder eintragen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.";
+  const when = formatDateTime(first.startTime, timeZone, t.locale);
+  const note = t("Dort kannst du absagen, wieder eintragen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.", "There you can cancel, put it back or say that it is still going ahead. No reminders will be sent until then.");
   if (bookings.length > 1) {
     return {
-      subject: `${bookings.length} Termine sind im Kalender gelöscht`,
-      title: "Fallen diese Termine aus?",
-      paragraph: "diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit.",
+      subject: t(`${bookings.length} Termine sind im Kalender gelöscht`, `${bookings.length} appointments have been deleted in the calendar`),
+      title: t("Fallen diese Termine aus?", "Are these appointments cancelled?"),
+      paragraph: t("diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit.", "These appointments are no longer in your calendar. But they are still booked, and the customers are still expecting them."),
       note,
     };
   }
-  const name = customerOf(first)?.name ?? "Unbekannt";
+  const name = customerOf(first)?.name ?? t("Unbekannt", "Unknown");
   return {
-    subject: `Im Kalender gelöscht: ${what(first)} am ${formatDateTime(first.startTime, timeZone)}`,
-    title: "Fällt dieser Termin aus?",
+    subject: t(`Im Kalender gelöscht: ${what(first, t)} am ${when}`, `Deleted in the calendar: ${what(first, t)} on ${when}`),
+    title: t("Fällt dieser Termin aus?", "Is this appointment cancelled?"),
     paragraph: first.groupId
-      ? `der Gruppentermin „${first.eventType.title}“ steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und die Teilnehmer rechnen weiter damit.`
-      : `der Termin „${first.eventType.title}“ mit ${name} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${name} rechnet weiter damit.`,
+      ? t(`der Gruppentermin „${first.eventType.title}“ steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und die Teilnehmer rechnen weiter damit.`, `The group appointment “${first.eventType.title}” is no longer in your calendar. But it is still booked, and the participants are still expecting it.`)
+      : t(`der Termin „${first.eventType.title}“ mit ${name} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${name} rechnet weiter damit.`, `The appointment “${first.eventType.title}” with ${name} is no longer in your calendar. But it is still booked, and ${name} is still expecting it.`),
     note,
   };
 }
 
-function aboutDeclined(bookings: Asked[], { timeZone }: Asked["host"]): Question {
+function aboutDeclined(bookings: Asked[], { timeZone }: Asked["host"], t: T): Question {
   const [first] = bookings;
-  const note = "Dort kannst du absagen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.";
+  const when = formatDateTime(first.startTime, timeZone, t.locale);
+  const note = t("Dort kannst du absagen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.", "There you can cancel or say that it is still going ahead. No reminders will be sent until then.");
   if (bookings.length > 1) {
     return {
-      subject: `${bookings.length} Termine haben Kunden im Kalender abgesagt`,
-      title: "Fallen diese Termine aus?",
-      paragraph: "diese Termine haben Kunden in ihrem eigenen Kalender abgesagt. Gebucht sind sie noch, und die Zeiten bleiben belegt.",
+      subject: t(`${bookings.length} Termine haben Kunden im Kalender abgesagt`, `Customers have cancelled ${bookings.length} appointments in their calendars`),
+      title: t("Fallen diese Termine aus?", "Are these appointments cancelled?"),
+      paragraph: t("diese Termine haben Kunden in ihrem eigenen Kalender abgesagt. Gebucht sind sie noch, und die Zeiten bleiben belegt.", "Customers have cancelled these appointments in their own calendars. They are still booked, and the times remain taken."),
       note,
     };
   }
   return {
-    subject: `Vom Kunden im Kalender abgesagt: ${what(first)} am ${formatDateTime(first.startTime, timeZone)}`,
-    title: "Fällt dieser Termin aus?",
-    paragraph: `${customerOf(first)?.name ?? "Der Kunde"} hat den Termin „${first.eventType.title}“ im eigenen Kalender abgesagt. Gebucht ist er noch, und die Zeit bleibt belegt.`,
+    subject: t(`Vom Kunden im Kalender abgesagt: ${what(first, t)} am ${when}`, `Cancelled by the customer in their calendar: ${what(first, t)} on ${when}`),
+    title: t("Fällt dieser Termin aus?", "Is this appointment cancelled?"),
+    paragraph: t(`${customerOf(first)?.name ?? "Der Kunde"} hat den Termin „${first.eventType.title}“ im eigenen Kalender abgesagt. Gebucht ist er noch, und die Zeit bleibt belegt.`, `${customerOf(first)?.name ?? "The customer"} has cancelled the appointment “${first.eventType.title}” in their own calendar. It is still booked, and the time remains taken.`),
     note,
   };
 }
 
-function questionMail(bookings: Asked[], question: (bookings: Asked[], host: Asked["host"]) => Question): NewJob[] {
+function questionMail(bookings: Asked[], question: Ask): NewJob[] {
   const host = bookings[0]?.host;
   if (!host?.email) return [];
-  const { paragraph, ...content } = question(bookings, host);
+  const t = teamTexts(host.language);
+  const { paragraph, ...content } = question(bookings, host, t);
   const mail = renderMail({
+    lang: t.lang,
     ...content,
-    greeting: host.name ? `Hallo ${host.name},` : "Hallo,",
+    greeting: hello(host, t),
     paragraphs: [paragraph],
-    facts: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone), value: what(b) })),
-    action: { label: "Jetzt entscheiden", href: `${appUrl()}/dashboard` },
+    facts: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone, t.locale), value: what(b, t) })),
+    action: { label: t("Jetzt entscheiden", "Decide now"), href: `${appUrl()}/dashboard` },
   });
   return [{ kind: "mail", payload: { to: host.email, ...mail }, expiresAt: bookings.at(-1)!.startTime }];
 }
 
-const settled = () => new UserError("Dieser Termin wurde inzwischen geändert. Lade die Seite bitte neu.");
+const settled = () => new UserError("Dieser Termin wurde inzwischen geändert. Lade die Seite bitte neu.", "This appointment has been changed in the meantime. Please reload the page.");
 
 /** Legt den Eintrag im Kalender noch einmal an. Kunde und Gäste erfahren, dass der Termin stattfindet. */
 export async function putBack(booking: BookingDetails) {
-  if (booking.startTime <= new Date()) throw new UserError("Dieser Termin hat schon begonnen.");
+  if (booking.startTime <= new Date()) throw new UserError("Dieser Termin hat schon begonnen.", "This appointment has already started.");
   const { calendarGoneAt, calendarGoneMailedAt, googleEventId, zoomMeetingId, meetingUrl } = booking;
   const started = await db.$transaction(async (tx) => {
     const { count } = await tx.booking.updateMany({

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { instantInZone } from "@/lib/zone";
 
 const STEP_MIN = 30;
@@ -22,6 +23,7 @@ type Props = {
  * Abkürzung für die Maus. Mit Tastatur und Vorleseprogramm geht es über „Termin eintragen“ oben auf der Seite.
  */
 export function FreeSpace({ day, from, hours, timeZone, now, host }: Props) {
+  const t = useT();
   const [minute, setMinute] = useState<number>();
   const time = minute === undefined ? "" : `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
   const point = (e: React.PointerEvent) => {
@@ -40,7 +42,7 @@ export function FreeSpace({ day, from, hours, timeZone, now, host }: Props) {
           className="week-ghost"
           style={{ "--start": minute, "--end": minute! + STEP_MIN } as React.CSSProperties}
         >
-          + {time} eintragen
+          {t(`+ ${time} eintragen`, `+ Add at ${time}`)}
         </Link>
       )}
     </li>

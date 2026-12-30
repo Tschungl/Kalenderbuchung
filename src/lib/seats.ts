@@ -1,4 +1,5 @@
 /** Plätze bei Gruppenterminen. Reine Funktionen, auch für Formulare im Browser. Das Übrige steht in src/lib/group.ts. */
+import type { T } from "@/lib/texts/team";
 
 /** So viele Plätze hat ein Termin höchstens */
 export const MAX_SEATS = 500;
@@ -12,4 +13,4 @@ export const seatsOf = (booking: { attendees: unknown[] }) => Math.max(1, bookin
 export const seatsLeft = (seats: number, taken: number) => Math.max(0, seats - taken);
 
 /** Stand der Plätze, z.B. „3 von 10“ */
-export const seatsText = (seats: number, taken: number) => `${taken} von ${Math.max(seats, taken)}`;
+export const seatsText = (seats: number, taken: number, t: T) => t(`${taken} von ${Math.max(seats, taken)}`, `${taken} of ${Math.max(seats, taken)}`);

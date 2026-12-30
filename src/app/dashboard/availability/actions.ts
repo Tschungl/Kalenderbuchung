@@ -7,6 +7,7 @@ import { MS_PROVIDER, type CalendarProvider } from "@/lib/calendarAccounts";
 import { disconnectAccount, saveCalendarChoice } from "@/lib/calendarSettings";
 import { formAction } from "@/lib/formAction";
 import { requireMember } from "@/lib/session";
+import { both } from "@/lib/texts/team";
 
 const ChoiceSchema = z.object({
   busy: z.record(z.string(), z.array(z.string().max(1024)).max(300)),
@@ -17,7 +18,7 @@ export const saveCalendars = formAction(async (formData: FormData) => {
   const { user } = await requireMember();
   await saveCalendarChoice(user.id, ChoiceSchema.parse(JSON.parse(String(formData.get("choice")))));
   revalidatePath("/dashboard", "layout");
-  return "Kalender gespeichert";
+  return both("Kalender gespeichert", "Calendars saved");
 });
 
 export const disconnectCalendar = formAction(async (accountId: string, _formData: FormData) => {

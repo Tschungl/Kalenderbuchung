@@ -8,10 +8,10 @@ import { noSuchBooking, withApiKey } from "@/lib/integrations/api";
 type Ctx = { params: Promise<{ id: string }> };
 
 /** GET /api/v1/bookings/:id/candidates  ->  wer den Termin übernehmen könnte */
-export const GET = withApiKey<Ctx>(async (_req, org, { params }) => {
+export const GET = withApiKey<Ctx>(async (_req, org, { params }, t) => {
   const booking = await db.booking.findFirst({ where: { id: (await params).id, organizationId: org.id }, include: BOOKING_DETAILS });
-  if (!booking) return noSuchBooking();
+  if (!booking) return noSuchBooking(t);
   const obstacle = await obstacleFor(booking);
   if (obstacle) throw new UserError(obstacle);
-  return NextResponse.json({ data: await candidatesFor(booking) });
+  return NextResponse.json({ data: (await candidatesFor(booking)).map((c) => ({ ...c, note: t(c.note) })) });
 });

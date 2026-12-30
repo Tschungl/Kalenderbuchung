@@ -11,6 +11,7 @@ import { enqueue, enqueueAndRun, runSoon, webhookJobs } from "@/lib/jobs";
 import { lock } from "@/lib/lock";
 import { atAnyTime, eventTimeZone, getSlotsForEventType, loadEventTypeById, occupancy, standIn, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
+import { both } from "@/lib/texts/team";
 
 /** Was Gastgeber mit einem Gruppentermin als Ganzem tun: für alle absagen oder für alle verschieben. */
 
@@ -39,7 +40,7 @@ export async function cancelGroup(booking: BookingDetails, { by, reason }: { by:
   if (!jobIds) return;
   for (const { id } of hosts) forgetBusy(id);
   await runSoon(jobIds);
-  await noteBooking(booking, by, `hat den Termin am ${at(booking.startTime)} für alle abgesagt`);
+  await noteBooking(booking, by, both(`hat den Termin am ${at(booking.startTime)} für alle abgesagt`, `cancelled the appointment on ${at(booking.startTime)} for everyone`));
 }
 
 /** Der Meeting-Typ mit genau den Gastgebern, die diesen Termin halten. Dazukommen lässt sich beim Verschieben nirgends, deshalb ohne Plätze. */
@@ -131,5 +132,5 @@ export async function moveGroup(booking: BookingDetails, start: Date, by: Actor)
   }
   hostIds.forEach(forgetBusy);
   await runSoon(jobIds);
-  await noteBooking(booking, by, `hat den Termin vom ${at(startTime)} auf den ${at(start)} verschoben`);
+  await noteBooking(booking, by, both(`hat den Termin vom ${at(startTime)} auf den ${at(start)} verschoben`, `moved the appointment from ${at(startTime)} to ${at(start)}`));
 }

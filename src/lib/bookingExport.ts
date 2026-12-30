@@ -3,12 +3,13 @@ import { statusLabel } from "@/lib/bookingStatus";
 import { CSV_START, csvRow } from "@/lib/csv";
 import { db } from "@/lib/db";
 import { readAnswers } from "@/lib/intake";
+import { both, type T } from "@/lib/texts/team";
 import { dayInZone, formatTime } from "@/lib/zone";
 
 const BATCH = 500;
 const HEAD = [
-  "Datum", "Beginn", "Ende", "Meeting-Typ", "Status", "Kunde", "Firma", "E-Mail", "Telefon", "Weitere Teilnehmer", "Gastgeber", "Anliegen",
-  "Gebucht am", "Eingetragen von", "Grund der Absage",
+  both("Datum", "Date"), both("Beginn", "Start"), both("Ende", "End"), both("Meeting-Typ", "Meeting type"), both("Status", "Status"), both("Kunde", "Customer"), both("Firma", "Company"), both("E-Mail", "Email"), both("Telefon", "Phone"), both("Weitere Teilnehmer", "Other participants"), both("Gastgeber", "Host"), both("Anliegen", "Subject"),
+  both("Gebucht am", "Booked on"), both("Eingetragen von", "Added by"), both("Grund der Absage", "Reason for cancellation"),
 ];
 
 const day = (at: Date, timeZone: string) => dayInZone(at.getTime(), timeZone).split("-").reverse().join(".");
@@ -36,11 +37,11 @@ async function answeredQuestions(where: Prisma.BookingWhereInput, orderBy: Prism
 }
 
 /** Buchungen als CSV, Stück für Stück. Zeiten stehen in der Zeitzone der Person, die exportiert. */
-export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFirst, timeZone }: { newestFirst: boolean; timeZone: string }) {
+export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFirst, timeZone }: { newestFirst: boolean; timeZone: string }, t: T) {
   const order = newestFirst ? "desc" : "asc";
   const orderBy: Prisma.BookingOrderByWithRelationInput[] = [{ startTime: order }, { id: order }];
   const questions = await answeredQuestions(where, orderBy);
-  yield CSV_START + csvRow([...HEAD, ...questions]);
+  yield CSV_START + csvRow([...HEAD.map((text) => t(text)), ...questions]);
 
   const people = new Map<string, string>();
   const select = {
@@ -64,7 +65,7 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
           formatTime(b.startTime.getTime(), timeZone),
           formatTime(b.endTime.getTime(), timeZone),
           b.eventType.title,
-          statusLabel(b),
+          t(statusLabel(b)),
           customer?.name,
           customer?.company,
           customer?.email,

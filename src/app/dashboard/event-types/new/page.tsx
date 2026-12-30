@@ -7,9 +7,10 @@ import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { DEFAULT_INTAKE } from "@/lib/intake";
 import { DEFAULT_RULES } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
+import { getT, pageTitle } from "@/lib/teamLanguage";
 import { createEventType } from "../../actions";
 
-export const metadata = { title: "Neuer Meeting-Typ" };
+export const generateMetadata = pageTitle("Neuer Meeting-Typ", "New meeting type");
 
 const BLANK: Omit<EventTypeValues, "hosts"> = {
   title: "",
@@ -47,10 +48,11 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
 };
 
 export default async function NewEventTypePage() {
+  const t = await getT();
   const { org, user } = await requireManagerPage();
   return (
     <div className="space-y-8">
-      <h1 className="page-title">Neuer Meeting-Typ</h1>
+      <h1 className="page-title">{t("Neuer Meeting-Typ", "New meeting type")}</h1>
       <EventTypeForm
         action={createEventType}
         values={{ ...BLANK, hosts: [{ userId: user.id, required: true, weight: 1 }] }}

@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { Icon } from "./Icon";
 
 export function CopyButton({ value, label, className = "btn-secondary btn-sm" }: { value: string; label: string; className?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -20,7 +22,7 @@ export function CopyButton({ value, label, className = "btn-secondary btn-sm" }:
       }}
     >
       <Icon name={copied ? "check" : "link"} className="h-4 w-4" />
-      <span aria-live="polite">{copied ? "Kopiert" : label}</span>
+      <span aria-live="polite">{copied ? t("Kopiert", "Copied") : label}</span>
     </button>
   );
 }

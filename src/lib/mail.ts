@@ -64,9 +64,9 @@ export async function sendMail(to: string, subject: string, text: string, html?:
 }
 
 /** Nur der Tag, z.B. „5. Januar 2027“ */
-export const formatDate = (date: Date, timeZone: string, locale: Locale = "de-DE") => dateFormat(locale, { timeZone, day: "numeric", month: "long", year: "numeric" }).format(date);
+export const formatDate = (date: Date, timeZone: string, locale: Locale) => dateFormat(locale, { timeZone, day: "numeric", month: "long", year: "numeric" }).format(date);
 
-export function formatDateTime(date: Date, timeZone: string, locale: Locale = "de-DE") {
+export function formatDateTime(date: Date, timeZone: string, locale: Locale) {
   return dateFormat(locale, {
     timeZone,
     weekday: "long",

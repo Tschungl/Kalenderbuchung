@@ -1,5 +1,6 @@
 import { addDays, formatDay, isDay } from "@/lib/calendarGrid";
 import { dateFormat } from "@/lib/format";
+import { both, teamTexts, type Both, type T } from "@/lib/texts/team";
 
 /** Reine Funktionen für Abwesenheiten, auch für den Browser. Alles mit Datenbank und Kalender steht in src/lib/absence.ts. */
 
@@ -16,13 +17,16 @@ const MAX_DAYS = 366;
 /** Erster und letzter Tag */
 export type Days = { from: string; to: string };
 
-/** „am Montag, 4. Januar“, „vom 4. bis 8. Januar“, „vom 28. Dezember 2026 bis 5. Januar 2027“ */
-export function periodText({ from, to }: Days): string {
-  if (from === to) return `am ${formatDay(from)}`;
-  const text = (day: string, options: Intl.DateTimeFormatOptions) => dateFormat("de-DE", { ...options, timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+/** „am Montag, 4. Januar“, „vom 4. bis 8. Januar“, „vom 28. Dezember 2026 bis 5. Januar 2027“, englisch „on Monday 4 January“, „from 4 to 8 January“ */
+export const periodText = (days: Days): Both => both(periodIn(days, teamTexts("DE")), periodIn(days, teamTexts("EN")));
+
+function periodIn({ from, to }: Days, t: T): string {
+  if (from === to) return t(`am ${formatDay(from, t.locale)}`, `on ${formatDay(from, t.locale)}`);
+  const text = (day: string, options: Intl.DateTimeFormatOptions) => dateFormat(t.locale, { ...options, timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
   const [sameYear, sameMonth] = [from.slice(0, 4) === to.slice(0, 4), from.slice(0, 7) === to.slice(0, 7)];
   const full: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: sameYear ? undefined : "numeric" };
-  return `vom ${sameMonth ? `${Number(from.slice(8))}.` : text(from, full)} bis ${text(to, full)}`;
+  const first = Number(from.slice(8));
+  return t(`vom ${sameMonth ? `${first}.` : text(from, full)} bis ${text(to, full)}`, `from ${sameMonth ? first : text(from, full)} to ${text(to, full)}`);
 }
 
 /** Zeitraum aus der Adresse oder einem Formular. Vergangene Tage fallen weg. `null`: Damit lässt sich nichts anfangen. */
@@ -38,7 +42,7 @@ export type Option = {
   id: string;
   name: string;
   able: boolean;
-  note: string;
+  note: Both;
   /** Hat während der eigenen Arbeitszeit nichts anderes vor */
   free: boolean;
   /** Nimmt solche Termine ohnehin an */
@@ -67,21 +71,23 @@ export function propose(appointments: Open[]): Map<string, string> {
 }
 
 /** Was gleich passiert: „3 Termine übergeben“, „3 übergeben und 1 absagen“ */
-export function summary(handed: number, cancelled: number): string {
-  if (handed && cancelled) return `${handed} übergeben und ${cancelled} absagen`;
+export function summary(handed: number, cancelled: number, t: T): string {
+  if (handed && cancelled) return t(`${handed} übergeben und ${cancelled} absagen`, `Hand over ${handed} and cancel ${cancelled}`);
   const count = handed || cancelled;
-  return `${count === 1 ? "Einen Termin" : `${count} Termine`} ${handed ? "übergeben" : "absagen"}`;
+  return t(`${count === 1 ? "Einen Termin" : `${count} Termine`} ${handed ? "übergeben" : "absagen"}`, `${handed ? "Hand over" : "Cancel"} ${count === 1 ? "one appointment" : `${count} appointments`}`);
 }
 
-export type Outcome = { blocked: boolean; handed: number; cancelled: number; failed: string[] };
+export type Outcome = { blocked: boolean; handed: number; cancelled: number; failed: Both[] };
 /** So viele Gründe stehen in der Meldung, der Rest ist an den Terminen selbst zu sehen */
 const REASONS = 4;
 
 /** Was passiert ist, als Meldung am Formular */
-export function report({ blocked, handed, cancelled, failed }: Outcome): string {
-  const count = (n: number) => (n === 1 ? "Ein Termin ist" : `${n} Termine sind`);
-  const done = [blocked && "Neue Buchungen sind gesperrt.", handed && `${count(handed)} übergeben.`, cancelled && `${count(cancelled)} abgesagt.`].filter(Boolean).join(" ");
+export const report = (outcome: Outcome): Both => both(reportIn(outcome, teamTexts("DE")), reportIn(outcome, teamTexts("EN")));
+
+function reportIn({ blocked, handed, cancelled, failed }: Outcome, t: T): string {
+  const count = (n: number) => t(n === 1 ? "Ein Termin ist" : `${n} Termine sind`, n === 1 ? "One appointment has been" : `${n} appointments have been`);
+  const done = [blocked && t("Neue Buchungen sind gesperrt.", "New bookings are blocked."), handed && `${count(handed)} ${t("übergeben", "handed over")}.`, cancelled && `${count(cancelled)} ${t("abgesagt", "cancelled")}.`].filter(Boolean).join(" ");
   if (!failed.length) return done;
   const more = failed.length - REASONS;
-  return [done, ...failed.slice(0, REASONS), more > 0 && `Bei ${more === 1 ? "einem weiteren Termin" : `${more} weiteren Terminen`} hat es auch nicht geklappt.`].filter(Boolean).join("\n");
+  return [done, ...failed.slice(0, REASONS).map((reason) => t(reason)), more > 0 && t(`Bei ${more === 1 ? "einem weiteren Termin" : `${more} weiteren Terminen`} hat es auch nicht geklappt.`, `${more === 1 ? "One more appointment" : `${more} more appointments`} also failed.`)].filter(Boolean).join("\n");
 }

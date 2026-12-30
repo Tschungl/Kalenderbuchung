@@ -35,6 +35,7 @@ import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
+import { teamTexts } from "@/lib/texts/team";
 import { voiceOf } from "@/lib/texts/voice";
 import { emailSchema } from "@/lib/validation";
 import { wishFor, type Wish } from "@/lib/wish";
@@ -330,32 +331,36 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const answers = answerLines(storedAnswers(ctx.intake, ctx.answers, ctx.participants));
       const mails = asked(ctx).hosts
         .filter((h) => h.user.email)
-        .map(({ user }): NewJob => ({
+        .map(({ user }): NewJob => {
+          const t = teamTexts(user.language);
+          return {
           kind: "mail",
           payload: {
             to: user.email!,
             replyTo: ctx.customer.email,
             ...renderMail(
               {
-                subject: `Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`,
-                title: "Eine Zeit wartet auf deine Freigabe",
-                greeting: mailTexts("DU").hello(user.name ?? undefined),
-                paragraphs: [`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`],
+                lang: t.lang,
+                subject: t(`Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`, `Approval needed: ${ctx.et.title} with ${ctx.customer.name}`),
+                title: t("Eine Zeit wartet auf deine Freigabe", "A time is waiting for your approval"),
+                greeting: mailTexts(voiceOf(user.language, "DU")).hello(user.name ?? undefined),
+                paragraphs: [t(`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`, `${ctx.customer.name} would like to book “${ctx.et.title}” outside the usual times.`)],
                 facts: [
-                  { label: "Wann", value: formatDateTime(start, user.timeZone) },
-                  { label: "Dauer", value: `${ctx.et.durationMin} Minuten` },
-                  { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
-                  ...(ctx.customer.company ? [{ label: "Firma", value: ctx.customer.company }] : []),
-                  { label: "Begründung", value: reason || "keine angegeben" },
-                  ...(answers.length ? [{ label: "Antworten", value: answers.join("\n") }] : []),
+                  { label: t("Wann", "When"), value: formatDateTime(start, user.timeZone, t.locale) },
+                  { label: t("Dauer", "Duration"), value: t(`${ctx.et.durationMin} Minuten`, `${ctx.et.durationMin} minutes`) },
+                  { label: t("Kunde", "Customer"), value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
+                  ...(ctx.customer.company ? [{ label: t("Firma", "Company"), value: ctx.customer.company }] : []),
+                  { label: t("Begründung", "Reason"), value: reason || t("keine angegeben", "none given") },
+                  ...(answers.length ? [{ label: t("Antworten", "Answers"), value: answers.join("\n") }] : []),
                 ],
-                action: { label: "Freigeben oder ablehnen", href: `${appUrl()}/verhandlung/freigabe/${approvalToken}` },
+                action: { label: t("Freigeben oder ablehnen", "Approve or decline"), href: `${appUrl()}/verhandlung/freigabe/${approvalToken}${t.language === "EN" ? "?lang=en" : ""}` },
               },
               forTeam(organization),
             ),
           },
           expiresAt: start,
-        }));
+        };
+        });
       const jobIds = await db.$transaction(async (tx) => {
         await tx.negotiation.update({
           where: { id: ctx.negotiationId },

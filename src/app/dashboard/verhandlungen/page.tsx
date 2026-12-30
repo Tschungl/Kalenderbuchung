@@ -7,20 +7,23 @@ import { db } from "@/lib/db";
 import { dateFormat } from "@/lib/format";
 import { negotiationAvailable, type TranscriptEntry } from "@/lib/negotiation/agent";
 import { accessOf, canManage, requireMember } from "@/lib/session";
+import { getT, pageTitle } from "@/lib/teamLanguage";
+import { both } from "@/lib/texts/team";
 
 const STATUS = {
-  OPEN: ["läuft", "bg-accent-wash text-accent-text"],
-  AWAITING_APPROVAL: ["wartet auf Freigabe", "bg-warn-wash text-warn"],
-  BOOKED: ["gebucht", "bg-good-wash text-good"],
-  DECLINED: ["abgelehnt", "bg-bad-wash text-bad"],
-  CLOSED: ["beendet", "bg-raised text-soft"],
+  OPEN: [both("läuft", "in progress"), "bg-accent-wash text-accent-text"],
+  AWAITING_APPROVAL: [both("wartet auf Freigabe", "waiting for approval"), "bg-warn-wash text-warn"],
+  BOOKED: [both("gebucht", "booked"), "bg-good-wash text-good"],
+  DECLINED: [both("abgelehnt", "declined"), "bg-bad-wash text-bad"],
+  CLOSED: [both("beendet", "ended"), "bg-raised text-soft"],
 } as const;
 
-const REQUESTED = ["angefragt", "bg-warn-wash text-warn"] as const;
+const REQUESTED = [both("angefragt", "requested"), "bg-warn-wash text-warn"] as const;
 
-export const metadata = { title: "Verhandlungen" };
+export const generateMetadata = pageTitle("Verhandlungen", "Negotiations");
 
 export default async function NegotiationsPage() {
+  const t = await getT();
   const ctx = await requireMember();
   const { org, user, membership } = ctx;
   const negotiations = await db.negotiation.findMany({
@@ -42,22 +45,21 @@ export default async function NegotiationsPage() {
     select: { id: true, status: true },
   });
   const statusOf = new Map(bookings.map((b) => [b.id, b.status]));
-  const time = dateFormat("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: user.timeZone });
+  const time = dateFormat(t.locale, { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: user.timeZone });
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="page-title">Verhandlungen</h1>
+        <h1 className="page-title">{t("Verhandlungen", "Negotiations")}</h1>
         <p className="mt-2 max-w-prose text-soft">
-          Passt einem Kunden keine Zeit, sucht der KI-Assistent im Gespräch eine andere. Hier liest du mit und gibst Ausnahmen frei. Einschalten
-          lässt er sich bei jedem <Link href="/dashboard" className="link">Meeting-Typ</Link>.
+          {t("Passt einem Kunden keine Zeit, sucht der KI-Assistent im Gespräch eine andere. Hier liest du mit und gibst Ausnahmen frei. Einschalten lässt er sich bei jedem ", "If no time suits a customer, the AI assistant looks for another one in a chat. Here you can follow along and approve exceptions. You can switch it on for each ")}<Link href="/dashboard" className="link">{t("Meeting-Typ", "meeting type")}</Link>.
         </p>
       </header>
       {!negotiationAvailable() && (
         <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">
-          Der KI-Assistent ist auf diesem Server nicht eingerichtet (ANTHROPIC_API_KEY fehlt).
+          {t("Der KI-Assistent ist auf diesem Server nicht eingerichtet (ANTHROPIC_API_KEY fehlt).", "The AI assistant is not set up on this server (ANTHROPIC_API_KEY is missing).")}
         </p>
       )}
-      {negotiations.length === 0 && <p className="card text-soft">Noch keine Gespräche.</p>}
+      {negotiations.length === 0 && <p className="card text-soft">{t("Noch keine Gespräche.", "No conversations yet.")}</p>}
       <div className="space-y-3">
         {negotiations.map((n) => {
           const booking = n.bookingId ? statusOf.get(n.bookingId) : undefined;
@@ -71,7 +73,7 @@ export default async function NegotiationsPage() {
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-semibold [overflow-wrap:anywhere]">{n.customerName}</span>
-                    <span className={`badge ${color}`}>{label}</span>
+                    <span className={`badge ${color}`}>{t(label)}</span>
                   </span>
                   <span className="mt-0.5 block text-sm text-muted">{n.eventType.title}, {time.format(n.updatedAt)}</span>
                 </span>
@@ -84,7 +86,7 @@ export default async function NegotiationsPage() {
                       <li key={i} className="px-4 py-1 text-center text-sm text-muted">{entry.text}</li>
                     ) : (
                       <li key={i} className={`chat-bubble ${entry.role === "customer" ? "bg-raised" : "ml-auto bg-accent-wash"}`}>
-                        <span className="block text-xs text-soft">{entry.role === "customer" ? n.customerName : "KI-Assistent"}, {time.format(new Date(entry.at))}</span>
+                        <span className="block text-xs text-soft">{entry.role === "customer" ? n.customerName : t("KI-Assistent", "AI assistant")}, {time.format(new Date(entry.at))}</span>
                         {entry.text}
                       </li>
                     ),
@@ -92,8 +94,8 @@ export default async function NegotiationsPage() {
                 </ol>
                 {(waiting || booking) && (
                   <p className="flex flex-wrap gap-2">
-                    {waiting && <Link href={`/verhandlung/freigabe/${n.approvalToken}`} className="btn">Freigabe prüfen</Link>}
-                    {booking && <WarmLink href={`/dashboard/bookings/${n.bookingId}`} className="btn-secondary">{booking === "PENDING" ? "Anfrage ansehen" : "Termin ansehen"}</WarmLink>}
+                    {waiting && <Link href={`/verhandlung/freigabe/${n.approvalToken}`} className="btn">{t("Freigabe prüfen", "Review approval")}</Link>}
+                    {booking && <WarmLink href={`/dashboard/bookings/${n.bookingId}`} className="btn-secondary">{booking === "PENDING" ? t("Anfrage ansehen", "View request") : t("Termin ansehen", "View appointment")}</WarmLink>}
                   </p>
                 )}
               </div>

@@ -1,5 +1,6 @@
 /** Reine Datumsfunktionen für den Monatskalender. Tage sind "YYYY-MM-DD", Monate "YYYY-MM". */
 import { dateFormat } from "@/lib/format";
+import type { T as Texts } from "@/lib/texts/team";
 import type { Locale } from "@/lib/texts/voice";
 import { dayInZone } from "@/lib/zone";
 
@@ -82,11 +83,11 @@ export function groupByDay(starts: number[], timeZone: string): Map<string, numb
   return days;
 }
 
-export const formatMonth = (month: string, locale: Locale = "de-DE") =>
+export const formatMonth = (month: string, locale: Locale) =>
   dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(utcNoon(`${month}-01`));
 
 /** Überschrift über den Tagen aus `monthView`: „Januar 2027“, am Monatsende „Dezember 2026 – Januar 2027“ */
-export function formatView(month: string, days: (string | null)[], locale: Locale = "de-DE") {
+export function formatView(month: string, days: (string | null)[], locale: Locale) {
   // Es zählt der letzte Montag, nicht die paar Tage bis zum Ende seiner Woche
   const last = monthOf(days.at(-7)!);
   const name = formatMonth(month, locale);
@@ -95,27 +96,27 @@ export function formatView(month: string, days: (string | null)[], locale: Local
 }
 
 /** „Mittwoch, 13. Januar“ oder „Wednesday 13 January“. Manche Browser setzen im Englischen noch ein Komma, der Server nicht. */
-export const formatDay = (day: string, locale: Locale = "de-DE") => {
+export const formatDay = (day: string, locale: Locale) => {
   const text = dateFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(utcNoon(day));
   return locale === "de-DE" ? text : text.replaceAll(",", "");
 };
 
 /** Einträge einer Liste nach Tagen, mit Überschriften wie „Heute, Montag, 4. Januar“ */
-export function daysOf<T>(items: T[], timeOf: (item: T) => Date, timeZone: string) {
+export function daysOf<T>(items: T[], timeOf: (item: T) => Date, timeZone: string, t: Texts) {
   const today = dayInZone(Date.now(), timeZone);
-  const near: Record<string, string> = { [addDays(today, -1)]: "Gestern, ", [today]: "Heute, ", [addDays(today, 1)]: "Morgen, " };
+  const near: Record<string, string> = { [addDays(today, -1)]: t("Gestern, ", "Yesterday, "), [today]: t("Heute, ", "Today, "), [addDays(today, 1)]: t("Morgen, ", "Tomorrow, ") };
   const days: { day: string; label: string; items: T[] }[] = [];
   for (const item of items) {
     const day = dayInZone(timeOf(item).getTime(), timeZone);
-    if (days.at(-1)?.day !== day) days.push({ day, label: `${near[day] ?? ""}${formatDay(day)}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}`, items: [] });
+    if (days.at(-1)?.day !== day) days.push({ day, label: `${near[day] ?? ""}${formatDay(day, t.locale)}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}`, items: [] });
     days.at(-1)!.items.push(item);
   }
   return days;
 }
 
 /** „12.–24. Januar“, über den Jahreswechsel mit Jahreszahlen */
-export const formatPeriod = (from: string, until: string) =>
-  dateFormat("de-DE", { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(utcNoon(from), utcNoon(until));
+export const formatPeriod = (from: string, until: string, locale: Locale) =>
+  dateFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(utcNoon(from), utcNoon(until));
 
 /** „Mo“ */
-export const shortWeekday = (day: string) => dateFormat("de-DE", { weekday: "short", timeZone: "UTC" }).format(utcNoon(day));
+export const shortWeekday = (day: string, locale: Locale) => dateFormat(locale, { weekday: "short", timeZone: "UTC" }).format(utcNoon(day));

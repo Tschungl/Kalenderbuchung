@@ -20,6 +20,7 @@ import { MAX_SERIES } from "@/lib/seriesDates";
 import { canManage, mayEdit } from "@/lib/session";
 import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, onlyAt, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
+import { both } from "@/lib/texts/team";
 import { chooseLanguage, readLanguage } from "@/lib/texts/voice";
 import { companySchema, answersSchema, emailSchema, instantSchema, nameSchema } from "@/lib/validation";
 
@@ -127,38 +128,38 @@ const text = (form: FormData, name: string, max: number) => String(form.get(name
 
 function parseStart(value: unknown) {
   const start = instantSchema.safeParse(value);
-  if (!start.success) throw new UserError("Wähle zuerst eine Zeit aus.");
+  if (!start.success) throw new UserError("Wähle zuerst eine Zeit aus.", "First choose a time.");
   const at = start.data.getTime();
-  if (at <= Date.now()) throw new UserError("Diese Zeit ist schon vorbei.");
-  if (at > Date.now() + MAX_PERIOD_DAYS * DAY) throw new UserError("Der Termin darf höchstens zwei Jahre in der Zukunft liegen.");
-  if (at % STEP) throw new UserError("Wähle eine Uhrzeit in Schritten von fünf Minuten, zum Beispiel 10:05 Uhr.");
+  if (at <= Date.now()) throw new UserError("Diese Zeit ist schon vorbei.", "This time has already passed.");
+  if (at > Date.now() + MAX_PERIOD_DAYS * DAY) throw new UserError("Der Termin darf höchstens zwei Jahre in der Zukunft liegen.", "The appointment can be at most two years in the future.");
+  if (at % STEP) throw new UserError("Wähle eine Uhrzeit in Schritten von fünf Minuten, zum Beispiel 10:05 Uhr.", "Choose a time in steps of five minutes, for example 10:05.");
   return start.data;
 }
 
 /** Eine Serie schickt das Feld mehrmals, für jeden Termin einmal. */
 function parseStarts(form: FormData): Date[] {
   const values = form.getAll("start");
-  if (values.length > MAX_SERIES) throw new UserError(`Auf einmal lassen sich höchstens ${MAX_SERIES} Termine eintragen.`);
+  if (values.length > MAX_SERIES) throw new UserError(`Auf einmal lassen sich höchstens ${MAX_SERIES} Termine eintragen.`, `At most ${MAX_SERIES} appointments can be added at once.`);
   const starts = new Set((values.length ? values : [null]).map((value) => parseStart(value).getTime()));
   return [...starts].sort((a, b) => a - b).map((start) => new Date(start));
 }
 
 function parsePerson(form: FormData) {
   const name = nameSchema.safeParse(text(form, "name", 200));
-  if (!name.success) throw new UserError(text(form, "name", 200) ? errorTexts("DE").nameWithLink : "Gib an, für wen der Termin ist.");
+  if (!name.success) throw new UserError(text(form, "name", 200) ? both(errorTexts("DE").nameWithLink, errorTexts("EN").nameWithLink) : both("Gib an, für wen der Termin ist.", "Enter who the appointment is for."));
   const company = companySchema.safeParse(text(form, "company", 200));
-  if (!company.success) throw new UserError("Der Name der Firma darf höchstens 120 Zeichen lang sein.");
+  if (!company.success) throw new UserError("Der Name der Firma darf höchstens 120 Zeichen lang sein.", "The company name can be at most 120 characters long.");
   const [address, phone] = [text(form, "email", 300), text(form, "phone", 40)];
   const email = address ? emailSchema.safeParse(address) : null;
-  if (email && !email.success) throw new UserError("Diese E-Mail-Adresse ist nicht vollständig. Ohne Adresse lass das Feld leer.");
-  if (phone && !isPhone(phone)) throw new UserError(`Telefon: ${errorTexts("DE").phoneIncomplete}`);
+  if (email && !email.success) throw new UserError("Diese E-Mail-Adresse ist nicht vollständig. Ohne Adresse lass das Feld leer.", "This email address is not complete. If there is no address, leave the field empty.");
+  if (phone && !isPhone(phone)) throw new UserError(`Telefon: ${errorTexts("DE").phoneIncomplete}`, `Phone: ${errorTexts("EN").phoneIncomplete}`);
   return { name: name.data, email: email?.data ?? null, company: company.data, phone: phone.replace(/\s+/g, " ") || null };
 }
 
 /** Was am Telefon gesagt wurde. Fragen dürfen offen bleiben, und ein leeres Kästchen heißt nur, dass niemand gefragt hat. */
 function parseAnswers(et: LoadedEventType, form: FormData) {
   const input = answersSchema.safeParse(answersFrom(form, askedQuestions(et.intake)));
-  if (!input.success) throw new UserError("Bitte prüfe die Antworten auf die Fragen.");
+  if (!input.success) throw new UserError("Bitte prüfe die Antworten auf die Fragen.", "Please check the answers to the questions.");
   const questions = askedQuestions(et.intake)
     .filter((q) => q.kind !== "checkbox" || input.data[q.id])
     .map((q) => ({ ...q, required: false }));
@@ -175,15 +176,15 @@ function parseAnswers(et: LoadedEventType, form: FormData) {
 export async function enterBooking(form: FormData, who: { organizationId: string; role: string; timeZone: string; by: Actor & { userId: string }; access: Access }) {
   const { organizationId, role, by } = who;
   const found = await loadEventTypeForTeam(organizationId, text(form, "typ", 80));
-  if (!found) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
+  if (!found) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.", "This meeting type no longer exists.");
   const hostId = text(form, "bei", 40) || undefined;
   const team = forHosts(found, hostsFor(found, by.userId, role), hostId);
-  if (!team) throw new UserError("Für diese Person darfst du keine Termine eintragen.");
+  if (!team) throw new UserError("Für diese Person darfst du keine Termine eintragen.", "You are not allowed to add appointments for this person.");
   const et = withDuration(team, Number(form.get("duration")));
-  if (!et) throw new UserError("Diese Dauer gibt es nicht mehr. Lade die Seite bitte neu.");
+  if (!et) throw new UserError("Diese Dauer gibt es nicht mehr. Lade die Seite bitte neu.", "This duration no longer exists. Please reload the page.");
   const person = parsePerson(form);
   const starts = parseStarts(form);
-  if (starts.length > 1 && et.mode === "ROUND_ROBIN" && et.hosts.length > 1) throw new UserError("Für eine Serie wähle zuerst aus, bei wem sie stattfindet.");
+  if (starts.length > 1 && et.mode === "ROUND_ROBIN" && et.hosts.length > 1) throw new UserError("Für eine Serie wähle zuerst aus, bei wem sie stattfindet.", "For a series, first choose who it is with.");
   const { answers, participants } = parseAnswers(et, form);
   const contact = text(form, "kunde", 40) ? await findContact(who.access, text(form, "kunde", 40)) : null;
   const enter = (start: Date, seriesId?: string) =>
@@ -205,7 +206,7 @@ export async function enterBooking(form: FormData, who: { organizationId: string
   const entered = await explained(et, first, by.userId, async () => (starts.length > 1 ? enterSeries(et.organizationId, starts, by, enter) : { booking: await enter(first), missing: [] }));
   const { booking, missing } = entered;
   const count = starts.length - missing.length;
-  await noteBooking(booking, by, `hat ${count > 1 ? `eine Serie mit ${count} Terminen ab dem` : booking.groupId ? "einen Teilnehmer für den" : "einen Termin am"} ${at(booking.startTime)} eingetragen`);
+  await noteBooking(booking, by, both(`hat ${count > 1 ? `eine Serie mit ${count} Terminen ab dem` : booking.groupId ? "einen Teilnehmer für den" : "einen Termin am"} ${at(booking.startTime)} eingetragen`, `added ${count > 1 ? `a series of ${count} appointments from` : booking.groupId ? "a participant for" : "an appointment on"} ${at(booking.startTime)}`));
   return entered;
 }
 
@@ -217,7 +218,7 @@ const languageFor = (et: LoadedEventType, chosen: unknown) => (asksLanguage(et) 
 export async function moveBooking({ booking, whole }: { booking: BookingDetails; whole: boolean }, startText: unknown, by: Actor & { userId: string }) {
   const start = parseStart(startText);
   const et = await (whole ? typeForGroup(booking) : loadEventTypeOf(booking, { forTeam: true }));
-  if (booking.status !== "CONFIRMED" || !et) throw new UserError("Dieser Termin lässt sich nicht mehr verschieben.");
+  if (booking.status !== "CONFIRMED" || !et) throw new UserError("Dieser Termin lässt sich nicht mehr verschieben.", "This appointment can no longer be rescheduled.");
   const move = whole ? () => moveGroup(booking, start, by).then(() => booking) : () => rescheduleBooking(booking.manageToken, start, { by, anyTime: true });
   return explained(et, start, by.userId, move);
 }
@@ -236,18 +237,19 @@ async function explained<T>(et: LoadedEventType, start: Date, ownId: string, cha
 async function whyNotFree(et: LoadedEventType, start: Date, ownId: string) {
   const { mode, hosts: all, durationMin, seats, sessionsOf } = et;
   const sessions = isGroup(et) ? await sessionsBetween(et.id, start, new Date(start.getTime() + 1)) : [];
-  if (sessions.some((s) => !sessionsOf || sessionsOf.includes(s.hostId))) return `Zu dieser Zeit sind alle ${seats} Plätze belegt. Wähle eine andere.`;
+  if (sessions.some((s) => !sessionsOf || sessionsOf.includes(s.hostId))) return both(`Zu dieser Zeit sind alle ${seats} Plätze belegt. Wähle eine andere.`, `All ${seats} places are taken at this time. Choose another one.`);
   const hosts = mode === "SINGLE" ? all.slice(0, 1) : all;
   const end = new Date(start.getTime() + durationMin * 60_000);
   const readable = await Promise.all(hosts.map((h) => getBusy(h.userId, start, end).then(() => true, () => false)));
-  const nameOf = ({ user }: (typeof hosts)[number]) => (user.id === ownId ? "dir" : (user.name ?? user.email ?? "einem Gastgeber"));
+  const namesOf = (people: typeof hosts, you: string, someone: string, and: string) => people.map(({ user }) => (user.id === ownId ? you : (user.name ?? user.email ?? someone))).join(and);
+  const nameOf = ({ user }: (typeof hosts)[number]) => user.name ?? user.email ?? "–";
   const unreadable = hosts.filter((_, i) => !readable[i]);
   // Beim Reihum-Prinzip genügt eine Person mit lesbarem Kalender
   const enough = mode === "ROUND_ROBIN" ? unreadable.length < hosts.length : !unreadable.length;
   if (!enough) {
-    const calendar = unreadable.length === 1 && unreadable[0].userId === ownId ? "Dein Kalender" : `Der Kalender von ${unreadable.map(nameOf).join(" und ")}`;
-    return `${calendar} ist nicht verbunden oder antwortet gerade nicht. Ohne ihn lässt sich nicht prüfen, ob die Zeit frei ist.`;
+    const calendar = unreadable.length === 1 && unreadable[0].userId === ownId ? both("Dein Kalender", "Your calendar") : both(`Der Kalender von ${namesOf(unreadable, "dir", "einem Gastgeber", " und ")}`, `The calendar of ${namesOf(unreadable, "you", "a host", " and ")}`);
+    return both(`${calendar.de} ist nicht verbunden oder antwortet gerade nicht. Ohne ihn lässt sich nicht prüfen, ob die Zeit frei ist.`, `${calendar.en} is not connected or is not responding at the moment. Without it, it is not possible to check whether the time is free.`);
   }
-  if (hosts.length > 1) return mode === "ROUND_ROBIN" ? "Zu dieser Zeit hat niemand Zeit. Wähle eine andere." : "Zu dieser Zeit haben nicht alle Gastgeber Zeit. Wähle eine andere.";
-  return hosts[0].userId === ownId ? "Du hast zu dieser Zeit schon etwas vor. Wähle eine andere." : `${nameOf(hosts[0])} hat zu dieser Zeit schon etwas vor. Wähle eine andere.`;
+  if (hosts.length > 1) return mode === "ROUND_ROBIN" ? both("Zu dieser Zeit hat niemand Zeit. Wähle eine andere.", "No one is free at this time. Choose another one.") : both("Zu dieser Zeit haben nicht alle Gastgeber Zeit. Wähle eine andere.", "Not all hosts are free at this time. Choose another one.");
+  return hosts[0].userId === ownId ? both("Du hast zu dieser Zeit schon etwas vor. Wähle eine andere.", "You already have something else at this time. Choose another one.") : both(`${nameOf(hosts[0])} hat zu dieser Zeit schon etwas vor. Wähle eine andere.`, `${nameOf(hosts[0])} already has something else at this time. Choose another one.`);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useT } from "@/components/TeamLanguage";
 import { Icon } from "@/components/ui/Icon";
 
 const SIDE = 256;
@@ -31,21 +32,22 @@ async function toSquarePng(file: File) {
 
 /** Logo auswählen. Das Feld `logo` enthält das neue Bild, „entfernen“ oder nichts, wenn alles bleibt. */
 export function LogoField({ logo, saved, onChange }: { logo: string | null; saved: string | null; onChange: (logo: string | null) => void }) {
+  const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(false);
   return (
     <div>
-      <p className="label">Logo</p>
+      <p className="label">{t("Logo", "Logo")}</p>
       <input type="hidden" name="logo" value={logo === saved ? "" : (logo ?? "entfernen")} />
       <div className="flex flex-wrap items-center gap-3">
         <span className="grid h-14 w-14 place-items-center overflow-hidden rounded-full border border-line bg-white text-muted">
-          {logo ? <img src={logo} alt="Aktuelles Logo" className="h-full w-full object-cover" /> : <Icon name="brush" />}
+          {logo ? <img src={logo} alt={t("Aktuelles Logo", "Current logo")} className="h-full w-full object-cover" /> : <Icon name="brush" />}
         </span>
         <button type="button" className="btn-secondary" onClick={() => input.current?.click()}>
-          {logo ? "Anderes Bild" : "Bild auswählen"}
+          {logo ? t("Anderes Bild", "Different image") : t("Bild auswählen", "Choose image")}
         </button>
         {logo && (
-          <button type="button" className="btn-secondary" onClick={() => onChange(null)}>Entfernen</button>
+          <button type="button" className="btn-secondary" onClick={() => onChange(null)}>{t("Entfernen", "Remove")}</button>
         )}
         <input
           ref={input}
@@ -66,9 +68,9 @@ export function LogoField({ logo, saved, onChange }: { logo: string | null; save
         />
       </div>
       {error ? (
-        <p role="alert" className="hint text-bad">Dieses Bild lässt sich nicht lesen. Am besten klappt es mit PNG, JPG oder SVG.</p>
+        <p role="alert" className="hint text-bad">{t("Dieses Bild lässt sich nicht lesen. Am besten klappt es mit PNG, JPG oder SVG.", "This image can’t be read. PNG, JPG or SVG work best.")}</p>
       ) : (
-        <p className="hint">Erscheint rund auf der Buchungsseite und in E-Mails.</p>
+        <p className="hint">{t("Erscheint rund auf der Buchungsseite und in E-Mails.", "Appears as a circle on the booking page and in emails.")}</p>
       )}
     </div>
   );

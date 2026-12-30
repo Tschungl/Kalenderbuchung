@@ -12,6 +12,7 @@ import { loadEventTypeById } from "@/lib/slots";
 import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
+import { both } from "@/lib/texts/team";
 import { langOf, voiceOf } from "@/lib/texts/voice";
 import { wishFor } from "@/lib/wish";
 import type { TranscriptEntry } from "./agent";
@@ -81,7 +82,7 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
         data: { status: "BOOKED", bookingId: booking.id },
       });
       await addSystemNote(neg.id, neg.transcript, assistantTexts(voice).timeApproved(when));
-      await noteBooking(booking, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} freigegeben`);
+      await noteBooking(booking, by, both(`hat die Ausnahmezeit am ${at(neg.pendingStart)} freigegeben`, `approved the exceptional time on ${at(neg.pendingStart)}`));
       return "gebucht";
     } catch (err) {
       if (!(err instanceof CustomerError)) {
@@ -110,6 +111,6 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
     et.organization,
   );
   await enqueueAndRun(et.organizationId, [{ kind: "mail", payload: { to: neg.customerEmail, replyTo: et.hosts[0]?.user.email ?? undefined, ...mail } }]);
-  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, `hat die Ausnahmezeit am ${at(neg.pendingStart)} abgelehnt`);
+  if (!approve) await noteBooking({ organizationId: et.organizationId }, by, both(`hat die Ausnahmezeit am ${at(neg.pendingStart)} abgelehnt`, `declined the exceptional time on ${at(neg.pendingStart)}`));
   return approve ? "belegt" : "abgelehnt";
 }

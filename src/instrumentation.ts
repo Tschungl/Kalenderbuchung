@@ -7,7 +7,7 @@ export async function register() {
     import("@/lib/db"),
     import("@/lib/loop"),
   ]);
-  for (const { text } of environmentFindings()) console.warn(`[start] ${text}`);
+  for (const { text } of environmentFindings()) console.warn(`[start] ${text.de}`);
 
   // Vor der ersten Anfrage: danach liegen Anmeldungen und Kalender-Zugänge nicht mehr im Klartext in der Datenbank
   try {

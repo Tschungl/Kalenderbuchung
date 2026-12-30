@@ -121,6 +121,8 @@ model User {
   // Ohne Konto gilt das zuerst verbundene (siehe src/lib/calendarAccounts.ts)
   targetAccountId  String?
   targetCalendarId String       @default("primary")
+  // Sprache von Dashboard und Mails an diese Person (siehe src/lib/teamLanguage.ts)
+  language      Language        @default(DE)
   // E-Mail bei neuen, verschobenen und abgesagten Terminen
   notifyBookings Boolean        @default(true)
   accounts      Account[]
@@ -483,6 +485,8 @@ model Activity {
   actor          String?
   // Satz ohne den Namen davor. {0}, {1} … stehen für die Personen in people.
   text           String
+  // Dasselbe auf Englisch. Einträge aus der Zeit davor haben es nicht.
+  textEn         String?
   people         String[]
   // Termin oder Gruppe, um die es geht
   bookingId      String?

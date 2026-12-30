@@ -12,6 +12,7 @@ import { forTeam, renderMail, type AddressedMail, type MailBrand, type MailConte
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
 import { seatsText } from "@/lib/seats";
+import { teamTexts, type T } from "@/lib/texts/team";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
 import { lacksLink } from "@/lib/videoLink";
 
@@ -40,7 +41,7 @@ export type MailBooking = {
   hosts: MailHost[];
   attendees: { name: string; /** Fehlt, wenn das Team für jemanden ohne Adresse eingetragen hat */ email: string | null; company: string | null; phone: string | null; timeZone: string; isGuest: boolean }[];
 };
-export type MailHost = { id: string; name: string | null; email: string | null; timeZone: string; notifyBookings: boolean };
+export type MailHost = { id: string; name: string | null; email: string | null; timeZone: string; notifyBookings: boolean; language: Language };
 
 /** Nur bei Gruppenterminen */
 export type GroupMail = {
@@ -125,11 +126,12 @@ export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMa
 
 const hostName = (b: MailBooking) => b.hosts[0]?.name ?? b.organization.name;
 const manageUrl = (b: MailBooking) => `${appUrl()}/booking/${b.manageToken}`;
-const requestUrl = (b: MailBooking) => `${appUrl()}/booking/anfrage/${b.approvalToken}`;
+const requestUrl = (b: MailBooking, t: T) => `${appUrl()}/booking/anfrage/${b.approvalToken}${t.language === "EN" ? "?lang=en" : ""}`;
 
 /** Texte für Kunden und Gäste */
 const textsFor = (b: MailBooking) => mailTexts(voiceOf(b.language, b.organization.salutation));
-const HOST = mailTexts("DU");
+/** Texte fürs Team. Was es auch für Kunden gibt, zum Beispiel die Eckdaten, kommt aus denselben Texten. */
+const textsOf = ({ language }: MailHost) => ({ t: teamTexts(language), tx: mailTexts(voiceOf(language, "DU")) });
 
 type Facts = NonNullable<MailContent["facts"]>;
 
@@ -364,130 +366,133 @@ function seriesForCustomer(bookings: MailBooking[], event: SeriesEvent, person: 
 }
 
 function seriesForHost(bookings: MailBooking[], event: SeriesEvent, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
+  const { t, tx } = textsOf(host);
   const [first] = bookings;
   const { title } = first.eventType;
   const over = event.type === "cancelled";
-  const count = bookings.length === 1 ? "einen Termin" : `${bookings.length} Termine`;
-  const { person, wishes } = aboutCustomer(first, customer);
+  const count = bookings.length === 1 ? t("einen Termin", "an appointment") : t(`${bookings.length} Termine`, `${bookings.length} appointments`);
+  const { person, wishes } = aboutCustomer(first, customer, t);
   return {
-    subject: `${over ? "Abgesagt" : "Neue Termine"}: ${title} mit ${customer.name}, ${bookings.length} ${bookings.length === 1 ? "Termin" : "Termine"} ab ${formatDate(first.startTime, host.timeZone)}`,
-    title: over ? "Eine Serie wurde abgesagt" : "Neue Termine für dich",
-    greeting: HOST.hello(host.name ?? undefined),
-    paragraphs: [over ? `${event.by.name} hat ${count} „${title}“ mit ${customer.name} abgesagt:` : `${event.by.name} hat ${count} „${title}“ mit ${customer.name} für dich eingetragen. Im Kalender stehen sie schon:`],
-    dates: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone), links: [inDashboard(b)] })),
-    facts: [...person, ...(over ? reasonFact(event, HOST) : [{ label: HOST.facts.duration, value: HOST.minutes(minutesOf(first)) }, ...wishes])],
+    lang: t.lang,
+    subject: t(`${over ? "Abgesagt" : "Neue Termine"}: ${title} mit ${customer.name}, ${bookings.length} ${bookings.length === 1 ? "Termin" : "Termine"} ab ${formatDate(first.startTime, host.timeZone, t.locale)}`, `${over ? "Cancelled" : "New appointments"}: ${title} with ${customer.name}, ${bookings.length} ${bookings.length === 1 ? "appointment" : "appointments"} from ${formatDate(first.startTime, host.timeZone, t.locale)}`),
+    title: over ? t("Eine Serie wurde abgesagt", "A series has been cancelled") : t("Neue Termine für dich", "New appointments for you"),
+    greeting: tx.hello(host.name ?? undefined),
+    paragraphs: [over ? t(`${event.by.name} hat ${count} „${title}“ mit ${customer.name} abgesagt:`, `${event.by.name} has cancelled ${count} “${title}” with ${customer.name}:`) : t(`${event.by.name} hat ${count} „${title}“ mit ${customer.name} für dich eingetragen. Im Kalender stehen sie schon:`, `${event.by.name} has added ${count} “${title}” with ${customer.name} for you. They are already in your calendar:`)],
+    dates: bookings.map((b) => ({ label: formatDateTime(b.startTime, host.timeZone, t.locale), links: [inDashboard(b, t)] })),
+    facts: [...person, ...(over ? reasonFact(event, tx) : [{ label: tx.facts.duration, value: tx.minutes(minutesOf(first)) }, ...wishes])],
   };
 }
 
 /** Wo ein Termin im Dashboard steht */
-const inDashboard = (b: MailBooking) => (b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Termin ansehen", href: appUrl() + bookingPath(b.id) });
+const inDashboard = (b: MailBooking, t: T) => (b.groupId ? { label: t("Alle Teilnehmer", "All participants"), href: groupUrl(b.groupId) } : { label: t("Termin ansehen", "View appointment"), href: appUrl() + bookingPath(b.id) });
 
 /** Was Gastgeber über den Kunden erfahren: wer kommt und worum es geht */
-function aboutCustomer(b: MailBooking, customer: MailBooking["attendees"][number]): { person: Facts; wishes: Facts } {
+function aboutCustomer(b: MailBooking, customer: MailBooking["attendees"][number], t: T): { person: Facts; wishes: Facts } {
   const guests = b.attendees.filter((a) => a !== customer);
   return {
     person: [
-      customer.email ? { label: "Kunde", value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: "Kunde", value: `${customer.name} (ohne E-Mail-Adresse)` },
-      ...(customer.company ? [{ label: "Firma", value: customer.company }] : []),
-      ...(customer.phone ? [{ label: "Telefon", value: customer.phone, href: phoneLink(customer.phone) }] : []),
-      ...(b.language === "DE" ? [] : [{ label: "Sprache", value: LANGUAGES[b.language] }]),
-      ...(guests.length ? [{ label: "Gäste", value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
+      customer.email ? { label: t("Kunde", "Customer"), value: `${customer.name} (${customer.email})`, href: `mailto:${customer.email}` } : { label: t("Kunde", "Customer"), value: `${customer.name} ${t("(ohne E-Mail-Adresse)", "(no email address)")}` },
+      ...(customer.company ? [{ label: t("Firma", "Company"), value: customer.company }] : []),
+      ...(customer.phone ? [{ label: t("Telefon", "Phone"), value: customer.phone, href: phoneLink(customer.phone) }] : []),
+      ...(b.language === "DE" ? [] : [{ label: t("Sprache", "Language"), value: t(LANGUAGES[b.language]) }]),
+      ...(guests.length ? [{ label: t("Gäste", "Guests"), value: guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join("\n") }] : []),
     ],
-    wishes: [...(b.notes ? [{ label: "Anliegen", value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))],
+    wishes: [...(b.notes ? [{ label: t("Anliegen", "Subject"), value: b.notes }] : []), ...answersBesides(customer.phone, readAnswers(b.intakeAnswers)).map((a) => ({ label: a.question, value: a.answer }))],
   };
 }
 
-/** Gastgeber lesen alles wie im Dashboard auf Deutsch und werden geduzt. */
+/** Gastgeber lesen alles in der Sprache, in der sie das Dashboard benutzen, und werden geduzt. */
 function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" | "followUp" }>, host: MailHost, customer: MailBooking["attendees"][number], { taken, only }: GroupMail): MailContent {
+  const { t, tx } = textsOf(host);
   const { title } = b.eventType;
-  const when = formatDateTime(b.startTime, host.timeZone);
+  const when = formatDateTime(b.startTime, host.timeZone, t.locale);
   const over = event.type === "cancelled" || event.type === "declined";
   /** Es geht um die ganze Gruppe, nicht um einen einzelnen Kunden */
   const everyone = only === "hosts";
-  const { person, wishes } = aboutCustomer(b, customer);
+  const { person, wishes } = aboutCustomer(b, customer, t);
   const facts = [
-    ...times(b, event, host.timeZone, HOST),
-    ...reasonFact(event, HOST),
+    ...times(b, event, host.timeZone, tx),
+    ...reasonFact(event, tx),
     ...(everyone ? [] : person),
-    ...(taken === undefined ? [] : [{ label: "Plätze", value: `${seatsText(b.eventType.seats, taken)} belegt` }]),
+    ...(taken === undefined ? [] : [{ label: t("Plätze", "Places"), value: `${seatsText(b.eventType.seats, taken, t)} ${t("belegt", "taken")}` }]),
     // Zu einer Anfrage entsteht der Link erst mit der Zusage
-    ...(over ? [] : [...place(b, HOST, isRequest(event) ? "" : "Es gibt noch keinen Link. Bitte schick ihn selbst."), ...(everyone ? [] : wishes)]),
+    ...(over ? [] : [...place(b, tx, isRequest(event) ? "" : t("Es gibt noch keinen Link. Bitte schick ihn selbst.", "There is no link yet. Please send it yourself.")), ...(everyone ? [] : wishes)]),
   ];
-  const action = inDashboard(b);
-  const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };
+  const action = inDashboard(b, t);
+  const base = { lang: t.lang, greeting: tx.hello(host.name ?? undefined), facts, action };
   const { name } = customer;
-  const what = everyone ? title : `${title} mit ${name}`;
-  const appointment = everyone ? `den Gruppentermin „${title}“` : `den Termin „${title}“ mit ${name}`;
+  const what = everyone ? title : t(`${title} mit ${name}`, `${title} with ${name}`);
+  const appointment = everyone ? t(`den Gruppentermin „${title}“`, `the group appointment “${title}”`) : t(`den Termin „${title}“ mit ${name}`, `the appointment “${title}” with ${name}`);
   switch (event.type) {
     case "requested":
     case "openRequest": {
       const open = event.type === "openRequest";
       return {
         ...base,
-        subject: `${open ? "Noch offen" : "Anfrage"}: ${what} am ${when}`,
-        title: open ? "Diese Anfrage wartet noch auf dich" : event.previousStart ? "Ein Termin soll verschoben werden" : "Neue Anfrage",
-        paragraphs: [event.previousStart ? `${name} möchte den Termin „${title}“ verschieben.` : `${name} möchte „${title}“ buchen.`],
-        action: { label: "Bestätigen oder ablehnen", href: requestUrl(b) },
-        note: `Die Zeit ist für ${name} reserviert. Ohne Antwort verfällt die Anfrage am ${formatDateTime(requestDeadline(b), host.timeZone)}.`,
+        subject: t(`${open ? "Noch offen" : "Anfrage"}: ${what} am ${when}`, `${open ? "Still open" : "Request"}: ${what} on ${when}`),
+        title: open ? t("Diese Anfrage wartet noch auf dich", "This request is still waiting for you") : event.previousStart ? t("Ein Termin soll verschoben werden", "An appointment should be rescheduled") : t("Neue Anfrage", "New request"),
+        paragraphs: [event.previousStart ? t(`${name} möchte den Termin „${title}“ verschieben.`, `${name} would like to reschedule the appointment “${title}”.`) : t(`${name} möchte „${title}“ buchen.`, `${name} would like to book “${title}”.`)],
+        action: { label: t("Bestätigen oder ablehnen", "Confirm or decline"), href: requestUrl(b, t) },
+        note: t(`Die Zeit ist für ${name} reserviert. Ohne Antwort verfällt die Anfrage am ${formatDateTime(requestDeadline(b), host.timeZone, t.locale)}.`, `The time is reserved for ${name}. Without an answer, the request expires on ${formatDateTime(requestDeadline(b), host.timeZone, t.locale)}.`),
       };
     }
     case "declined": {
-      const request = `die Anfrage von ${name} für „${title}“`;
+      const request = t(`die Anfrage von ${name} für „${title}“`, `the request from ${name} for “${title}”`);
       const [subject, text] = {
-        HOST: ["Anfrage abgelehnt", event.by?.name ? `${event.by.name} hat ${request} abgelehnt.` : `${request} wurde abgelehnt.`],
-        CUSTOMER: ["Anfrage zurückgezogen", `${name} hat die Anfrage für „${title}“ zurückgezogen.`],
-        TIMEOUT: ["Anfrage verfallen", `${request} ist verfallen, weil niemand geantwortet hat. ${name} weiß Bescheid.`],
+        HOST: [t("Anfrage abgelehnt", "Request declined"), event.by?.name ? t(`${event.by.name} hat ${request} abgelehnt.`, `${event.by.name} has declined ${request}.`) : t(`${request} wurde abgelehnt.`, `The request from ${name} for “${title}” has been declined.`)],
+        CUSTOMER: [t("Anfrage zurückgezogen", "Request withdrawn"), t(`${name} hat die Anfrage für „${title}“ zurückgezogen.`, `${name} has withdrawn the request for “${title}”.`)],
+        TIMEOUT: [t("Anfrage verfallen", "Request expired"), t(`${request} ist verfallen, weil niemand geantwortet hat. ${name} weiß Bescheid.`, `The request from ${name} for “${title}” has expired because no one answered. ${name} has been informed.`)],
       }[event.closedBy];
-      return { ...base, subject: `${subject}: ${what} am ${when}`, title: subject, paragraphs: [text] };
+      return { ...base, subject: t(`${subject}: ${what} am ${when}`, `${subject}: ${what} on ${when}`), title: subject, paragraphs: [text] };
     }
     case "created":
       if (event.by) {
-        const entry = b.groupId ? `${event.by.name} hat ${name} für „${title}“ eingetragen.` : `${event.by.name} hat „${title}“ mit ${name} für dich eingetragen.`;
-        return { ...base, subject: `Neuer Termin: ${what} am ${when}`, title: "Neuer Termin für dich", paragraphs: [`${entry} Der Termin steht schon in deinem Kalender.`] };
+        const entry = b.groupId ? t(`${event.by.name} hat ${name} für „${title}“ eingetragen.`, `${event.by.name} has added ${name} to “${title}”.`) : t(`${event.by.name} hat „${title}“ mit ${name} für dich eingetragen.`, `${event.by.name} has added “${title}” with ${name} for you.`);
+        return { ...base, subject: t(`Neuer Termin: ${what} am ${when}`, `New appointment: ${what} on ${when}`), title: t("Neuer Termin für dich", "New appointment for you"), paragraphs: [t(`${entry} Der Termin steht schon in deinem Kalender.`, `${entry} The appointment is already in your calendar.`)] };
       }
       return event.approvedBy
-        ? { ...base, subject: `Bestätigt: ${what} am ${when}`, title: "Die Anfrage ist bestätigt", paragraphs: [`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`] }
-        : { ...base, subject: `Neue Buchung: ${what} am ${when}`, title: "Neue Buchung", paragraphs: [`${name} hat „${title}“ gebucht.`] };
+        ? { ...base, subject: t(`Bestätigt: ${what} am ${when}`, `Confirmed: ${what} on ${when}`), title: t("Die Anfrage ist bestätigt", "The request has been confirmed"), paragraphs: [t(`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`, `The request from ${name} has been confirmed, and the appointment is in the calendar.`)] }
+        : { ...base, subject: t(`Neue Buchung: ${what} am ${when}`, `New booking: ${what} on ${when}`), title: t("Neue Buchung", "New booking"), paragraphs: [t(`${name} hat „${title}“ gebucht.`, `${name} has booked “${title}”.`)] };
     case "rescheduled": {
-      const alone = `der Termin „${title}“ mit ${name}`;
+      const alone = t(`der Termin „${title}“ mit ${name}`, `The appointment “${title}” with ${name}`);
       const text = event.inCalendar
         ? everyone
-          ? `der Gruppentermin „${title}“ wurde im Kalender verschoben. Die neue Zeit gilt, alle Teilnehmer wissen Bescheid.`
-          : `${alone} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`
+          ? t(`der Gruppentermin „${title}“ wurde im Kalender verschoben. Die neue Zeit gilt, alle Teilnehmer wissen Bescheid.`, `The group appointment “${title}” was moved in the calendar. The new time applies, and all participants have been informed.`)
+          : t(`${alone} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`, `${alone} was moved in the calendar. The new time applies, and ${name} has been informed.`)
         : event.by
-          ? `${event.by.name} hat ${appointment} verschoben.${everyone ? " Alle Teilnehmer wissen Bescheid." : ""}`
-          : `${alone} hat eine neue Zeit.`;
-      return { ...base, subject: `Verschoben: ${what} auf ${when}`, title: "Ein Termin wurde verschoben", paragraphs: [text] };
+          ? t(`${event.by.name} hat ${appointment} verschoben.${everyone ? " Alle Teilnehmer wissen Bescheid." : ""}`, `${event.by.name} has rescheduled ${appointment}.${everyone ? " All participants have been informed." : ""}`)
+          : t(`${alone} hat eine neue Zeit.`, `${alone} has a new time.`);
+      return { ...base, subject: t(`Verschoben: ${what} auf ${when}`, `Rescheduled: ${what} to ${when}`), title: t("Ein Termin wurde verschoben", "An appointment has been rescheduled"), paragraphs: [text] };
     }
     case "handedOver":
       return {
         ...base,
-        subject: `Übergeben: ${what} am ${when}`,
-        title: "Du übernimmst einen Termin",
-        paragraphs: [`${event.by.name} hat dir ${appointment} übergeben. Er steht jetzt in deinem Kalender.`],
-        facts: [...facts, ...(event.note ? [{ label: `Nachricht von ${event.by.name}`, value: event.note }] : [])],
+        subject: t(`Übergeben: ${what} am ${when}`, `Handed over: ${what} on ${when}`),
+        title: t("Du übernimmst einen Termin", "You are taking over an appointment"),
+        paragraphs: [t(`${event.by.name} hat dir ${appointment} übergeben. Er steht jetzt in deinem Kalender.`, `${event.by.name} has handed over ${appointment} to you. It is now in your calendar.`)],
+        facts: [...facts, ...(event.note ? [{ label: t(`Nachricht von ${event.by.name}`, `Message from ${event.by.name}`), value: event.note }] : [])],
       };
     case "cancelled": {
       const by = event.by?.name;
-      if (everyone) return { ...base, subject: `Abgesagt: ${what} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${by} hat ${appointment} abgesagt. Alle Teilnehmer wissen Bescheid.`] };
-      if (!b.groupId) return { ...base, subject: `Abgesagt: ${what} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${by ?? name} hat den Termin „${title}“ abgesagt.`] };
+      if (everyone) return { ...base, subject: t(`Abgesagt: ${what} am ${when}`, `Cancelled: ${what} on ${when}`), title: t("Ein Termin wurde abgesagt", "An appointment has been cancelled"), paragraphs: [t(`${by} hat ${appointment} abgesagt. Alle Teilnehmer wissen Bescheid.`, `${by} has cancelled ${appointment}. All participants have been informed.`)] };
+      if (!b.groupId) return { ...base, subject: t(`Abgesagt: ${what} am ${when}`, `Cancelled: ${what} on ${when}`), title: t("Ein Termin wurde abgesagt", "An appointment has been cancelled"), paragraphs: [t(`${by ?? name} hat den Termin „${title}“ abgesagt.`, `${by ?? name} has cancelled the appointment “${title}”.`)] };
       return {
         ...base,
-        subject: `Abgesagt: ${what} am ${when}`,
-        title: "Ein Platz ist wieder frei",
+        subject: t(`Abgesagt: ${what} am ${when}`, `Cancelled: ${what} on ${when}`),
+        title: t("Ein Platz ist wieder frei", "A place is free again"),
         paragraphs: [
-          by ? `${by} hat den Platz von ${name} bei „${title}“ abgesagt.` : `${name} hat den Platz bei „${title}“ abgesagt.`,
-          taken ? "Der Termin findet weiter statt." : "Damit kommt niemand mehr, und der Termin verschwindet gleich aus deinem Kalender.",
+          by ? t(`${by} hat den Platz von ${name} bei „${title}“ abgesagt.`, `${by} has cancelled the place of ${name} in “${title}”.`) : t(`${name} hat den Platz bei „${title}“ abgesagt.`, `${name} has cancelled their place in “${title}”.`),
+          taken ? t("Der Termin findet weiter statt.", "The appointment is still going ahead.") : t("Damit kommt niemand mehr, und der Termin verschwindet gleich aus deinem Kalender.", "This means no one is coming any more, and the appointment will shortly disappear from your calendar."),
         ],
       };
     }
     case "reminder":
       return {
         ...base,
-        subject: `${HOST.reminded.subject}: ${title} ${HOST.offset(event.offsetMin)}`,
-        title: `${title} ${HOST.offset(event.offsetMin)}`,
-        paragraphs: [HOST.reminder(title, b.organization.name)],
-        action: b.meetingUrl ? { label: HOST.joinVideo, href: b.meetingUrl } : base.action,
+        subject: `${tx.reminded.subject}: ${title} ${tx.offset(event.offsetMin)}`,
+        title: `${title} ${tx.offset(event.offsetMin)}`,
+        paragraphs: [tx.reminder(title, b.organization.name)],
+        action: b.meetingUrl ? { label: tx.joinVideo, href: b.meetingUrl } : base.action,
         links: b.meetingUrl && b.groupId ? [base.action] : [],
       };
   }
@@ -495,19 +500,21 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
 
 /** Wer einen Termin abgegeben hat, ohne es selbst getan zu haben, soll nicht umsonst darauf warten. */
 function forPreviousHost(b: MailBooking, { from, by }: Extract<BookingEvent, { type: "handedOver" }>, { name }: { name: string }): MailContent {
+  const { t, tx } = textsOf(from);
   const { title } = b.eventType;
   const [host] = b.hosts;
   const takenByThemselves = by.userId === host.id;
-  const appointment = b.groupId ? `deinen Gruppentermin „${title}“` : `deinen Termin „${title}“ mit ${name}`;
+  const appointment = b.groupId ? t(`deinen Gruppentermin „${title}“`, `your group appointment “${title}”`) : t(`deinen Termin „${title}“ mit ${name}`, `your appointment “${title}” with ${name}`);
   return {
-    subject: `Übergeben: ${title}${b.groupId ? "" : ` mit ${name}`} am ${formatDateTime(b.startTime, from.timeZone)}`,
-    title: "Ein Termin von dir ist übergeben",
-    greeting: HOST.hello(from.name ?? undefined),
+    lang: t.lang,
+    subject: t(`Übergeben: ${title}${b.groupId ? "" : ` mit ${name}`} am ${formatDateTime(b.startTime, from.timeZone, t.locale)}`, `Handed over: ${title}${b.groupId ? "" : ` with ${name}`} on ${formatDateTime(b.startTime, from.timeZone, t.locale)}`),
+    title: t("Ein Termin von dir ist übergeben", "One of your appointments has been handed over"),
+    greeting: tx.hello(from.name ?? undefined),
     paragraphs: [
-      takenByThemselves ? `${by.name} übernimmt ${appointment}.` : `${by.name} hat ${appointment} an ${host.name ?? host.email} übergeben.`,
-      "Aus deinem Kalender verschwindet er gleich von selbst.",
+      takenByThemselves ? t(`${by.name} übernimmt ${appointment}.`, `${by.name} is taking over ${appointment}.`) : t(`${by.name} hat ${appointment} an ${host.name ?? host.email} übergeben.`, `${by.name} has handed over ${appointment} to ${host.name ?? host.email}.`),
+      t("Aus deinem Kalender verschwindet er gleich von selbst.", "It will shortly disappear from your calendar automatically."),
     ],
-    facts: [{ label: HOST.facts.when, value: formatDateTime(b.startTime, from.timeZone) }, ...(b.groupId ? [] : [{ label: "Kunde", value: name }])],
-    action: { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` },
+    facts: [{ label: tx.facts.when, value: formatDateTime(b.startTime, from.timeZone, t.locale) }, ...(b.groupId ? [] : [{ label: t("Kunde", "Customer"), value: name }])],
+    action: { label: t("Alle Buchungen", "All bookings"), href: `${appUrl()}/dashboard/bookings` },
   };
 }

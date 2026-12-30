@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import type { TranscriptEntry } from "@/lib/negotiation/agent";
+import type { T } from "@/lib/texts/team";
 import { LANGUAGES } from "@/lib/texts/voice";
 
 type Org = { id: string; name: string; privacyUrl: string | null; retentionMonths: number | null };
@@ -19,7 +20,7 @@ const section = (title: string, lines: string[]) => (lines.length ? [title.toUpp
  * Auskunft über alles, was zu einer Person gespeichert ist (Art. 15 DSGVO), als Text zum Weiterschicken.
  * War die Person nur eingeladen, fehlen die Angaben der Person, die gebucht hat: Das sind nicht ihre Daten.
  */
-export async function customerReport(org: Org, person: Person, timeZone: string, now = new Date()): Promise<string> {
+export async function customerReport(org: Org, person: Person, timeZone: string, t: T, now = new Date()): Promise<string> {
   const { email } = person;
   const [found, negotiations, webhooks] = await Promise.all([
     db.attendee.findMany({
@@ -38,30 +39,30 @@ export async function customerReport(org: Org, person: Person, timeZone: string,
       : [],
     db.webhook.findMany({ where: { organizationId: org.id, active: true }, select: { url: true } }),
   ]);
-  const at = (date: Date) => formatDateTime(date, timeZone);
+  const at = (date: Date) => formatDateTime(date, timeZone, t.locale);
   const entries = found.map(({ booking, ...own }) => ({ booking, own }));
 
   const appointments = entries.flatMap(({ booking: b, own }, i) => {
     const booker = b.attendees.find((a) => !a.isGuest);
     const others = b.attendees.filter((a) => a.isGuest).map((a) => (a.name === a.email ? a.email : `${a.name} <${a.email}>`));
     return [
-      `${i + 1}. ${b.eventType.title} am ${at(b.startTime)}`,
+      t(`${i + 1}. ${b.eventType.title} am ${at(b.startTime)}`, `${i + 1}. ${b.eventType.title} on ${at(b.startTime)}`),
       ...facts(
         [
-          ["Dauer", `${Math.round((b.endTime.getTime() - b.startTime.getTime()) / 60_000)} Minuten`],
-          ["Status", b.status === "CANCELLED" ? "abgesagt oder verschoben" : statusLabel(b)],
-          ["Gebucht am", at(b.createdAt)],
-          ["Eingetragen von", b.enteredBy && (b.enteredBy.name ?? b.enteredBy.email)],
-          ["Gastgeber", b.host.name ?? b.host.email],
+          [t("Dauer", "Duration"), `${Math.round((b.endTime.getTime() - b.startTime.getTime()) / 60_000)} ${t("Minuten", "minutes")}`],
+          [t("Status", "Status"), b.status === "CANCELLED" ? t("abgesagt oder verschoben", "cancelled or rescheduled") : t(statusLabel(b))],
+          [t("Gebucht am", "Booked on"), at(b.createdAt)],
+          [t("Eingetragen von", "Added by"), b.enteredBy && (b.enteredBy.name ?? b.enteredBy.email)],
+          [t("Gastgeber", "Host"), b.host.name ?? b.host.email],
           ...(own.isGuest
-            ? ([["Eingeladen von", booker?.name]] satisfies [string, string | undefined][])
+            ? ([[t("Eingeladen von", "Invited by"), booker?.name]] satisfies [string, string | undefined][])
             : ([
-                ["Weitere Teilnehmer", others.join(", ")],
-                ["Nachricht", b.notes],
+                [t("Weitere Teilnehmer", "Other participants"), others.join(", ")],
+                [t("Nachricht", "Message"), b.notes],
                 ...readAnswers(b.intakeAnswers).map((a): [string, string] => [a.question.replace(/:$/, ""), a.answer]),
-                ["Nachricht nach dem Termin", b.followUpSentAt ? `verschickt am ${at(b.followUpSentAt)}` : b.followUpAllowed ? "erlaubt" : null],
-                ["Abgesagt am", b.cancelledAt && at(b.cancelledAt)],
-                ["Grund der Absage", b.cancelReason],
+                [t("Nachricht nach dem Termin", "Message after the appointment"), b.followUpSentAt ? t(`verschickt am ${at(b.followUpSentAt)}`, `sent on ${at(b.followUpSentAt)}`) : b.followUpAllowed ? t("erlaubt", "allowed") : null],
+                [t("Abgesagt am", "Cancelled on"), b.cancelledAt && at(b.cancelledAt)],
+                [t("Grund der Absage", "Reason for cancellation"), b.cancelReason],
               ] satisfies [string, string | null][])),
         ],
         "   ",
@@ -71,31 +72,31 @@ export async function customerReport(org: Org, person: Person, timeZone: string,
   });
 
   const chats = negotiations.flatMap((n, i) => [
-    `${i + 1}. ${n.eventType.title}, begonnen am ${at(n.createdAt)}`,
-    ...facts((n.transcript as unknown as TranscriptEntry[]).map((e) => [e.role === "customer" ? "Kunde" : e.role === "assistant" ? "KI-Assistent" : "Hinweis", e.text]), "   "),
+    t(`${i + 1}. ${n.eventType.title}, begonnen am ${at(n.createdAt)}`, `${i + 1}. ${n.eventType.title}, started on ${at(n.createdAt)}`),
+    ...facts((n.transcript as unknown as TranscriptEntry[]).map((e) => [e.role === "customer" ? t("Kunde", "Customer") : e.role === "assistant" ? t("KI-Assistent", "AI assistant") : t("Hinweis", "Note"), e.text]), "   "),
     "",
   ]);
 
-  const calendars = new Set(entries.filter((e) => e.booking.googleEventId).map((e) => PROVIDER_LABEL[e.booking.calendarProvider as CalendarProvider]));
+  const calendars = new Set(entries.filter((e) => e.booking.googleEventId).map((e) => t(PROVIDER_LABEL[e.booking.calendarProvider as CalendarProvider])));
   const all = (value: (entry: (typeof entries)[number]) => string | null) => [...new Set(entries.map(value))].filter(Boolean).join(", ");
   const names = [...new Set(entries.map((e) => e.own.name))].filter((name) => name !== email);
   return [
-    `Gespeicherte Daten zu ${email ?? person.name}`,
-    `${org.name}, Stand ${at(now)}`,
+    t(`Gespeicherte Daten zu ${email ?? person.name}`, `Data stored about ${email ?? person.name}`),
+    `${org.name}, ${t("Stand", "as of")} ${at(now)}`,
     "",
-    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Firma", all((e) => e.own.company)], ["Telefon", all((e) => e.own.phone)], ["Zeitzone", all((e) => e.own.timeZone)], ["Sprache", all((e) => LANGUAGES[e.booking.language])]])),
-    ...section("Termine", appointments.slice(0, -1)),
-    ...section("Gespräche mit dem KI-Assistenten", chats.slice(0, -1)),
+    ...section(t("Person", "Person"), facts([[t("Name", "Name"), names.join(", ")], [t("E-Mail", "Email"), email], [t("Firma", "Company"), all((e) => e.own.company)], [t("Telefon", "Phone"), all((e) => e.own.phone)], [t("Zeitzone", "Time zone"), all((e) => e.own.timeZone)], [t("Sprache", "Language"), all((e) => t(LANGUAGES[e.booking.language]))]])),
+    ...section(t("Termine", "Appointments"), appointments.slice(0, -1)),
+    ...section(t("Gespräche mit dem KI-Assistenten", "Conversations with the AI assistant"), chats.slice(0, -1)),
     ...section(
-      "Weitergegeben an",
+      t("Weitergegeben an", "Shared with"),
       facts([
-        ["Kalender der Gastgeber", [...calendars].filter(Boolean).join(", ")],
-        ["Videokonferenz", entries.some((e) => e.booking.zoomMeetingId) ? "Zoom" : null],
-        ["KI-Assistent", negotiations.length ? "Anthropic" : null],
-        ["Eigene Systeme der Firma", [...new Set(webhooks.map((w) => new URL(w.url).hostname))].join(", ")],
+        [t("Kalender der Gastgeber", "Hosts’ calendars"), [...calendars].filter(Boolean).join(", ")],
+        [t("Videokonferenz", "Video calls"), entries.some((e) => e.booking.zoomMeetingId) ? "Zoom" : null],
+        [t("KI-Assistent", "AI assistant"), negotiations.length ? "Anthropic" : null],
+        [t("Eigene Systeme der Firma", "The company’s own systems"), [...new Set(webhooks.map((w) => new URL(w.url).hostname))].join(", ")],
       ]),
     ),
-    ...section("Speicherdauer", [org.retentionMonths ? `Diese Angaben werden ${org.retentionMonths} Monate nach dem Termin gelöscht.` : "Eine feste Frist ist nicht eingestellt."]),
-    ...(org.privacyUrl ? [`Datenschutzerklärung: ${org.privacyUrl}`] : []),
+    ...section(t("Speicherdauer", "Retention period"), [org.retentionMonths ? t(`Diese Angaben werden ${org.retentionMonths} Monate nach dem Termin gelöscht.`, `These details are deleted ${org.retentionMonths} months after the appointment.`) : t("Eine feste Frist ist nicht eingestellt.", "No fixed period has been set.")]),
+    ...(org.privacyUrl ? [t(`Datenschutzerklärung: ${org.privacyUrl}`, `Privacy policy: ${org.privacyUrl}`)] : []),
   ].join("\n");
 }

@@ -1,6 +1,7 @@
 import type { LocationType } from "@prisma/client";
 import { providerFor } from "@/lib/calendar";
 import { demoCalendar, type CalendarProvider } from "@/lib/calendarAccounts";
+import { both } from "@/lib/texts/team";
 import { createZoomMeeting, hasZoom, tellZoomFailed } from "@/lib/zoom";
 
 /**
@@ -40,8 +41,8 @@ const fixedLinkOf = (et: Location) => {
 /** Was einer Person fehlt, um zu Terminen dieses Meeting-Typs selbst eine Videokonferenz anzulegen */
 export function missingForVideo(et: Location, person: { zoom: boolean; provider: CalendarProvider }) {
   if (demoCalendar() || fixedLinkOf(et)) return null;
-  if (et.locationType === "ZOOM" && !person.zoom) return "Zoom ist nicht verbunden";
-  if (et.locationType === "MS_TEAMS" && person.provider !== "microsoft") return "Für Teams fehlt ein Outlook-Kalender";
+  if (et.locationType === "ZOOM" && !person.zoom) return both("Zoom ist nicht verbunden", "Zoom is not connected");
+  if (et.locationType === "MS_TEAMS" && person.provider !== "microsoft") return both("Für Teams fehlt ein Outlook-Kalender", "Teams needs an Outlook calendar");
   return null;
 }
 

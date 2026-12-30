@@ -5,7 +5,7 @@ import { withoutAddress } from "./customerData";
 describe("withoutAddress", () => {
   it("entfernt Adresse und Namen davor, auch in verschachtelten Werten", () => {
     const value = { a: ["Ich nehme Petra von Hagen <petra@firma.de> mit", { b: "PETRA@firma.de." }], n: 3, leer: null };
-    expect(withoutAddress(value, "petra@firma.de")).toEqual({ a: ["Ich [gelöscht] mit", { b: "[gelöscht]." }], n: 3, leer: null });
+    expect(withoutAddress(value, "petra@firma.de")).toEqual({ a: ["Ich […] mit", { b: "[…]." }], n: 3, leer: null });
   });
   it("lässt längere Adressen anderer Leute stehen", () => {
     const text = "anna-petra@firma.de, petra@firma.dev, petra@firma.de.at";
@@ -168,15 +168,15 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
       notes: null, cancelReason: null, intakeAnswers: null, attendees: [], anonymizedAt: expect.any(Date), status: "CONFIRMED",
     });
     expect(await db.booking.findUnique({ where: { id: invited.id }, include: { attendees: true } })).toMatchObject({
-      notes: "Rückfragen an [gelöscht]", intakeAnswers: [{ question: "Wer kommt mit?", answer: "[gelöscht]" }], anonymizedAt: null, attendees: [{ name: "Konrad" }],
+      notes: "Rückfragen an […]", intakeAnswers: [{ question: "Wer kommt mit?", answer: "[…]" }], anonymizedAt: null, attendees: [{ name: "Konrad" }],
     });
     expect(await db.attendee.count({ where: { bookingId: foreign.id } })).toBe(1);
     expect(await db.negotiation.findUnique({ where: { id: hers.id } })).toMatchObject({ customerName: "", customerEmail: "", transcript: [], status: "CLOSED" });
     expect(await db.negotiation.findUnique({ where: { id: his.id } })).toMatchObject({
-      transcript: [{ role: "customer", text: 'Nimm "Erika" [gelöscht] mit' }], participants: [{ name: "Karla", email: "karla@example.com" }], customerName: "Erika",
+      transcript: [{ role: "customer", text: 'Nimm "Erika" […] mit' }], participants: [{ name: "Karla", email: "karla@example.com" }], customerName: "Erika",
       apiMessages: [
-        { role: "user", content: "[Jetzt ist Montag.]\nNimm [gelöscht] mit" },
-        { role: "assistant", content: [{ type: "text", text: "Gern, [gelöscht] ist dabei." }] },
+        { role: "user", content: "[Jetzt ist Montag.]\nNimm […] mit" },
+        { role: "assistant", content: [{ type: "text", text: "Gern, […] ist dabei." }] },
       ],
     });
     expect((await db.job.findMany({ where: { organizationId: f.org.id } })).map((j) => j.payload)).toEqual([{ to: konrad }]);

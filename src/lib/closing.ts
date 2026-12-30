@@ -6,6 +6,7 @@ import { UserError } from "@/lib/formAction";
 import { revokeGoogleAccess } from "@/lib/google";
 import { countAppointments } from "@/lib/group";
 import { lockMembers, ownerCount } from "@/lib/members";
+import { teamTexts } from "@/lib/texts/team";
 import { disconnectZoom } from "@/lib/zoom";
 
 /** Organisation oder Zugang endgültig löschen. */
@@ -32,7 +33,7 @@ export async function upcomingByPerson(organizationId: string): Promise<Map<stri
 export async function soleMemberships(userId: string) {
   const memberships = await db.membership.findMany({
     where: { userId },
-    select: { role: true, organization: { select: { id: true, name: true, _count: { select: { memberships: true } } } } },
+    select: { role: true, organization: { select: { id: true, name: true, language: true, _count: { select: { memberships: true } } } } },
     orderBy: { createdAt: "asc" },
   });
   const orgs = memberships.map(({ role, organization: { _count, ...org } }) => ({ ...org, role, alone: _count.memberships === 1 }));
@@ -50,11 +51,11 @@ export async function deleteAccount(userId: string) {
     for (const org of shared) {
       await lockMembers(tx, org.id);
       if (org.role === "OWNER" && (await ownerCount(tx, org.id)) <= 1) {
-        throw new UserError(`${org.name} braucht mindestens einen Inhaber. Gib die Rolle dort zuerst weiter oder lösche die Organisation.`);
+        throw new UserError(`${org.name} braucht mindestens einen Inhaber. Gib die Rolle dort zuerst weiter oder lösche die Organisation.`, `${org.name} needs at least one owner. Pass on the role there first or delete the organisation.`);
       }
       const upcoming = await countAppointments({ ...upcomingOf(org.id), ...hostedBy(userId) }, tx);
       if (upcoming) {
-        throw new UserError(`Bei ${org.name} ${upcoming === 1 ? "steht noch ein Termin" : `stehen noch ${upcoming} Termine`} mit dir an. Bitte zuerst im Team übergeben, absagen oder abwarten.`);
+        throw new UserError(`Bei ${org.name} ${upcoming === 1 ? "steht noch ein Termin" : `stehen noch ${upcoming} Termine`} mit dir an. Bitte zuerst im Team übergeben, absagen oder abwarten.`, `${upcoming === 1 ? "One appointment" : `${upcoming} appointments`} with you at ${org.name} ${upcoming === 1 ? "is" : "are"} still to come. Please hand over within the team, cancel or wait first.`);
       }
     }
     await tx.eventTypeHost.deleteMany({ where: { userId } });
@@ -67,12 +68,14 @@ export async function deleteAccount(userId: string) {
   await Promise.allSettled([...accounts.filter((a) => a.provider === "google").map((a) => revokeGoogleAccess(a)), disconnectZoom(userId)]);
 
   if (await db.booking.count({ where: { hostId: userId } })) {
+    // Der Name steht für alle an den alten Terminen, deshalb zählt hier die Sprache der Organisation
+    const formerMember = teamTexts(shared.every((o) => o.language === "EN") ? "EN" : "DE")("Ehemaliges Mitglied", "Former member");
     await db.$transaction([
       db.account.deleteMany({ where: { userId } }),
       db.session.deleteMany({ where: { userId } }),
       db.schedule.deleteMany({ where: { userId } }),
       db.zoomConnection.deleteMany({ where: { userId } }),
-      db.user.update({ where: { id: userId }, data: { name: "Ehemaliges Mitglied", email: null, emailVerified: null, image: null, targetAccountId: null, targetCalendarId: "primary" } }),
+      db.user.update({ where: { id: userId }, data: { name: formerMember, email: null, emailVerified: null, image: null, targetAccountId: null, targetCalendarId: "primary" } }),
     ]);
   } else {
     await db.user.delete({ where: { id: userId } });

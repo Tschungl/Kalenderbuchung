@@ -3,6 +3,7 @@ import { bookingPath } from "@/lib/bookingStatus";
 import { nowMs } from "@/lib/clock";
 import { dateFormat } from "@/lib/format";
 import { groupPath } from "@/lib/group";
+import { getT } from "@/lib/teamLanguage";
 import { formatTime } from "@/lib/zone";
 import { CancelSeries } from "./CancelButton";
 
@@ -19,9 +20,10 @@ type Props = {
 };
 
 /** Termine, die zusammen eingetragen wurden, und der Weg, den Rest auf einmal abzusagen */
-export function SeriesCard({ bookings, current, title, label, timeZone, editable }: Props) {
+export async function SeriesCard({ bookings, current, title, label, timeZone, editable }: Props) {
+  const t = await getT();
   const now = nowMs();
-  const day = dateFormat("de-DE", { timeZone, weekday: "short", day: "numeric", month: "long", year: "numeric" });
+  const day = dateFormat(t.locale, { timeZone, weekday: "short", day: "numeric", month: "long", year: "numeric" });
   // Von der Seite eines Termins aus geht es um diesen und alle danach, sonst um alle, die noch kommen
   const from = current ? bookings.findIndex((b) => b.id === current) : 0;
   const ahead = from < 0 ? [] : bookings.slice(from).filter((b) => b.startTime.getTime() > now);

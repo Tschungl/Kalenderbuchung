@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef } from "react";
+import { useT } from "@/components/TeamLanguage";
 import type { ActionState } from "@/lib/formAction";
 import { Icon } from "./Icon";
 import { useEarlyInput } from "./useEarlyInput";
@@ -25,6 +26,7 @@ export function ActionForm({
   /** Meldung selbst mit <FormMessage> platzieren */
   hideMessage?: boolean;
 }) {
+  const { lang } = useT();
   const [state, dispatch, pending] = useActionState(action, null);
   const ref = useEarlyInput<HTMLFormElement>();
   const succeeded = useRef(onSuccess);
@@ -51,6 +53,8 @@ export function ActionForm({
           startTransition(() => dispatch(data));
         }}
       >
+        {/* In welcher Sprache die Meldung kommt, siehe formAction */}
+        <input type="hidden" name="lang" value={lang} />
         {children}
         {!hideMessage && <FormMessage />}
       </form>

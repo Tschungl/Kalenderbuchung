@@ -1,63 +1,64 @@
 import { addDays } from "@/lib/calendarGrid";
 import type { DateOverride } from "@/lib/availability";
+import { both, type Both } from "@/lib/texts/team";
 
 /**
  * Gesetzliche Feiertage in Deutschland und Österreich, berechnet statt eingekauft.
  * Nicht dabei ist, was nur in einzelnen Städten gilt, z.B. das Augsburger Friedensfest.
  */
-export const HOLIDAY_REGIONS: Record<string, string> = {
-  DE: "Deutschland (nur bundesweite)",
-  "DE-BW": "Baden-Württemberg",
-  "DE-BY": "Bayern",
-  "DE-BY-MH": "Bayern mit Mariä Himmelfahrt",
-  "DE-BE": "Berlin",
-  "DE-BB": "Brandenburg",
-  "DE-HB": "Bremen",
-  "DE-HH": "Hamburg",
-  "DE-HE": "Hessen",
-  "DE-MV": "Mecklenburg-Vorpommern",
-  "DE-NI": "Niedersachsen",
-  "DE-NW": "Nordrhein-Westfalen",
-  "DE-RP": "Rheinland-Pfalz",
-  "DE-SL": "Saarland",
-  "DE-SN": "Sachsen",
-  "DE-ST": "Sachsen-Anhalt",
-  "DE-SH": "Schleswig-Holstein",
-  "DE-TH": "Thüringen",
-  AT: "Österreich",
+export const HOLIDAY_REGIONS: Record<string, Both> = {
+  DE: both("Deutschland (nur bundesweite)", "Germany (nationwide only)"),
+  "DE-BW": both("Baden-Württemberg", "Baden-Württemberg"),
+  "DE-BY": both("Bayern", "Bavaria"),
+  "DE-BY-MH": both("Bayern mit Mariä Himmelfahrt", "Bavaria including Assumption Day"),
+  "DE-BE": both("Berlin", "Berlin"),
+  "DE-BB": both("Brandenburg", "Brandenburg"),
+  "DE-HB": both("Bremen", "Bremen"),
+  "DE-HH": both("Hamburg", "Hamburg"),
+  "DE-HE": both("Hessen", "Hesse"),
+  "DE-MV": both("Mecklenburg-Vorpommern", "Mecklenburg-Western Pomerania"),
+  "DE-NI": both("Niedersachsen", "Lower Saxony"),
+  "DE-NW": both("Nordrhein-Westfalen", "North Rhine-Westphalia"),
+  "DE-RP": both("Rheinland-Pfalz", "Rhineland-Palatinate"),
+  "DE-SL": both("Saarland", "Saarland"),
+  "DE-SN": both("Sachsen", "Saxony"),
+  "DE-ST": both("Sachsen-Anhalt", "Saxony-Anhalt"),
+  "DE-SH": both("Schleswig-Holstein", "Schleswig-Holstein"),
+  "DE-TH": both("Thüringen", "Thuringia"),
+  AT: both("Österreich", "Austria"),
 };
 
-export type Holiday = { date: string; name: string };
+export type Holiday = { date: string; name: Both };
 
 /** `on`: fester Tag „MM-TT“, Tage nach Ostersonntag oder eigene Berechnung. `where`: Regionen, „DE“ gilt überall in Deutschland. */
-type Rule = { name: string; on: string | number | ((year: number) => string); where: string };
+type Rule = { name: Both; on: string | number | ((year: number) => string); where: string };
 
 const RULES: Rule[] = [
-  { name: "Neujahr", on: "01-01", where: "DE AT" },
-  { name: "Heilige Drei Könige", on: "01-06", where: "DE-BW DE-BY DE-ST AT" },
-  { name: "Frauentag", on: "03-08", where: "DE-BE DE-MV" },
-  { name: "Karfreitag", on: -2, where: "DE" },
-  { name: "Ostersonntag", on: 0, where: "DE-BB" },
-  { name: "Ostermontag", on: 1, where: "DE AT" },
-  { name: "Tag der Arbeit", on: "05-01", where: "DE AT" },
-  { name: "Christi Himmelfahrt", on: 39, where: "DE AT" },
-  { name: "Pfingstsonntag", on: 49, where: "DE-BB" },
-  { name: "Pfingstmontag", on: 50, where: "DE AT" },
-  { name: "Fronleichnam", on: 60, where: "DE-BW DE-BY DE-HE DE-NW DE-RP DE-SL AT" },
-  { name: "Mariä Himmelfahrt", on: "08-15", where: "DE-BY-MH DE-SL AT" },
-  { name: "Weltkindertag", on: "09-20", where: "DE-TH" },
-  { name: "Tag der Deutschen Einheit", on: "10-03", where: "DE" },
-  { name: "Nationalfeiertag", on: "10-26", where: "AT" },
-  { name: "Reformationstag", on: "10-31", where: "DE-BB DE-HB DE-HH DE-MV DE-NI DE-SN DE-ST DE-SH DE-TH" },
-  { name: "Allerheiligen", on: "11-01", where: "DE-BW DE-BY DE-NW DE-RP DE-SL AT" },
-  { name: "Buß- und Bettag", on: repentanceDay, where: "DE-SN" },
-  { name: "Mariä Empfängnis", on: "12-08", where: "AT" },
-  { name: "1. Weihnachtstag", on: "12-25", where: "DE AT" },
-  { name: "2. Weihnachtstag", on: "12-26", where: "DE AT" },
+  { name: both("Neujahr", "New Year’s Day"), on: "01-01", where: "DE AT" },
+  { name: both("Heilige Drei Könige", "Epiphany"), on: "01-06", where: "DE-BW DE-BY DE-ST AT" },
+  { name: both("Frauentag", "Women’s Day"), on: "03-08", where: "DE-BE DE-MV" },
+  { name: both("Karfreitag", "Good Friday"), on: -2, where: "DE" },
+  { name: both("Ostersonntag", "Easter Sunday"), on: 0, where: "DE-BB" },
+  { name: both("Ostermontag", "Easter Monday"), on: 1, where: "DE AT" },
+  { name: both("Tag der Arbeit", "Labour Day"), on: "05-01", where: "DE AT" },
+  { name: both("Christi Himmelfahrt", "Ascension Day"), on: 39, where: "DE AT" },
+  { name: both("Pfingstsonntag", "Whit Sunday"), on: 49, where: "DE-BB" },
+  { name: both("Pfingstmontag", "Whit Monday"), on: 50, where: "DE AT" },
+  { name: both("Fronleichnam", "Corpus Christi"), on: 60, where: "DE-BW DE-BY DE-HE DE-NW DE-RP DE-SL AT" },
+  { name: both("Mariä Himmelfahrt", "Assumption Day"), on: "08-15", where: "DE-BY-MH DE-SL AT" },
+  { name: both("Weltkindertag", "Children’s Day"), on: "09-20", where: "DE-TH" },
+  { name: both("Tag der Deutschen Einheit", "German Unity Day"), on: "10-03", where: "DE" },
+  { name: both("Nationalfeiertag", "Austrian National Day"), on: "10-26", where: "AT" },
+  { name: both("Reformationstag", "Reformation Day"), on: "10-31", where: "DE-BB DE-HB DE-HH DE-MV DE-NI DE-SN DE-ST DE-SH DE-TH" },
+  { name: both("Allerheiligen", "All Saints’ Day"), on: "11-01", where: "DE-BW DE-BY DE-NW DE-RP DE-SL AT" },
+  { name: both("Buß- und Bettag", "Day of Repentance and Prayer"), on: repentanceDay, where: "DE-SN" },
+  { name: both("Mariä Empfängnis", "Immaculate Conception"), on: "12-08", where: "AT" },
+  { name: both("1. Weihnachtstag", "Christmas Day"), on: "12-25", where: "DE AT" },
+  { name: both("2. Weihnachtstag", "Second Day of Christmas"), on: "12-26", where: "DE AT" },
 ];
 
 /** Feiertage, die es nur ein einziges Mal gibt */
-const ONCE: (Holiday & { where: string })[] = [{ date: "2028-06-17", name: "75 Jahre Volksaufstand", where: "DE-BE" }];
+const ONCE: (Holiday & { where: string })[] = [{ date: "2028-06-17", name: both("75 Jahre Volksaufstand", "75th anniversary of the 1953 uprising"), where: "DE-BE" }];
 
 /** Ostersonntag nach der gregorianischen Osterformel */
 export function easterSunday(year: number): string {

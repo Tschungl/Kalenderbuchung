@@ -11,10 +11,10 @@ const DATA_URL = "data:image/png;base64,";
 /** Nimmt nur echte PNG-Bilder an. SVG und HTML könnten Skripte enthalten. */
 export function decodeLogo(dataUrl: string): Buffer<ArrayBuffer> {
   const data = Buffer.from(dataUrl.startsWith(DATA_URL) ? dataUrl.slice(DATA_URL.length) : "", "base64");
-  if (data.length > MAX_BYTES) throw new UserError("Das Logo ist zu groß.");
+  if (data.length > MAX_BYTES) throw new UserError("Das Logo ist zu groß.", "The logo is too large.");
   const isPng = data.length > 24 && data.subarray(0, 8).equals(PNG_START) && data.toString("latin1", 12, 16) === "IHDR";
   if (!isPng || data.readUInt32BE(16) > MAX_SIDE || data.readUInt32BE(20) > MAX_SIDE) {
-    throw new UserError("Dieses Bild lässt sich nicht als Logo verwenden.");
+    throw new UserError("Dieses Bild lässt sich nicht als Logo verwenden.", "This image can’t be used as a logo.");
   }
   return data;
 }

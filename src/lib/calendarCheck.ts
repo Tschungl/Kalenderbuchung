@@ -37,16 +37,18 @@ export async function reportBrokenCalendars(now = new Date()): Promise<number> {
 
 async function mailOwner({ userId, provider, email, problem }: Broken) {
   const kind = providerOf({ provider });
-  const label = PROVIDER_LABEL[kind];
   const locked = problem === "write";
-  await writePerson(userId, {
-    subject: locked ? `Bitte prüfen: In deinen ${label} lässt sich nichts eintragen` : `Bitte prüfen: ${label} ist nicht mehr lesbar`,
-    title: locked ? "In deinen Kalender lässt sich nichts eintragen" : "Dein Kalender ist nicht mehr lesbar",
+  await writePerson(userId, (t) => {
+    const label = t(PROVIDER_LABEL[kind]);
+    return {
+    subject: locked ? t(`Bitte prüfen: In deinen ${label} lässt sich nichts eintragen`, `Please check: nothing can be added to your ${label}`) : t(`Bitte prüfen: ${label} ist nicht mehr lesbar`, `Please check: ${label} can no longer be read`),
+    title: locked ? t("In deinen Kalender lässt sich nichts eintragen", "Nothing can be added to your calendar") : t("Dein Kalender ist nicht mehr lesbar", "Your calendar can no longer be read"),
     paragraphs: [
-      problemText(problem!, kind),
-      `Bis dahin zeigt die Buchungsseite keine freien Zeiten mit dir, ${locked ? "denn jede Buchung würde scheitern" : "damit niemand doppelt bucht"}.`,
+      t(problemText(problem!, kind)),
+      t(`Bis dahin zeigt die Buchungsseite keine freien Zeiten mit dir, ${locked ? "denn jede Buchung würde scheitern" : "damit niemand doppelt bucht"}.`, `Until then, the booking page shows no free times with you, ${locked ? "because every booking would fail" : "so that no one double-books"}.`),
     ],
-    facts: [{ label: "Kalender", value: email ? `${label} (${email})` : label }],
-    action: { label: "Kalender prüfen", href: `${appUrl()}/dashboard/availability#kalender` },
+    facts: [{ label: t("Kalender", "Calendar"), value: email ? `${label} (${email})` : label }],
+    action: { label: t("Kalender prüfen", "Check calendar"), href: `${appUrl()}/dashboard/availability#kalender` },
+    };
   });
 }
