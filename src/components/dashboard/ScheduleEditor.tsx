@@ -10,7 +10,7 @@ import { useZoneOptions } from "@/components/ui/ZoneOptions";
 import type { WeeklyHours } from "@/lib/availability";
 import type { ActionState } from "@/lib/formAction";
 import { dateFormat } from "@/lib/format";
-import { HOLIDAY_REGIONS, nextHolidays } from "@/lib/holidays";
+import { HOLIDAY_REGIONS, holidayNote, nextHolidays } from "@/lib/holidays";
 import type { Exception } from "@/lib/schedule";
 import { DEFAULT_RANGE, Ranges, WeekEditor } from "./WeekEditor";
 
@@ -80,9 +80,10 @@ export function ScheduleEditor({
         </div>
         <div>
           <label className="label" htmlFor="holidays">Gesetzliche Feiertage</label>
-          <Select className="max-w-72" id="holidays" name="holidays" value={holidays} onChange={(e) => setHolidays(e.target.value)}>
+          <Select className="max-w-96" id="holidays" name="holidays" value={holidays} onChange={(e) => setHolidays(e.target.value)}>
             <option value="">Nicht berücksichtigen</option>
-            {Object.entries(HOLIDAY_REGIONS).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+            <RegionGroup label="Deutschland" codes={REGIONS.filter((code) => code.startsWith("DE"))} />
+            <RegionGroup label="Weitere Länder" codes={REGIONS.filter((code) => !code.startsWith("DE"))} />
           </Select>
           {holidays && <NextHolidays region={holidays} today={today} />}
         </div>
@@ -142,13 +143,23 @@ function Remaining({ open, href }: { open?: number; href?: string }) {
   );
 }
 
+const REGIONS = Object.keys(HOLIDAY_REGIONS);
+
+function RegionGroup({ label, codes }: { label: string; codes: string[] }) {
+  return <optgroup label={label}>{codes.map((code) => <option key={code} value={code}>{HOLIDAY_REGIONS[code]}</option>)}</optgroup>;
+}
+
 const DAY = dateFormat("de-DE", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
 
 function NextHolidays({ region, today }: { region: string; today: string }) {
   const days = nextHolidays(region, today, 3).map((h) => `${DAY.format(new Date(`${h.date}T12:00:00Z`))} (${h.name})`);
+  const note = holidayNote(region);
   return (
-    <p className="hint">
-      An diesen Tagen kann dich niemand buchen, als nächstes am {days.join(", ")}. Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.
-    </p>
+    <>
+      <p className="hint">
+        An diesen Tagen kann dich niemand buchen, als nächstes am {days.join(", ")}. Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.
+      </p>
+      {note && <p className="hint">{note} Trage solche Tage unten als Ausnahme ein.</p>}
+    </>
   );
 }
