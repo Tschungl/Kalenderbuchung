@@ -3,9 +3,10 @@ import { db } from "@/lib/db";
 import { DASHBOARD, fill, openDashboard } from "./support/filled";
 import { expect, loginAs, test } from "./support/world";
 
-const GERMAN = /[äöüß„]|\b(der|das|den|dem|und|oder|nicht|kein|keine|ist|sind|wird|ein|eine|einen|dein|deine|mit|für|von|zu|zum|zur|bei|bis|bitte|noch|schon|alle|Uhr|Termin|Termine|Zeit|Tage|Woche|Anfrage|Anfragen|Gastgeber|Kunde|Kunden|Buchung|Buchungen|Januar|Februar|März|Mai|Juni|Juli|Oktober|Dezember|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Mo|Di|Mi|Do|Fr|Sa|So|Wann|Grund|Speichern|Löschen|Abbrechen|Schließen|Weiter|Dauer|Ort|Sprache|Einstellungen)\b/;
+/** Mo, Fr, Sa und So fehlen: Sie sind auch englisch, Di, Mi und Do decken eine Wochenzeile ab */
+const GERMAN = /[äöüß„]|\b(der|das|den|dem|und|oder|nicht|kein|keine|ist|sind|wird|ein|eine|einen|dein|deine|mit|für|von|zu|zum|zur|bei|bis|bitte|noch|schon|alle|Uhr|Termin|Termine|Zeit|Tage|Woche|Anfrage|Anfragen|Gastgeber|Kunde|Kunden|Buchung|Buchungen|Januar|Februar|März|Mai|Juni|Juli|Oktober|Dezember|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Di|Mi|Do|Wann|Grund|Speichern|Löschen|Abbrechen|Schließen|Weiter|Dauer|Ort|Sprache|Einstellungen)\b/;
 /** Was die Beispielfirma selbst geschrieben hat, dazu die Namen der Personen, Sprachen und Vorschläge für Kunden */
-const OWN = /Beratung|Teamgespräch|Herbstaktion|Yogakurs|Wir besprechen Ihr Anliegen\.|Frage zu \w+|Erstens|Zweitens|Fragen zum Umbau|Was ist das Ziel\?|Neue Webseite|Zum ersten Mal dabei|Geht es auch abends\?|Um 19 Uhr müsste ich nachfragen\. Soll ich\?|Ja, gern\.|Der Gastgeber wurde gefragt\.|Arbeitet tagsüber|Gastgeber \d|Baden-Württemberg|Zürich|Deutsch\b/g;
+const OWN = /Beratung|Teamgespräch|Herbstaktion|Yogakurs|Wir besprechen Ihr Anliegen\.|Frage zu \w+|Erstens|Zweitens|Fragen zum Umbau|Was ist das Ziel\?|Neue Webseite|Zum ersten Mal dabei|Geht es auch abends\?|Um 19 Uhr müsste ich nachfragen\. Soll ich\?|Ja, gern\.|Der Gastgeber wurde gefragt\.|Arbeitet tagsüber|Gastgeber \d|Good (morning|afternoon|evening), Gastgeber|Baden-Württemberg|Zürich|Deutsch\b/g;
 
 /** Kein deutsches Wort auf der Seite, auch nicht in Beschriftungen für Vorleseprogramme, und nichts steht seitlich über */
 async function checkEnglish(page: Page, step: string) {

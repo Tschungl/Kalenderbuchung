@@ -11,7 +11,7 @@ import { BUTTON_STYLES, FONT_FAMILY, FONT_STYLES, PAGE_THEMES, brandingStyle, ty
 import type { ActionState } from "@/lib/formAction";
 import { pageTexts } from "@/lib/texts/page";
 import { both, type Both } from "@/lib/texts/team";
-import { LANGUAGES, SALUTATIONS, voiceOf, type Voice } from "@/lib/texts/voice";
+import { langOf, LANGUAGES, SALUTATIONS, voiceOf, type Voice } from "@/lib/texts/voice";
 
 type Props = {
   initial: Branding;
@@ -108,15 +108,15 @@ export function BrandingEditor({ initial, orgName, sampleEvents, disabled, actio
           )}
           <div>
             <label className="label" htmlFor="welcomeTitle">{t("Überschrift", "Heading")}</label>
-            <input className="input" id="welcomeTitle" name="welcomeTitle" maxLength={120} value={b.welcomeTitle ?? ""} placeholder={tx.bookWith(orgName)} onChange={(e) => set("welcomeTitle", e.target.value || null)} />
+            <input className="input" lang={langOf(voice)} id="welcomeTitle" name="welcomeTitle" maxLength={120} value={b.welcomeTitle ?? ""} placeholder={tx.bookWith(orgName)} onChange={(e) => set("welcomeTitle", e.target.value || null)} />
           </div>
           <div>
             <label className="label" htmlFor="welcomeText">{t("Begrüßung", "Welcome text")}</label>
-            <textarea className="input" id="welcomeText" name="welcomeText" rows={3} maxLength={2000} value={b.welcomeText ?? ""} placeholder={examples.welcome} onChange={(e) => set("welcomeText", e.target.value || null)} />
+            <textarea className="input" lang={langOf(voice)} id="welcomeText" name="welcomeText" rows={3} maxLength={2000} value={b.welcomeText ?? ""} placeholder={examples.welcome} onChange={(e) => set("welcomeText", e.target.value || null)} />
           </div>
           <div>
             <label className="label" htmlFor="confirmationText">{t("Text nach der Buchung", "Text after booking")}</label>
-            <textarea className="input" id="confirmationText" name="confirmationText" rows={2} maxLength={1000} value={b.confirmationText ?? ""} placeholder={examples.thanks} onChange={(e) => set("confirmationText", e.target.value || null)} />
+            <textarea className="input" lang={langOf(voice)} id="confirmationText" name="confirmationText" rows={2} maxLength={1000} value={b.confirmationText ?? ""} placeholder={examples.thanks} onChange={(e) => set("confirmationText", e.target.value || null)} />
           </div>
         </fieldset>
 

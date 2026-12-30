@@ -5,7 +5,7 @@ import { appUrl } from "@/lib/appUrl";
 import { addDays, mondayOf } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { db } from "@/lib/db";
-import { HOOKS, OPERATIONS, curl, fieldsOf, jsonSchema, type Field, type Operation, type Samples } from "@/lib/integrations/apiDocs";
+import { HOOKS, OPERATIONS, TAGS, curl, fieldsOf, jsonSchema, type Field, type Operation, type Samples } from "@/lib/integrations/apiDocs";
 import { BookingShape, CandidateShape, EventTypeShape, SlotShape } from "@/lib/integrations/apiShapes";
 import { WEBHOOK_EVENT_LABEL, type WebhookEvent } from "@/lib/integrations/webhooks";
 import { requireMember } from "@/lib/session";
@@ -72,8 +72,8 @@ export default async function ApiPage() {
       </section>
 
       {Object.entries(OPERATIONS).map(([group, operations]) => (
-        <section key={group} className="space-y-3" aria-label={group}>
-          <h2 className="section-title">{group}</h2>
+        <section key={group} className="space-y-3" aria-label={t(TAGS[group])}>
+          <h2 className="section-title">{t(TAGS[group])}</h2>
           {operations.map((op) => (
             <Box key={op.id} title={t(op.title)} note={<><span className={`badge ${METHOD[op.method]}`}>{op.method}</span> <code className="[overflow-wrap:anywhere]">{op.path}</code></>}>
               <p><Text>{t(op.text)}</Text></p>
