@@ -1,10 +1,12 @@
 import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Changed, Done } from "@/components/dashboard/Changed";
+import { Week } from "@/components/dashboard/Week";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appointments } from "@/lib/appointments";
 import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, visibleBookings, type View } from "@/lib/bookingFilter";
+import { isDay } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { storable } from "@/lib/security/input";
 import { accessOf, canManage, requireMember } from "@/lib/session";
@@ -22,6 +24,8 @@ type Search = {
   zeit?: string;
   suche?: string;
   anzahl?: string;
+  /** Ein Tag der Woche, die zu sehen sein soll */
+  ab?: string;
   /** Gerade wurde ein Termin übergeben */
   uebergeben?: string;
   /** Kennung des Termins, der gerade eingetragen oder verschoben wurde */
@@ -36,6 +40,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const filter = readBookingFilter(params);
   const { view, host, query } = filter;
+  const week = params.zeit === "woche";
   const limit = readLimit(params.anzahl);
   const manager = canManage(membership.role);
   const changed = params.eingetragen ?? params.verschoben;
@@ -44,7 +49,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const direction = view === "vergangen" ? ("desc" as const) : ("asc" as const);
   const [found, hosts, requests, withRequests, done] = await Promise.all([
     // Wer nach einem Kunden sucht, will dessen Buchungen sehen und keine Gruppen
-    query ? db.booking.findMany({ where, include: ROW_DETAILS, orderBy: { startTime: direction }, take: limit + 1 }) : appointments(where, { direction, limit: limit + 1 }),
+    week ? [] : query ? db.booking.findMany({ where, include: ROW_DETAILS, orderBy: { startTime: direction }, take: limit + 1 }) : appointments(where, { direction, limit: limit + 1 }),
     access.onlyHost
       ? []
       : db.user.findMany({
@@ -58,21 +63,23 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   ]);
   const bookings = found.slice(0, limit);
 
+  const shown = week ? "woche" : view;
   const link = (change: Search, path = "/dashboard/bookings") => {
     const next = new URLSearchParams();
-    for (const [key, value] of Object.entries({ zeit: view, host, suche: query, ...change })) if (value) next.set(key, value);
+    for (const [key, value] of Object.entries({ zeit: shown, host, suche: query, ...change })) if (value) next.set(key, value);
     return `${path}?${next}`;
   };
-  const tab = (to: View, label: string, count = 0) => (
+  const tab = (to: typeof shown, label: string, count = 0) => (
     <WarmLink
-      href={link({ zeit: to })}
-      aria-current={view === to ? "page" : undefined}
-      className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold sm:px-4 ${view === to ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`}
+      href={link({ zeit: to, ...(to === "woche" && { suche: "" }) })}
+      aria-current={shown === to ? "page" : undefined}
+      className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold sm:px-4 ${shown === to ? "bg-surface text-ink shadow-sm" : "text-soft hover:text-ink"}`}
     >
       {label}
       {count > 0 && <span className="badge bg-warn-wash px-2 text-warn">{count}</span>}
     </WarmLink>
   );
+  const people = hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : [];
 
   return (
     <div className="space-y-6">
@@ -96,22 +103,39 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           {tab("kommend", "Kommend")}
+          {tab("woche", "Woche")}
           {(requests > 0 || withRequests > 0 || view === "anfragen") && tab("anfragen", "Anfragen", requests)}
           {tab("vergangen", "Vergangen")}
         </div>
-        <BookingFilter view={view} host={host} hosts={hosts.length > 1 ? hosts.map((h) => ({ id: h.id, name: h.name ?? h.email ?? "Ohne Namen" })) : []} query={query} />
+        {week ? (
+          people.length > 0 && <BookingFilter keep={{ zeit: "woche", ...(isDay(params.ab) && { ab: params.ab }) }} host={host} hosts={people} everyone="Ganzes Team" />
+        ) : (
+          <BookingFilter keep={{ zeit: view }} host={host} hosts={people} query={query} />
+        )}
       </div>
-
-      <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} loneHost={loneHost} />
-      {bookings.length === 0 && (
-        <p className="card text-soft">
-          {query || host ? "Dazu wurde nichts gefunden." : NOTHING[view]}
-        </p>
-      )}
-      {found.length > limit && limit < MAX_ROWS && (
-        <div className="text-center">
-          <WarmLink href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</WarmLink>
-        </div>
+      {week ? (
+        <Week
+          access={access}
+          host={access.onlyHost ?? loneHost ?? people.find((p) => p.id === host)?.id}
+          day={params.ab}
+          viewer={user}
+          manager={manager}
+          link={({ ab, host: to = host }) => link({ ab, host: to })}
+        />
+      ) : (
+        <>
+          <BookingDays bookings={bookings} timeZone={user.timeZone} onlyHost={manager ? undefined : user.id} loneHost={loneHost} />
+          {bookings.length === 0 && (
+            <p className="card text-soft">
+              {query || host ? "Dazu wurde nichts gefunden." : NOTHING[view]}
+            </p>
+          )}
+          {found.length > limit && limit < MAX_ROWS && (
+            <div className="text-center">
+              <WarmLink href={link({ anzahl: String(limit + PAGE) })} scroll={false} className="btn-secondary">Weitere anzeigen</WarmLink>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

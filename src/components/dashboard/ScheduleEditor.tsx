@@ -5,6 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Icon } from "@/components/ui/Icon";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { Select } from "@/components/ui/Select";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { useZoneOptions } from "@/components/ui/ZoneOptions";
 import type { WeeklyHours } from "@/lib/availability";
 import type { ActionState } from "@/lib/formAction";
@@ -21,6 +22,8 @@ export function ScheduleEditor({
   holidays: savedHolidays,
   maxPerDay,
   today,
+  version,
+  appointments,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   timeZone: string;
@@ -30,6 +33,10 @@ export function ScheduleEditor({
   holidays: string | null;
   maxPerDay: number | null;
   today: string;
+  /** Stand der gespeicherten Verfügbarkeit, siehe saveSchedule */
+  version?: string;
+  /** Gespeicherte Ausnahmen, in denen trotzdem noch Termine stehen */
+  appointments: { from: string; to: string; open: number; href: string }[];
 }) {
   const [weekly, setWeekly] = useState(savedWeekly);
   const [exceptions, setExceptions] = useState(savedExceptions);
@@ -43,6 +50,7 @@ export function ScheduleEditor({
     <ActionForm action={action} hideMessage className="space-y-6">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
       <input type="hidden" name="exceptions" value={JSON.stringify(exceptions)} />
+      <input type="hidden" name="version" value={version ?? ""} />
 
       <section className="card space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -79,7 +87,7 @@ export function ScheduleEditor({
           {holidays && <NextHolidays region={holidays} today={today} />}
         </div>
         {exceptions.map((e, i) => (
-          <div key={i} className="flex flex-wrap items-start gap-x-4 gap-y-3 rounded-xl bg-raised p-3">
+          <div key={i} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-raised p-3">
             <div className="flex items-center gap-2 text-sm">
               <input
                 type="date"
@@ -106,6 +114,7 @@ export function ScheduleEditor({
             <button type="button" className="btn-icon ml-auto" aria-label="Ausnahme entfernen" onClick={() => setExceptions((all) => all.filter((_, j) => j !== i))}>
               <Icon name="close" className="h-4 w-4" />
             </button>
+            {e.intervals.length === 0 && <Remaining {...appointments.find((a) => a.from === e.from && a.to === e.to)} />}
           </div>
         ))}
         <button type="button" className="btn-secondary" onClick={() => setExceptions((all) => [...all, { from: today, to: today, intervals: [] }])}>
@@ -118,6 +127,15 @@ export function ScheduleEditor({
         <SubmitButton busy="Wird gespeichert…">Verfügbarkeit speichern</SubmitButton>
       </SaveBar>
     </ActionForm>
+  );
+}
+
+function Remaining({ open, href }: { open?: number; href?: string }) {
+  if (!href) return null;
+  return (
+    <p className="basis-full text-sm">
+      Du hast in dieser Zeit noch {open === 1 ? "einen Termin" : `${open} Termine`}. <WarmLink href={href} className="link">Übergeben oder absagen</WarmLink>
+    </p>
   );
 }
 

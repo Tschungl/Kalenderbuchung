@@ -4,7 +4,7 @@
  * Reine Funktionen ohne Datenbank- oder Google-Zugriff, damit sie gut testbar sind
  * und später auch vom KI-Verhandlungs-Agenten genutzt werden können.
  */
-import { addDays } from "@/lib/calendarGrid";
+import { addDays, isoWeekday, mondayOf } from "@/lib/calendarGrid";
 import { dayInZone, instantInZone } from "@/lib/zone";
 
 export type Interval = { start: Date; end: Date };
@@ -69,12 +69,7 @@ export const MAX_BUFFER_MIN = 240;
 /** Was jetzt noch läuft oder erst kommt, hat frühestens hier begonnen. Mit dieser Grenze muss die Datenbank keine alten Termine durchsehen. */
 export const earliestStart = (now: Date) => new Date(now.getTime() - MAX_DURATION_MIN * MIN);
 
-function isoWeekday(date: string): "1" | "2" | "3" | "4" | "5" | "6" | "7" {
-  const day = new Date(`${date}T12:00:00Z`).getUTCDay(); // 0 = Sonntag
-  return String(day === 0 ? 7 : day) as "1";
-}
-
-type Span = [start: number, end: number];
+export type Span = [start: number, end: number];
 
 const toSpan = (i: Interval): Span => [i.start.getTime(), i.end.getTime()];
 
@@ -98,7 +93,7 @@ export function workingSpans(host: Pick<HostAvailabilityInput, "timeZone" | "wee
 }
 
 /** Sortiert und verschmilzt Zeiträume, die sich überlappen oder berühren, damit ein Durchlauf genügt. */
-function mergeSpans(spans: Span[]): Span[] {
+export function mergeSpans(spans: Span[]): Span[] {
   const merged: Span[] = [];
   for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
     const last = merged[merged.length - 1];
@@ -162,9 +157,6 @@ function freeChecker(windows: Span[], busy: BusyInterval[], own: Buffers) {
 
 /** Wie viele Termine höchstens pro Tag und pro Woche beginnen dürfen. Leer = beliebig viele. */
 export type Limits = { maxPerDay?: number | null; maxPerWeek?: number | null };
-
-/** Montag der Woche, in der ein Tag liegt */
-const mondayOf = (day: string) => addDays(day, 1 - Number(isoWeekday(day)));
 
 /** Volle Tage und Wochen, wenn zu diesen Zeiten (ms seit 1970) schon Termine beginnen. */
 export function fullPeriods(starts: number[], { maxPerDay, maxPerWeek }: Limits, timeZone: string): Interval[] {

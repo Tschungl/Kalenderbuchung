@@ -5,7 +5,7 @@ import { addDays, isDay } from "@/lib/calendarGrid";
 export const WEEKDAY_KEYS = ["1", "2", "3", "4", "5", "6", "7"] as const;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MAX_OVERRIDES = 400;
+export const MAX_OVERRIDES = 400;
 
 export class ScheduleError extends Error {}
 

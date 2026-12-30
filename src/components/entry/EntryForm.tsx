@@ -20,6 +20,8 @@ type Choice = { typ: string; bei: string };
 type Props = {
   types: { slug: string; title: string }[];
   choice: Choice;
+  /** Zeit aus der Adresse. Sie bleibt, wenn sich der Meeting-Typ ändert. */
+  start?: string;
   /** Zur Auswahl stehen Gastgeber nur, wenn das Team reihum drankommt */
   hosts: { id: string; name: string }[];
   /** Mit wem der Termin stattfindet, z.B. „bei dir und Ben Koch“ */
@@ -34,7 +36,7 @@ type Props = {
 };
 
 /** Termin eintragen, während der Kunde am Telefon ist oder am Tresen steht */
-export function EntryForm({ types, choice, hosts, withWhom, contact, questions, language, children }: Props) {
+export function EntryForm({ types, choice, start = "", hosts, withWhom, contact, questions, language, children }: Props) {
   // Fragt der Meeting-Typ nach einer Telefonnummer, gehört sie zu dieser Frage
   const phone = questions.find((q) => q.kind === "phone");
   const router = useRouter();
@@ -45,7 +47,7 @@ export function EntryForm({ types, choice, hosts, withWhom, contact, questions, 
     const next = { ...shown, ...change };
     startTransition(() => {
       show(next);
-      const query = new URLSearchParams(Object.entries({ ...next, kunde: contact?.id ?? "" }).filter(([, value]) => value));
+      const query = new URLSearchParams(Object.entries({ ...next, kunde: contact?.id ?? "", start }).filter(([, value]) => value));
       router.replace(`/dashboard/bookings/neu?${query}`, { scroll: false });
     });
   }
@@ -57,7 +59,7 @@ export function EntryForm({ types, choice, hosts, withWhom, contact, questions, 
         <div className={hosts.length ? "grid gap-5 sm:grid-cols-2" : ""}>
           <div>
             <label className="label" htmlFor="typ">Meeting-Typ</label>
-            <Select id="typ" name="typ" value={shown.typ} onChange={(e) => choose({ typ: e.target.value, bei: "" })}>
+            <Select id="typ" name="typ" value={shown.typ} onChange={(e) => choose({ typ: e.target.value })}>
               {types.map((t) => <option key={t.slug} value={t.slug}>{t.title}</option>)}
             </Select>
           </div>

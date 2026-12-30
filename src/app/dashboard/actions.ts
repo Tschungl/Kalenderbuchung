@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { absentPerson, blockDays, mayBlock, readChoices, releaseDays, settle, todayOf } from "@/lib/absence";
+import { readDays, report } from "@/lib/absencePlan";
 import { db } from "@/lib/db";
 import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
 import { UserError, formAction } from "@/lib/formAction";
@@ -16,7 +18,7 @@ import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
 import { setNoShow } from "@/lib/noShow";
 import { take } from "@/lib/security/rateLimit";
-import { accessOf, mayEdit, requireManager, requireMember } from "@/lib/session";
+import { accessOf, canManage, mayEdit, requireManager, requireMember } from "@/lib/session";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 
@@ -125,14 +127,17 @@ export const saveSchedule = formAction(async (formData: FormData) => {
     if (err instanceof RangeError) throw new UserError("Diese Zeitzone ist unbekannt.");
     throw err;
   }
-  await db.$transaction([
-    db.schedule.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id, timeZone, weekly, overrides, maxPerDay, holidays },
-      update: { timeZone, weekly, overrides, maxPerDay, holidays },
-    }),
-    db.user.update({ where: { id: user.id }, data: { timeZone } }),
-  ]);
+  const data = { timeZone, weekly, overrides, maxPerDay, holidays };
+  // Trägt jemand inzwischen eine Abwesenheit ein, soll ein altes Fenster sie nicht wieder löschen
+  const version = String(formData.get("version") ?? "");
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.schedule.updateMany({ where: { userId: user.id, ...(version && { updatedAt: new Date(version) }) }, data });
+    if (!count) {
+      if (await tx.schedule.count({ where: { userId: user.id } })) throw new UserError("Deine Verfügbarkeit wurde inzwischen an anderer Stelle geändert. Lade die Seite bitte neu.");
+      await tx.schedule.create({ data: { userId: user.id, ...data } });
+    }
+    await tx.user.update({ where: { id: user.id }, data: { timeZone } });
+  });
   revalidatePath("/dashboard/availability");
   return "Verfügbarkeit gespeichert";
 });
@@ -231,4 +236,46 @@ export const saveNotifications = formAction(async (formData: FormData) => {
   const { user } = await requireMember();
   await db.user.update({ where: { id: user.id }, data: { notifyBookings: formData.get("notifyBookings") === "on" } });
   revalidatePath("/dashboard/availability");
+});
+
+/** Wer wann nicht da ist, wenn die angemeldete Person das regeln darf */
+async function absenceFrom(formData: FormData) {
+  const { org, user, membership } = await requireMember();
+  const person = await absentPerson({ organizationId: org.id, userId: user.id, manager: canManage(membership.role) }, String(formData.get("person") ?? ""));
+  if (!person) throw new UserError("Dafür fehlt dir die Berechtigung.");
+  const days = readDays(formData.get("von"), formData.get("bis"), todayOf(person));
+  if (!days) throw new UserError("Bitte wähle einen Zeitraum ab heute, höchstens ein Jahr.");
+  const checkDays = () => {
+    if (!mayBlock(person, user.id)) throw new UserError("Diese Zeiten kann nur die Person selbst ändern, unter Verfügbarkeit.");
+  };
+  return { org, user, person, days, checkDays };
+}
+
+/** Urlaub oder Krankheit: sperrt auf Wunsch neue Buchungen und übergibt oder sagt ab, was gewählt wurde */
+export const saveAbsence = formAction(async (formData: FormData) => {
+  const { org, user, person, days, checkDays } = await absenceFrom(formData);
+  const blocked = formData.get("sperren") === "on";
+  const choices = readChoices(formData);
+  if (!blocked && !choices.length) throw new UserError("Wähle aus, was mit den Terminen passieren soll.");
+  // Zuerst, damit währenddessen nichts Neues dazukommt
+  if (blocked) {
+    checkDays();
+    await blockDays(person, days);
+  }
+  const text = (name: string) => String(formData.get(name) ?? "").trim().slice(0, 500);
+  const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
+  const outcome = await settle(org.id, person, choices, { by, note: text("note"), reason: text("reason"), timeZone: user.timeZone });
+  revalidatePath("/dashboard", "layout");
+  const message = report({ blocked, ...outcome });
+  if (outcome.failed.length) throw new UserError(message);
+  return message;
+});
+
+/** Doch da: In dieser Zeit gelten wieder die Wochenzeiten. Übergebene Termine bleiben, wo sie sind. */
+export const endAbsence = formAction(async (formData: FormData) => {
+  const { person, days, checkDays } = await absenceFrom(formData);
+  checkDays();
+  await releaseDays(person, days);
+  revalidatePath("/dashboard", "layout");
+  return "Neue Buchungen sind wieder möglich.";
 });

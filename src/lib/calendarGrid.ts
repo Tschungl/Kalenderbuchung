@@ -21,6 +21,18 @@ export function addDays(day: string, count: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** "1" = Montag bis "7" = Sonntag */
+export const isoWeekday = (day: string) => String(utcNoon(day).getUTCDay() || 7) as "1" | "2" | "3" | "4" | "5" | "6" | "7";
+
+/** Montag der Woche, in der ein Tag liegt */
+export const mondayOf = (day: string) => addDays(day, 1 - Number(isoWeekday(day)));
+
+/** Kalenderwoche nach ISO 8601: Woche 1 ist die mit dem ersten Donnerstag des Jahres */
+export function weekNumber(day: string): number {
+  const thursday = addDays(mondayOf(day), 3);
+  return Math.floor((utcNoon(thursday).getTime() - utcNoon(`${thursday.slice(0, 4)}-01-01`).getTime()) / DAY_MS / 7) + 1;
+}
+
 export function addMonths(month: string, count: number): string {
   const d = utcNoon(`${month}-01`);
   d.setUTCMonth(d.getUTCMonth() + count);
@@ -71,3 +83,6 @@ export const formatDay = (day: string, locale: Locale = "de-DE") => {
 /** „12.–24. Januar“, über den Jahreswechsel mit Jahreszahlen */
 export const formatPeriod = (from: string, until: string) =>
   dateFormat("de-DE", { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(utcNoon(from), utcNoon(until));
+
+/** „Mo“ */
+export const shortWeekday = (day: string) => dateFormat("de-DE", { weekday: "short", timeZone: "UTC" }).format(utcNoon(day));

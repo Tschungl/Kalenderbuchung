@@ -194,7 +194,7 @@ export async function occupancy(
 }
 
 /** Arbeitszeiten einer Person samt Feiertagen und eigenen Ausnahmen */
-export function workingHours({ schedule, timeZone }: Host["user"], from: Date, to: Date) {
+export function workingHours({ schedule, timeZone }: Pick<Host["user"], "schedule" | "timeZone">, from: Date, to: Date) {
   return {
     timeZone: schedule?.timeZone ?? timeZone,
     weekly: (schedule?.weekly ?? {}) as WeeklyHours,
