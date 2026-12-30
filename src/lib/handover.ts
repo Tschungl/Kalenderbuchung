@@ -5,6 +5,7 @@ import { fitsSchedule, mergeSpans, type Interval } from "@/lib/availability";
 import { bookingsSharing, cleanupJobs, enterInCalendar, giveBackTurn, mailJobsForAll, reassignedEvent, seatsJob, takeTurn, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy, getBusyCached } from "@/lib/busyCache";
+import { NOT_DECLINED } from "@/lib/calendarSync";
 import { getBusy } from "@/lib/calendar";
 import { connectionOf, providerOf, targetOf } from "@/lib/calendarAccounts";
 import { addMonths } from "@/lib/calendarGrid";
@@ -169,7 +170,7 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   try {
     const before = await takenIn(db, booking);
     entry = await enterInCalendar(taken, { linkNeeded: !!booking.meetingUrl });
-    const change = { ...entry, hostId: person.id, hostWished: false, coHostIds: [], calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: null };
+    const change = { ...entry, hostId: person.id, hostWished: false, coHostIds: [], ...NOT_DECLINED, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: null };
     Object.assign(taken, change);
     const newVideoLink = !!taken.meetingUrl && taken.meetingUrl !== booking.meetingUrl;
     jobIds = await db.$transaction(async (tx) => {

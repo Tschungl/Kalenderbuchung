@@ -250,6 +250,7 @@ Gastgeber dürfen gebuchte Termine auch direkt in ihrem Kalender verschieben ode
 
 - **Verschoben:** Hat sich fünf Minuten lang nichts mehr geändert, gilt die neue Zeit. Kunde, Gäste und Gastgeber bekommen eine Mail, und erinnert wird an die neue Zeit.
 - **Gelöscht:** Abgesagt wird nie von selbst, es kann ja ein Versehen gewesen sein. Der Gastgeber bekommt eine Mail und entscheidet im Dashboard: absagen, wieder eintragen oder ohne Eintrag stattfinden lassen. Bis dahin gehen keine Erinnerungen raus.
+- **Vom Kunden abgesagt:** Lehnt der Kunde die Einladung in seinem eigenen Google- oder Outlook-Kalender ab, bekommt der Gastgeber ebenfalls eine Mail und entscheidet: absagen oder trotzdem stattfinden lassen. Auch hier gehen bis dahin keine Erinnerungen raus. Absagen von Gästen zählen nicht, und bei Gruppenterminen gibt es keine Einladung, die sich ablehnen ließe.
 
 Bei Terminen mit mehreren Gastgebern zählt der Kalender des Hauptgastgebers, denn dort steht der Termin.
 
@@ -303,7 +304,7 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
 | `src/lib/calendar.ts` | Kalender-Schicht: führt alle Konten einer Person zusammen, Google und Outlook |
 | `src/lib/calendarAccounts.ts`, `src/lib/calendarSettings.ts` | Welches Konto wofür zählt, Konten verbinden, auswählen und trennen |
-| `src/lib/calendarSync.ts` | Übernimmt, was Gastgeber direkt im Kalender verschieben oder löschen |
+| `src/lib/calendarSync.ts` | Übernimmt, was Gastgeber direkt im Kalender verschieben oder löschen, und bemerkt Absagen von Kunden |
 | `src/lib/calendarHealth.ts`, `src/lib/calendarCheck.ts` | Merkt sich nicht mehr lesbare Kalender und schreibt der Person |
 | `src/lib/holidays.ts` | Gesetzliche Feiertage |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |

@@ -670,7 +670,8 @@ html:has(.save-bar) {
   background-color: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface));
 }
 .week-chip[data-state="angefragt"],
-.week-chip[data-state="geloescht"] {
+.week-chip[data-state="geloescht"],
+.week-chip[data-state="abgelehnt"] {
   border: 1px dashed var(--color-warn);
   border-left-width: 3px;
   background-color: var(--color-warn-wash);
@@ -771,7 +772,8 @@ html:has(.save-bar) {
     display: inline;
   }
   .week-plan .week-entry[data-state="angefragt"],
-  .week-plan .week-entry[data-state="geloescht"] {
+  .week-plan .week-entry[data-state="geloescht"],
+  .week-plan .week-entry[data-state="abgelehnt"] {
     border: 1px dashed var(--color-warn);
     border-left-width: 3px;
     background-color: var(--color-warn-wash);

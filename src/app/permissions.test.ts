@@ -60,7 +60,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
         include: { attendees: true },
       });
     };
-    const [cancelled, moved, handedOver, restored, kept] = [await book(type.id), await book(type.id), await book(type.id), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" }), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" })];
+    const [cancelled, moved, handedOver, restored, kept, declined] = [await book(type.id), await book(type.id), await book(type.id), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" }), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" }), await book(type.id, { calendarDeclinedAt: new Date(), googleEventId: "da" })];
     const absent = await book(type.id);
     const [weekly] = [await book(type.id, { seriesId: `serie-${org.slug}` }), await book(type.id, { seriesId: `serie-${org.slug}` })];
     const [past, session, request] = [await book(type.id, {}, -3), await book(course.id, { groupId: `gruppe-${org.slug}` }), await book(type.id, { status: "PENDING", approvalToken: `geheim-${org.slug}` })];
@@ -105,6 +105,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
       handedOver: form({ id: handedOver.id }),
       restored: form({ id: restored.id }),
       kept: form({ id: kept.id }),
+      declined: form({ id: declined.id }),
       past: form({ id: past.id }),
       session: form({ id: session.groupId!, start: inDays(7, "15:00").toISOString() }),
       job: form({ id: String(job.id), step: "drop" }),
@@ -183,7 +184,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     Object.assign(signedIn, { id: victim.hosts[0].id, org: victim.org.id });
     /** Diese passen nur zu einem bestimmten Termin. Alle anderen Aktionen probieren wieder alles durch. */
     const formFor: Record<string, string> = {
-      cancelBookingFromDashboard: "cancelled", cancelSeriesFromDashboard: "series", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept",
+      cancelBookingFromDashboard: "cancelled", cancelSeriesFromDashboard: "series", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept", keepDeclinedBooking: "declined",
       markNoShow: "past", enterBookingFromDashboard: "entered", settleJob: "job", saveAbsence: "absence", endAbsence: "absence",
     };
     /** Hinterlassen nichts in den Daten der Organisation, es zählt die Rückmeldung */

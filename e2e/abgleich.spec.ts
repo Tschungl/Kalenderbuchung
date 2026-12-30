@@ -56,6 +56,38 @@ test("im Kalender gelöscht: Der Gastgeber entscheidet, was gilt", async ({ page
   expect(await world.mails(cem.email)).toHaveLength(1);
 });
 
+test("vom Kunden im Kalender abgesagt: Der Gastgeber entscheidet, was gilt", async ({ page, world }) => {
+  const { slug } = await world.eventType({ title: "Beratung" });
+  const [host] = world.hosts;
+  const anton = await world.book(page, slug, "Anton", inDays(9, "09:00"));
+  const berta = await world.book(page, slug, "Berta", inDays(10, "09:00"));
+  for (const { booking, email } of [anton, berta]) await world.declineInCalendar(host, booking.googleEventId!, email);
+  await world.syncCalendars();
+  // Von selbst abgesagt wird nichts
+  for (const { email } of [anton, berta]) expect(await world.mails(email)).toHaveLength(1);
+
+  await world.signIn(page);
+  await page.goto("/dashboard");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Vom Kunden im Kalender abgesagt" }) });
+  await expect(section.getByText("Anton hat im eigenen Kalender abgesagt")).toBeVisible();
+  await expect(section.getByText("Berta hat im eigenen Kalender abgesagt")).toBeVisible();
+
+  await section.getByRole("button", { name: "Termin absagen" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Termin absagen" }).click();
+  await expect(section.getByText("Anton hat im eigenen Kalender abgesagt")).toHaveCount(0);
+  await world.mails(anton.email, 2);
+  expect(await world.calendar(host)).toEqual([expect.objectContaining({ summary: "Beratung: Berta" })]);
+
+  await page.goto(`/dashboard/bookings/${berta.booking.id}`);
+  await page.getByRole("button", { name: "Findet trotzdem statt" }).click();
+  await expect(page.getByText("vom Kunden im Kalender abgesagt")).toHaveCount(0);
+  await world.syncCalendars();
+  await page.goto("/dashboard");
+  await expect(page.getByText("Berta", { exact: true })).toBeVisible();
+  await expect(section).toHaveCount(0);
+  expect(await world.mails(berta.email)).toHaveLength(1);
+});
+
 test("auch bei Outlook fallen Änderungen auf", async ({ page, world }) => {
   const { slug } = await world.eventType({ title: "Beratung" });
   const outlook = { sub: `outlook-${world.org.slug}`, email: world.address("outlook"), name: "Outlook" };
@@ -72,9 +104,12 @@ test("auch bei Outlook fallen Änderungen auf", async ({ page, world }) => {
   expect(moved.booking.calendarProvider).toBe("microsoft");
   await world.changeCalendar(outlook.sub, moved.booking.googleEventId!, inDays(10, "13:30"));
   await world.changeCalendar(outlook.sub, gone.booking.googleEventId!);
+  const declined = await world.book(page, slug, "Ole", inDays(10, "09:00"));
+  await world.declineInCalendar(outlook.sub, declined.booking.googleEventId!, declined.email);
   await world.syncCalendars();
   expect((await world.mails(moved.email, 2)).at(-1)).toContain("Der Termin ist verschoben");
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Steht nicht mehr in deinem Kalender" })).toBeVisible();
   await expect(page.getByText("im Kalender gelöscht").first()).toBeVisible();
+  await expect(page.getByText("Ole hat im eigenen Kalender abgesagt")).toBeVisible();
 });

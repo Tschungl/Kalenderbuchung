@@ -235,15 +235,23 @@ export async function updateGoogleEvent(account: Account, calendarId: string, ev
 }
 
 /** Wann ein Termin gerade im Kalender steht. Ganztägige haben keine Uhrzeit. */
-export type EventTime = { start: Date | null; end: Date | null; changedAt: Date | null };
+export type EventTime = {
+  start: Date | null;
+  end: Date | null;
+  changedAt: Date | null;
+  /** Adressen der Eingeladenen, die in ihrem eigenen Kalender abgesagt haben */
+  declined?: string[];
+};
 
 /** Sieht nach, wann ein Termin im Kalender steht. `null`: Er wurde dort gelöscht. */
 export async function findGoogleEvent(account: Account, calendarId: string, eventId: string): Promise<EventTime | null> {
   const client = clientFor(account);
   const date = (value?: string | null) => (value ? new Date(value) : null);
   try {
-    const { status, start, end, updated } = await request(() => client.events.get({ calendarId, eventId, fields: "status,start,end,updated" }, OPTIONS));
-    return status === "cancelled" ? null : { start: date(start?.dateTime), end: date(end?.dateTime), changedAt: date(updated) };
+    const { status, start, end, updated, attendees = [] } = await request(() => client.events.get({ calendarId, eventId, fields: "status,start,end,updated,attendees(email,responseStatus)" }, OPTIONS));
+    if (status === "cancelled") return null;
+    const declined = attendees.flatMap((a) => (a.email && a.responseStatus === "declined" ? [a.email] : []));
+    return { start: date(start?.dateTime), end: date(end?.dateTime), changedAt: date(updated), declined };
   } catch (err) {
     if (![404, 410].includes(statusOf(err) ?? 0)) throw err;
   }

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { History } from "@/components/dashboard/ActivityList";
 import { BookingActions, CustomerFacts, Detail, StatusBadges, readBooking } from "@/components/dashboard/BookingRow";
+import { DeclinedEntry } from "@/components/dashboard/DeclinedEntry";
 import { GoneEntry } from "@/components/dashboard/GoneEntry";
 import { SeriesCard } from "@/components/dashboard/SeriesCard";
 import { RequestAnswer } from "@/components/RequestAnswer";
@@ -42,7 +43,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   ]);
   const editable = mayEdit(booking, user.id, membership.role);
   const info = readBooking(booking, { timeZone, editable });
-  const { customer, name, pending, over, upcoming, changeable, gone, label, customerPath } = info;
+  const { customer, name, pending, over, upcoming, changeable, gone, declined, label, customerPath } = info;
   const day = dayInZone(startTime.getTime(), timeZone);
   const hosts = [booking.host, ...coHosts].map((h) => h.name ?? h.email).join(", ");
   const other = (b: { id: string; startTime: Date }) => <WarmLink href={bookingPath(b.id)} className="link">{formatDateTime(b.startTime, timeZone)}</WarmLink>;
@@ -98,6 +99,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
         </div>
         {pending && changeable && <RequestAnswer request={booking} customer={name} timeZone={timeZone} />}
         {gone && changeable && <GoneEntry id={booking.id} label={label} who={name} />}
+        {declined && changeable && <DeclinedEntry id={booking.id} label={label} who={name} />}
         <dl className="grid gap-x-8 gap-y-4 border-t border-line pt-5 [overflow-wrap:anywhere] sm:grid-cols-2">
           {after && <Detail label={after.status === "PENDING" ? "Andere Zeit angefragt" : "Verschoben auf"}>{other(after)}</Detail>}
           {before && <Detail label={pending ? "Gilt bis zur Zusage" : "Verschoben, vorher"}>{other(before)}</Detail>}

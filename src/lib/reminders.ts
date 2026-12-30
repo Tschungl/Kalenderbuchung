@@ -54,6 +54,7 @@ export async function sendDueReminders({ organizationId, now = new Date() }: Opt
       reminders: { none: { offsetMin } },
       // Ob der Termin noch stattfindet, muss erst der Gastgeber klären
       calendarGoneAt: null,
+      calendarDeclinedAt: null,
     } satisfies Prisma.BookingWhereInput;
     const ids = (await db.booking.findMany({ where: due, select: { id: true } })).map((b) => b.id);
     if (!ids.length) continue;
@@ -80,7 +81,7 @@ export async function sendDueReminders({ organizationId, now = new Date() }: Opt
 
 /**
  * Verschickt die Nachrichten nach dem Termin, die fällig sind. Keine bekommt, wer nicht erschienen ist, wessen
- * Termin im Kalender gelöscht wurde oder wer nicht zugestimmt hat, wenn der Meeting-Typ danach fragt.
+ * Termin im Kalender gelöscht oder vom Kunden dort abgesagt wurde oder wer nicht zugestimmt hat, wenn der Meeting-Typ danach fragt.
  */
 export async function sendFollowUps({ organizationId, now = new Date() }: Options = {}) {
   const types = await db.eventType.findMany({
@@ -104,6 +105,7 @@ export async function sendFollowUps({ organizationId, now = new Date() }: Option
       followUpSentAt: null,
       noShowAt: null,
       calendarGoneAt: null,
+      calendarDeclinedAt: null,
       anonymizedAt: null,
       attendees: { some: { isGuest: false, email: { not: null } } },
     };

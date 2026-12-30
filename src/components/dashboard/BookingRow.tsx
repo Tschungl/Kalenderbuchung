@@ -15,12 +15,13 @@ import { seatsText } from "@/lib/seats";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
+import { DeclinedEntry } from "./DeclinedEntry";
 import { GoneEntry } from "./GoneEntry";
 
 type RowBooking = Pick<
   Booking,
   | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt" | "groupId" | "seriesId"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "calendarDeclinedAt" | "coHostIds" | "noShowAt" | "groupId" | "seriesId"
 > & {
   /** Siehe Appointment: Die Zeile steht für einen ganzen Gruppentermin mit so vielen belegten Plätzen */
   taken?: number;
@@ -136,6 +137,8 @@ export function readBooking(b: RowBooking, { timeZone, editable }: { timeZone: s
     /** Lässt sich als nicht erschienen vermerken */
     missable: !!editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt,
     gone: upcoming && b.calendarGoneAt !== null,
+    /** Der Kunde hat in seinem eigenen Kalender abgesagt. Fehlt der Termin auch beim Gastgeber, geht das vor. */
+    declined: upcoming && b.calendarDeclinedAt !== null && b.calendarGoneAt === null,
     label: `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`,
     customerPath: customer && `/dashboard/kunden/${customer.id}`,
   };
@@ -143,11 +146,12 @@ export function readBooking(b: RowBooking, { timeZone, editable }: { timeZone: s
 type ReadBooking = ReturnType<typeof readBooking>;
 
 /** Wie es um den Termin steht, wenn er nicht einfach gebucht ist */
-export function StatusBadges({ booking: b, info: { pending, gone } }: { booking: RowBooking; info: ReadBooking }) {
+export function StatusBadges({ booking: b, info: { pending, gone, declined } }: { booking: RowBooking; info: ReadBooking }) {
   return (
     <>
       {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
       {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
+      {declined && <span className="badge ml-2 bg-warn-wash text-warn">vom Kunden im Kalender abgesagt</span>}
     </>
   );
 }
@@ -204,7 +208,7 @@ function gist(b: RowBooking, { over, answers }: ReadBooking) {
 /** Die Buchung eines Kunden, auch wenn sie zu einem Gruppentermin gehört */
 function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGroup, loneHost }: RowProps) {
   const info = readBooking(b, { timeZone, editable });
-  const { customer, name, guests, answers, pending, over, changeable, gone, label, customerPath } = info;
+  const { customer, name, guests, answers, pending, over, changeable, gone, declined, label, customerPath } = info;
   const told = !!(b.notes || answers.length || b.language !== "DE" || b.enteredBy || (over && b.cancelReason));
   const about = details && !oneGroup && gist(b, info);
   return (
@@ -252,6 +256,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
               {b.groupId ? <GoneEntry id={b.groupId} label={`${b.eventType.title} am ${formatDateTime(b.startTime, timeZone)}`} who="Die Teilnehmer" scope="group" /> : <GoneEntry id={b.id} label={label} who={name} />}
             </div>
           )}
+          {declined && details && changeable && <div className="mt-3"><DeclinedEntry id={b.id} label={label} who={name} /></div>}
         </div>
         {details && !oneGroup && !oneCustomer && (
           <p className="w-60 shrink-0 text-sm text-muted max-lg:hidden">

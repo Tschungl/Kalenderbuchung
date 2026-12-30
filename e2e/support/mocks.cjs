@@ -71,6 +71,9 @@ function changeEvent(token, id, start) {
   Object.assign(event, { startsAt, endsAt: startsAt + event.endsAt - event.startsAt, changedAt: Date.now() - HOUR });
 }
 
+/** Der Eingeladene sagt in seinem eigenen Kalender ab */
+const declineEvent = (token, id, email) => Object.assign(eventsOf(token).get(id), { declined: [email] });
+
 async function googleApi({ url, method, token, body }) {
   const { pathname, searchParams } = new URL(url);
   if (pathname.endsWith("/calendarList")) {
@@ -99,7 +102,7 @@ async function googleApi({ url, method, token, body }) {
   if (eventId && method === "GET") {
     const event = eventsOf(token).get(eventId);
     // Gelöschte Termine liegen bei Google im Papierkorb
-    return json(event ? { status: "confirmed", start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, updated: iso(event.changedAt) } : { status: "cancelled" });
+    return json(event ? { status: "confirmed", start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, updated: iso(event.changedAt), attendees: (event.declined ?? []).map((email) => ({ email, responseStatus: "declined" })) } : { status: "cancelled" });
   }
   if (eventId && method === "PATCH") {
     const event = updateEvent(token, eventId, body);
@@ -137,7 +140,7 @@ async function outlookApi(url, init) {
   if (/\/events\/[^/]+$/.test(path) && method === "GET") {
     const event = eventsOf(token).get(path.split("/").pop());
     if (!event) return json({ error: { code: "ErrorItemNotFound" } }, 404);
-    return json({ start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, lastModifiedDateTime: iso(event.changedAt) });
+    return json({ start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, lastModifiedDateTime: iso(event.changedAt), attendees: (event.declined ?? []).map((address) => ({ emailAddress: { address }, status: { response: "declined" } })) });
   }
   if (path === "/calendar" || /^\/calendars\/[^/]+$/.test(path)) return json({ id: calendar });
   if (path.endsWith("/cancel")) {
@@ -335,6 +338,7 @@ http
     let answer;
     if (pathname === "/_test/mails") answer = json(mails.filter((m) => m.to.includes(searchParams.get("an")?.toLowerCase())).map((m) => m.text));
     else if (pathname === "/_test/termine") answer = json([...eventsOf(searchParams.get("zugang")).values()]);
+    else if (pathname === "/_test/absagen") answer = json(declineEvent(searchParams.get("zugang"), searchParams.get("termin"), searchParams.get("email")));
     else if (pathname === "/_test/aendern") answer = json(changeEvent(searchParams.get("zugang"), searchParams.get("termin"), searchParams.get("beginn")) ?? null);
     else {
       const text = Buffer.concat(chunks).toString();
