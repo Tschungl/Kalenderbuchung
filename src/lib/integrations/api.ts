@@ -11,11 +11,11 @@ type Org = NonNullable<Awaited<ReturnType<typeof authenticateApiKey>>>["org"];
 export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C) => {
     const access = await authenticateApiKey(req);
-    if (!access) {
+    if (!access || access.expired) {
       const blocked = limited(req, "denied");
       if (blocked) return blocked;
       return NextResponse.json(
-        { error: "Ungültiger oder fehlender API-Schlüssel (Authorization: Bearer kb_...)" },
+        { error: access ? "Dieser API-Schlüssel ist abgelaufen" : "Ungültiger oder fehlender API-Schlüssel (Authorization: Bearer kb_...)" },
         { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
       );
     }

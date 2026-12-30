@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { appUrl } from "@/lib/appUrl";
 import { canManage, requireMember } from "@/lib/session";
+import { KEY_LIFETIMES, isExpired } from "@/lib/integrations/apiKeys";
 import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABEL } from "@/lib/integrations/webhooks";
+import { formatDate } from "@/lib/mail";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Section } from "@/components/ui/Section";
@@ -164,7 +166,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                       <span className="font-medium [overflow-wrap:anywhere]">{k.name}</span>
                       <code className="text-muted">{k.prefix}…</code>
                       {k.readOnly && <span className="badge bg-raised text-soft">nur lesen</span>}
-                      <span className="text-xs text-muted">{k.lastUsedAt ? `zuletzt genutzt ${dt.format(k.lastUsedAt)}` : "noch nie genutzt"}</span>
+                      {isExpired(k) && <span className="badge bg-bad-wash text-bad">abgelaufen</span>}
+                      <span className="text-xs text-muted">
+                        {k.lastUsedAt ? `zuletzt genutzt ${dt.format(k.lastUsedAt)}` : "noch nie genutzt"}
+                        {k.expiresAt && ` · ${isExpired(k) ? "galt" : "gilt"} bis ${formatDate(k.expiresAt, user.timeZone)}`}
+                      </span>
                     </span>
                     <ConfirmButton
                       action={deleteApiKey.bind(null, k.id)}
@@ -178,7 +184,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
                 ))}
               </ul>
             )}
-            <ApiKeyForm />
+            <ApiKeyForm lifetimes={KEY_LIFETIMES} />
           </Section>
         </>
       )}

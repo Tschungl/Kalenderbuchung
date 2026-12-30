@@ -121,7 +121,7 @@ export function jsonSchema(shape: z.ZodType, { link = false } = {}): JsonSchema 
 const json = (schema: unknown) => ({ content: { "application/json": { schema } } });
 const PROBLEMS = {
   400: "Etwas stimmt an den Angaben nicht, `error` sagt was.",
-  401: "Der Schlüssel fehlt oder gilt nicht.",
+  401: "Der Schlüssel fehlt, gilt nicht oder ist abgelaufen.",
   403: "Der Schlüssel darf nur lesen.",
   404: "Das gibt es nicht, oder es gehört einer anderen Organisation.",
   409: "Das geht gerade nicht, zum Beispiel weil die Zeit inzwischen vergeben ist.",

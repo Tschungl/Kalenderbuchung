@@ -2,10 +2,12 @@
 
 import { useActionState } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { createApiKey, type NewKeyState } from "./actions";
 
-export function ApiKeyForm() {
+/** `lifetimes`: Tage und wie sie heißen, siehe KEY_LIFETIMES */
+export function ApiKeyForm({ lifetimes }: { lifetimes: Record<string, string> }) {
   const [state, action, pending] = useActionState<NewKeyState, FormData>(createApiKey, {});
   return (
     <div className="space-y-3">
@@ -15,8 +17,16 @@ export function ApiKeyForm() {
             <label className="label" htmlFor="keyName">Neuer Schlüssel</label>
             <input className="input" id="keyName" name="name" placeholder="z.B. CRM-Anbindung" maxLength={80} required />
           </div>
+          <div>
+            <label className="label" htmlFor="keyDays">Gilt</label>
+            <Select id="keyDays" name="days" className="w-40">
+              <option value="">unbegrenzt</option>
+              {Object.entries(lifetimes).map(([days, label]) => <option key={days} value={days}>{label}</option>)}
+            </Select>
+          </div>
           <button className="btn-secondary" disabled={pending}>{pending ? "Wird erzeugt…" : "Erzeugen"}</button>
         </div>
+        <p className="hint">Läuft ein Schlüssel ab, bekommst du eine Woche vorher eine Mail.</p>
         <Switch name="readOnly" label="Darf nur lesen" hint="Für Auswertungen und Anzeigen. Damit lässt sich nichts buchen, ändern oder absagen." />
       </form>
       {state.error && <p role="alert" className="text-sm text-bad">{state.error}</p>}

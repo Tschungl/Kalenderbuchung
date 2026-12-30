@@ -11,6 +11,11 @@ export function generateApiKey() {
   return { key, prefix: key.slice(0, 9), hash: hashKey(key) };
 }
 
+/** Wie viele Tage ein Schlüssel gelten kann. Ohne Angabe gilt er, bis ihn jemand widerruft. */
+export const KEY_LIFETIMES = { "30": "30 Tage", "90": "90 Tage", "365": "1 Jahr" };
+
+export const isExpired = (key: { expiresAt: Date | null }, now = Date.now()) => !!key.expiresAt && key.expiresAt.getTime() <= now;
+
 /** Prüft "Authorization: Bearer kb_..." und liefert die Organisation und was der Schlüssel darf, oder null. */
 export async function authenticateApiKey(req: Request) {
   const header = req.headers.get("authorization") ?? "";
@@ -18,9 +23,10 @@ export async function authenticateApiKey(req: Request) {
   if (!match) return null;
   const apiKey = await db.apiKey.findUnique({ where: { hash: hashKey(match[1]) }, include: { organization: true } });
   if (!apiKey) return null;
+  if (isExpired(apiKey)) return { org: apiKey.organization, readOnly: apiKey.readOnly, expired: true };
   // lastUsedAt höchstens minütlich schreiben
   if (!apiKey.lastUsedAt || Date.now() - apiKey.lastUsedAt.getTime() > 60_000) {
     await db.apiKey.update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
   }
-  return { org: apiKey.organization, readOnly: apiKey.readOnly };
+  return { org: apiKey.organization, readOnly: apiKey.readOnly, expired: false };
 }

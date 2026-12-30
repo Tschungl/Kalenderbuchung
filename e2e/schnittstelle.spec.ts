@@ -45,6 +45,25 @@ test("Ein Schlüssel zum Lesen zeigt Buchungen, kann aber keine anlegen", async 
   expect(await db.booking.count({ where: { organizationId: world.org.id } })).toBe(0);
 });
 
+test("Ein Schlüssel läuft nach der gewählten Zeit ab", async ({ page, world }) => {
+  await world.signIn(page);
+  await page.goto("/dashboard/integrationen");
+  await page.getByLabel("Neuer Schlüssel").fill("Praktikum");
+  await page.getByLabel("Gilt", { exact: true }).selectOption("90 Tage");
+  await page.getByRole("button", { name: "Erzeugen" }).click();
+  const key = (await page.getByText(/^kb_[\w-]{20,}$/).textContent())!;
+  const entry = page.getByRole("listitem").filter({ hasText: "Praktikum" });
+  await expect(entry).toContainText("gilt bis");
+  await page.goto("/dashboard/integrationen/schnittstelle");
+  expect((await run(page, "Buchungen lesen", key)).data).toEqual([]);
+
+  await db.apiKey.updateMany({ where: { organizationId: world.org.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  await page.goto("/dashboard/integrationen");
+  await expect(entry).toContainText("abgelaufen");
+  await page.goto("/dashboard/integrationen/schnittstelle");
+  expect((await run(page, "Buchungen lesen", key)).error).toBe("Dieser API-Schlüssel ist abgelaufen");
+});
+
 test("Mitglieder lesen die Anleitung, die Beschreibung für Programme braucht keinen Schlüssel", async ({ page, world }) => {
   await world.signIn(page, world.hosts[1]);
   await page.goto("/dashboard/integrationen/schnittstelle");

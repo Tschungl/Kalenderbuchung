@@ -271,7 +271,7 @@ Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-
 
 ## REST-API und Webhooks
 
-Eigene Programme können Meeting-Typen und freie Zeiten lesen, Termine buchen, verschieben, absagen und im Team übergeben, Anfragen beantworten und nicht erschienene Kunden vermerken. Schlüssel gibt es im Dashboard unter „Integrationen“, auf Wunsch auch solche, die nur lesen dürfen.
+Eigene Programme können Meeting-Typen und freie Zeiten lesen, Termine buchen, verschieben, absagen und im Team übergeben, Anfragen beantworten und nicht erschienene Kunden vermerken. Schlüssel gibt es im Dashboard unter „Integrationen“, auf Wunsch auch solche, die nur lesen dürfen oder nach 30 Tagen, 90 Tagen oder einem Jahr ablaufen. Eine Woche vorher kommt eine Mail.
 
 - **Zum Lesen:** Dort führt ein Link zur Anleitung mit allen Aufrufen, Feldern und fertigen Befehlen, die auch n8n über „Import cURL“ versteht.
 - **Für Programme:** `/api/v1/openapi.json` beschreibt dasselbe als OpenAPI 3.1, zum Beispiel für Postman oder zum Erzeugen von Code.

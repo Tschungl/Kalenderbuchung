@@ -6,12 +6,14 @@ const hasDb = !!process.env.DATABASE_URL;
 const work = vi.hoisted(() => ({
   checkCalendars: vi.fn(async () => {}),
   keepZoomConnected: vi.fn(async () => {}),
+  warnAboutKeys: vi.fn(async () => {}),
   sendDueReminders: vi.fn(async () => 2),
   runDueJobs: vi.fn(async () => 3),
   none: async () => 0,
 }));
 vi.mock("@/lib/calendarCheck", () => ({ checkCalendars: work.checkCalendars, reportBrokenCalendars: work.none }));
 vi.mock("@/lib/calendarSync", () => ({ askAboutGone: work.none, syncCalendars: work.none }));
+vi.mock("@/lib/integrations/keyExpiry", () => ({ warnAboutKeys: work.warnAboutKeys }));
 vi.mock("@/lib/jobs", () => ({ runDueJobs: work.runDueJobs }));
 vi.mock("@/lib/reminders", () => ({ sendDueReminders: work.sendDueReminders, sendFollowUps: work.none }));
 vi.mock("@/lib/requests", () => ({ settleRequests: work.none }));
@@ -24,6 +26,7 @@ describe("Minutentakt", () => {
     work.checkCalendars.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
     expect(await runBackgroundWork()).toMatchObject({ sent: 2, retried: 3 });
     expect(work.checkCalendars).toHaveBeenCalledOnce();
+    expect(work.warnAboutKeys).toHaveBeenCalledOnce();
     expect(work.keepZoomConnected).not.toHaveBeenCalled();
 
     // Die nächste Minute wartet auch nicht und fragt nicht noch einmal

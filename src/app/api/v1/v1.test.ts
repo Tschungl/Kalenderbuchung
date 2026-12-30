@@ -71,6 +71,16 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     }
   });
 
+  it("sagt bei einem abgelaufenen Schlüssel, woran es liegt", async () => {
+    const old = generateApiKey();
+    await db.apiKey.create({ data: { organizationId: f.org.id, name: "Alt", prefix: old.prefix, hash: old.hash, expiresAt: new Date(Date.now() - 1000) } });
+    const own = key;
+    key = old.key;
+    const answer = await list.GET(req("bookings"), undefined);
+    key = own;
+    expect([answer.status, await answer.json()]).toEqual([401, { error: "Dieser API-Schlüssel ist abgelaufen" }]);
+  });
+
   it("lässt mit einem Schlüssel zum Lesen alles abfragen, aber nichts ändern", async () => {
     const reader = generateApiKey();
     await db.apiKey.create({ data: { organizationId: f.org.id, name: "Auswertung", prefix: reader.prefix, hash: reader.hash, readOnly: true } });
