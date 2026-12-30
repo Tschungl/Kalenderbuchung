@@ -50,7 +50,7 @@ export default async function SettingsPage() {
               <label className="label" htmlFor="companyName">Firma im Betreff von Terminen <span className="font-normal text-muted">(optional)</span></label>
               <input className="input" id="companyName" name="companyName" defaultValue={org.companyName ?? ""} placeholder={org.name} maxLength={120} aria-describedby="companyName-hint" />
               <p className="hint" id="companyName-hint">
-                So steht sie im Kalender, zum Beispiel „Beratung: {ownCompany(org)} und Musterfirma (Kim Muster)“. Ohne Angabe gilt der Name oben.
+                So steht sie im Kalender, zum Beispiel „Beratung: {ownCompany(org)} und Musterfirma (Kim Muster) (DE)“. Am Ende steht die Sprache, in der gebucht wurde. Ohne Angabe gilt der Name oben.
               </p>
             </div>
             <div>

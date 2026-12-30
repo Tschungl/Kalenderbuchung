@@ -12,24 +12,26 @@ const booking = {
 const from = (company: string | null) => [{ name: "Kim Muster", company, isGuest: false }];
 
 describe("Betreff eines Termins", () => {
-  it("nennt beide Firmen und den Kunden", () => {
-    expect(appointmentSubject(booking)).toBe("Beratung: Sommer GmbH und Muster AG (Kim Muster)");
-    expect(appointmentSubject({ ...booking, language: "EN" })).toBe("Beratung: Sommer GmbH and Muster AG (Kim Muster)");
+  it("nennt beide Firmen, den Kunden und die Sprache", () => {
+    expect(appointmentSubject(booking)).toBe("Beratung: Sommer GmbH und Muster AG (Kim Muster) (DE)");
+    expect(appointmentSubject({ ...booking, language: "EN" })).toBe("Beratung: Sommer GmbH and Muster AG (Kim Muster) (EN)");
   });
 
   it("kommt ohne die Firma des Kunden und ohne eigene Einstellung aus", () => {
-    expect(appointmentSubject({ ...booking, attendees: from(null) })).toBe("Beratung: Sommer GmbH und Kim Muster");
-    expect(appointmentSubject({ ...booking, organization: { ...booking.organization, companyName: null } })).toBe("Beratung: Anna Sommer und Muster AG (Kim Muster)");
+    expect(appointmentSubject({ ...booking, attendees: from(null) })).toBe("Beratung: Sommer GmbH und Kim Muster (DE)");
+    expect(appointmentSubject({ ...booking, organization: { ...booking.organization, companyName: null } })).toBe("Beratung: Anna Sommer und Muster AG (Kim Muster) (DE)");
   });
 
   it("verschickt keine Internetadressen, die jemand ins Formular schreibt", () => {
     const attendees = from("gewinn.de");
-    expect(appointmentSubject({ ...booking, attendees })).toBe("Beratung: Sommer GmbH und Kim Muster");
+    expect(appointmentSubject({ ...booking, attendees })).toBe("Beratung: Sommer GmbH und Kim Muster (DE)");
     expect(appointmentSubject({ ...booking, attendees, enteredById: "u1" })).toContain("gewinn.de");
   });
 
   it("verrät bei Gruppen niemanden und bleibt kurz genug für Outlook", () => {
     expect(appointmentSubject({ ...booking, groupId: "g" })).toBe("Beratung (Sommer GmbH)");
-    expect(appointmentSubject({ ...booking, eventType: { title: "x".repeat(120) }, attendees: from("y".repeat(120)) }).length).toBeLessThanOrEqual(250);
+    const long = appointmentSubject({ ...booking, eventType: { title: "x".repeat(120) }, attendees: from("y".repeat(120)) });
+    expect(long.length).toBeLessThanOrEqual(250);
+    expect(long).toMatch(/… \(DE\)$/);
   });
 });
