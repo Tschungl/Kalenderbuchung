@@ -190,15 +190,15 @@ export default async function OverviewPage() {
                     <WarmLink href={`/dashboard/event-types/${et.id}`} className="btn-secondary btn-sm">Bearbeiten</WarmLink>
                     <EventTypeMenu id={et.id} title={et.title} active={et.active}>
                       {et.active && (
-                        <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="menu-item">
+                        <a href={`/${org.slug}/${et.slug}`} target="_blank" className="menu-item">
                           <Icon name="external" className="h-4.5 w-4.5" />
                           Buchungsseite ansehen
-                        </Link>
+                        </a>
                       )}
                     </EventTypeMenu>
                   </>
                 ) : (
-                  et.active && <Link href={`/${org.slug}/${et.slug}`} target="_blank" className="btn-secondary btn-sm">Ansehen</Link>
+                  et.active && <a href={`/${org.slug}/${et.slug}`} target="_blank" className="btn-secondary btn-sm">Ansehen</a>
                 )}
               </div>
             </li>

@@ -59,8 +59,13 @@ export const saveReminders = formAction(async (formData: FormData) => {
   revalidatePath("/dashboard/settings");
 });
 
+/** So viel passt unter eine Mail */
+const MAX_FOOTER = 1000;
+
 export const saveLegalLinks = formAction(async (formData: FormData) => {
   const { org } = await requireManager();
+  const mailFooter = String(formData.get("mailFooter") ?? "").trim() || null;
+  if (mailFooter && mailFooter.length > MAX_FOOTER) throw new UserError(`Die Angaben unter E-Mails sind zu lang, höchstens ${MAX_FOOTER} Zeichen.`);
   const [imprintUrl, privacyUrl] = ["imprintUrl", "privacyUrl"].map((name) => {
     const value = String(formData.get(name) ?? "").trim();
     if (!value) return null;
@@ -68,7 +73,7 @@ export const saveLegalLinks = formAction(async (formData: FormData) => {
     if (!link.success) throw new UserError("Bitte vollständige Links angeben, z.B. https://www.firma.de/impressum");
     return link.data;
   });
-  await db.organization.update({ where: { id: org.id }, data: { imprintUrl, privacyUrl } });
+  await db.organization.update({ where: { id: org.id }, data: { imprintUrl, privacyUrl, mailFooter } });
   revalidatePath("/dashboard/settings");
 });
 

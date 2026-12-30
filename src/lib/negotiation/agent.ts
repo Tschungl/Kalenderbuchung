@@ -28,7 +28,7 @@ import {
 } from "@/lib/intake";
 import { enqueue, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
-import { renderMail } from "@/lib/mailLayout";
+import { forTeam, renderMail } from "@/lib/mailLayout";
 import { hasOptions } from "@/lib/questionKinds";
 import { eventTimeZone, getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@/lib/slots";
 import { assistantTexts } from "@/lib/texts/assistant";
@@ -341,7 +341,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
                 ],
                 action: { label: "Freigeben oder ablehnen", href: `${appUrl()}/verhandlung/freigabe/${approvalToken}` },
               },
-              organization,
+              forTeam(organization),
             ),
           },
           expiresAt: start,

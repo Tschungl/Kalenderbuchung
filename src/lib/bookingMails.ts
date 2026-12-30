@@ -8,7 +8,7 @@ import type { FollowUp } from "@/lib/followUp";
 import { groupUrl } from "@/lib/group";
 import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDate, formatDateTime } from "@/lib/mail";
-import { renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
+import { forTeam, renderMail, type AddressedMail, type MailBrand, type MailContent } from "@/lib/mailLayout";
 import { mailTexts, type MailTexts } from "@/lib/texts/mail";
 import { phoneLink } from "@/lib/phone";
 import { seatsText } from "@/lib/seats";
@@ -116,9 +116,9 @@ export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMa
     const wanted = host.notifyBookings || event.type === "reminder" || event.type === "handedOver" || entered || isRequest(event);
     if (!host.email || !wanted || doneBy(event) === host.id || event.type === "restored") continue;
     const answersTo = group.only === "hosts" ? undefined : (customer.email ?? undefined);
-    mails.push({ to: host.email, replyTo: answersTo, ...renderMail(forHost(b, event, host, customer, group), b.organization) });
+    mails.push({ to: host.email, replyTo: answersTo, ...renderMail(forHost(b, event, host, customer, group), forTeam(b.organization)) });
   }
-  if (event.type === "handedOver" && doneBy(event) !== event.from.id) write(event.from.email, () => forPreviousHost(b, event, customer));
+  if (event.type === "handedOver" && event.from.email && doneBy(event) !== event.from.id) mails.push({ to: event.from.email, replyTo, ...renderMail(forPreviousHost(b, event, customer), forTeam(b.organization)) });
   return mails;
 }
 
@@ -324,7 +324,7 @@ export function seriesMails(bookings: MailBooking[], event: SeriesEvent): Addres
     // Einen Kurstermin kann auch eine Vertretung halten. Jeder erfährt nur von den eigenen.
     const own = bookings.filter((b) => b.hosts.some((h) => h.id === host.id));
     const wanted = host.notifyBookings || event.type === "created";
-    if (host.email && wanted && event.by.userId !== host.id) mails.push({ to: host.email, replyTo: customer.email ?? undefined, ...renderMail(seriesForHost(own, event, host, customer), first.organization) });
+    if (host.email && wanted && event.by.userId !== host.id) mails.push({ to: host.email, replyTo: customer.email ?? undefined, ...renderMail(seriesForHost(own, event, host, customer), forTeam(first.organization)) });
   }
   return mails;
 }

@@ -42,6 +42,8 @@ model Organization {
   // Pflichtangaben, unten auf allen Buchungsseiten verlinkt
   imprintUrl   String?
   privacyUrl   String?
+  // Steht unter jeder Mail an Kunden, zum Beispiel Rechtsform, Sitz und Registernummer
+  mailFooter   String?      @db.Text
   // So viele Monate nach dem Termin werden die Kundendaten gelöscht, null = nie (siehe src/lib/customerData.ts)
   retentionMonths Int?
   retentionSetAt  DateTime?

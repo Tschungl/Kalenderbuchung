@@ -54,12 +54,12 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 
 **Gestaltung und Ausbau**
 - Gestaltung der Buchungsseite mit Live-Vorschau: Farbe, Logo (Datei auswählen genügt), Texte, Schrift, Buttons, Hintergrund (hell, getönt, dunkel)
-- Impressum und Datenschutz am Ende jeder Buchungsseite verlinkt
-- Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts
+- **Pflichtangaben:** Impressum und Datenschutz sind auf jeder Buchungsseite und in jeder Mail an Kunden verlinkt. Dort steht auf Wunsch auch, was eine GmbH auf Geschäftsbriefen angeben muss.
+- Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts. **Als App** kommt es mit eigenem Symbol auf den Startbildschirm.
 - **Deutsch und Englisch für Kunden:** Buchungsseite, KI-Chat, Mails, Kalendereintrag und Fehlermeldungen. Die Sprache steht fest oder richtet sich nach dem Browser, pro Organisation und pro Meeting-Typ. Auf Deutsch mit Sie (Standard) oder Du. Dashboard und Mails an Gastgeber bleiben deutsch.
 - Eigene Domain pro Organisation (z.B. `termine.firma.de`) mit automatischem HTTPS
 - Einbettung auf Firmenwebseiten (Skript, Popup-Button oder iframe)
-- Webhooks und REST-API mit API-Schlüsseln
+- Webhooks und REST-API mit API-Schlüsseln, dazu eine Anleitung mit fertigen Befehlen für n8n und eine OpenAPI-Beschreibung
 
 ## Schnellstart lokal
 
@@ -245,46 +245,18 @@ Können Kunden die Dauer wählen, stellt `?duration=60` oder `data-kalender-dura
 
 Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-lang="en"` (oder `de`). Das geht vor allen Einstellungen, und auch die Mails kommen dann in dieser Sprache.
 
-## REST-API
+## REST-API und Webhooks
 
-Schlüssel unter Dashboard → Integrationen erzeugen, dann mit `Authorization: Bearer kb_…` aufrufen.
+Eigene Programme können Meeting-Typen und freie Zeiten lesen, Termine buchen, verschieben, absagen und im Team übergeben, Anfragen beantworten und nicht erschienene Kunden vermerken. Schlüssel gibt es im Dashboard unter „Integrationen“.
 
-| Methode | Pfad | Zweck |
-| --- | --- | --- |
-| GET | `/api/v1/event-types` | Meeting-Typen mit Gastgebern, eigenen Fragen (`questions`), wählbaren Längen (`durations`), Plätzen pro Termin (`seats`, ab 2 ein Gruppentermin) und festem Zeitraum (`bookableFrom`, `bookableUntil`) |
-| GET | `/api/v1/slots?eventTypeId=…&from=ISO&to=ISO` | Freie Zeiten (max. 6 Wochen) für die übliche Dauer, mit `durationMin=60` für eine andere wählbare. Bei Gruppen steht bei jeder Zeit `seatsLeft` |
-| GET | `/api/v1/bookings?from=&to=&status=&limit=&cursor=` | Buchungen nach Startzeit, höchstens 100 auf einmal. Steht in der Antwort ein `nextCursor`, liefert er mit `cursor=` die nächsten |
-| POST | `/api/v1/bookings` | Buchen (`eventTypeId`, `start`, `name`, `email`, optional `durationMin`, `guests` als E-Mails oder `{ name, email }`, `notes`, `timeZone`, `language` für die Mails an den Kunden, `answers`, `followUpAllowed`) |
-| GET | `/api/v1/bookings/:id` | Eine Buchung |
-| POST | `/api/v1/bookings/:id/reschedule` | Verschieben (`start`), liefert die neue Buchung |
-| POST | `/api/v1/bookings/:id/confirm` | Anfrage bestätigen |
-| POST | `/api/v1/bookings/:id/decline` | Anfrage ablehnen. `reason` (optional) steht in der Mail an den Kunden |
-| DELETE | `/api/v1/bookings/:id?reason=…` | Absagen, Kalender-Event wird mitgelöscht. Der Grund (optional) steht in den Mails |
+- **Zum Lesen:** Dort führt ein Link zur Anleitung mit allen Aufrufen, Feldern und fertigen Befehlen, die auch n8n über „Import cURL“ versteht.
+- **Für Programme:** `/api/v1/openapi.json` beschreibt dasselbe als OpenAPI 3.1, zum Beispiel für Postman oder zum Erzeugen von Code.
 
-Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting-Typen mit `requiresConfirmation` zuerst `PENDING` und ohne Zusage `DECLINED`. `closedBy` sagt, wer sie beendet hat: `HOST`, `CUSTOMER` oder bei abgelaufener Frist `TIMEOUT`.
+Beides entsteht aus `src/lib/integrations/apiShapes.ts` und `src/lib/integrations/apiDocs.ts`. Die Tests vergleichen jede Antwort und jeden Webhook mit der Beschreibung und schlagen fehl, wenn eine Route oder ein Feld darin fehlt.
 
-`answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
+Bei Gruppenterminen hat jeder Kunde eine eigene Buchung, und jede Person in `attendees` belegt einen Platz. Welche zusammengehören, steht in `groupId`, bei Serien in `seriesId`. Eine Buchung ohne `followUpAllowed: true` bekommt keine Nachricht nach dem Termin, wenn der Meeting-Typ nach Zustimmung fragt.
 
-In `attendees` steht die Telefonnummer als `phone`, wenn sie bekannt ist. `email` ist `null`, wenn das Team einen Termin für jemanden ohne Adresse eingetragen hat.
-
-Bei Gruppenterminen hat jeder Kunde eine eigene Buchung, und jede Person in `attendees` belegt einen Platz. Welche Buchungen zusammengehören, steht in `groupId`. Über die Schnittstelle lässt sich immer nur eine davon absagen oder verschieben, für die anderen bleibt der Termin bestehen.
-
-Auch jeder Termin einer Serie ist eine eigene Buchung. Alle, die zusammen eingetragen wurden, haben dieselbe `seriesId`.
-
-`followUpAllowed: true` heißt, dass der Kunde einer Nachricht nach dem Termin zugestimmt hat. Ohne die Angabe bekommt er keine, wenn der Meeting-Typ nach Zustimmung fragt.
-
-Sprachen sind `de` und `en`. Bei einem Meeting-Typ heißt `language: null`, dass der Browser des Kunden entscheidet.
-
-Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Erlaubt sind 600 Aufrufe pro Minute und Organisation; darüber kommt Status 429 mit `Retry-After`.
-
-## Webhooks
-
-Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `booking.reassigned`, `booking.no_show`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
-Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
-
-Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich. Dieselbe Buchung bleibt es auch, wenn jemand sie im Team übergibt: `booking.reassigned` nennt in `hostId` die neue und in `previousHostId` die bisherige Person. `booking.no_show` kommt, wenn jemand den Kunden als nicht erschienen vermerkt (`noShow: true`) oder das zurücknimmt (`noShow: false`).
-
-Ändert jemand einen Gruppentermin für alle, kommt das Ereignis für jede Buchung einmal, alle mit derselben `groupId`.
+Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum Prüfen steht in der Anleitung.
 
 ## Aufbau
 
@@ -326,7 +298,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/phone.ts` | Telefonnummern in jeder Schreibweise wiedererkennen |
 | `src/lib/customerData.ts`, `src/lib/closing.ts` | Kundendaten, Zugang und Organisation löschen |
 | `src/lib/bookingFilter.ts` | Wer welche Buchungen sehen darf, Suche und Filter |
-| `src/lib/integrations/` | Webhooks, API-Schlüssel |
+| `src/lib/integrations/` | Webhooks, API-Schlüssel, Beschreibung der REST-API |
 | `src/lib/reminders.ts` | Erinnerungsmails und Nachrichten nach dem Termin |
 | `src/lib/followUp.ts`, `src/lib/noShow.ts` | Nachricht nach dem Termin und wer nicht erschienen ist |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |

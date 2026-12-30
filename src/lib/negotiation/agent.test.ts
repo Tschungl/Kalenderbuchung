@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ApprovalShape } from "@/lib/integrations/apiShapes";
 import { errorTexts } from "@/lib/texts/errors";
 import { calendarAccount } from "@/test/fixtures";
 
@@ -237,6 +238,7 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
   });
 
   it("bucht keine Freigabe-Zeit direkt, sondern fragt den Gastgeber", async () => {
+    const hook = await db.webhook.create({ data: { organizationId: orgId, url: "https://hook.example/", secret: "s", events: ["negotiation.approval_requested"] } });
     const start = `${monday} 18:00`;
     let bookResult = "";
     create
@@ -252,6 +254,13 @@ describe.skipIf(!hasDb)("KI-Verhandlung", async () => {
     expect(res.status).toBe("AWAITING_APPROVAL");
     expect(res.transcript.at(-1)?.text).toContain("fragen beim Gastgeber nach"); // trotz Ausfall die richtige Auskunft
     expect(await db.booking.count({ where: { hostId: userId } })).toBe(0);
+    // So steht es in der Anleitung zur Schnittstelle
+    const { payload } = await db.job.findFirstOrThrow({ where: { organizationId: orgId, kind: "webhook" } });
+    const { data } = payload as { data: unknown };
+    expect(ApprovalShape.parse(data)).toEqual(data);
+    expect(data).toMatchObject({ reason: "Nur abends Zeit", customer: { name: "Kim" } });
+    await db.webhook.delete({ where: { id: hook.id } });
+    await db.job.deleteMany({ where: { organizationId: orgId, kind: "webhook" } });
   });
 
   it("Freigabe durch den Gastgeber bucht den Termin", async () => {

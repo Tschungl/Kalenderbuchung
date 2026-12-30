@@ -202,6 +202,9 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
     expect(await links()).toEqual({ imprintUrl: null, privacyUrl: null });
     expect(await settings.saveLegalLinks(null, form({ imprintUrl: "https://firma.de/impressum", privacyUrl: " " }))).toMatchObject({ ok: true });
     expect(await links()).toEqual({ imprintUrl: "https://firma.de/impressum", privacyUrl: null });
+    expect(await settings.saveLegalLinks(null, form({ mailFooter: "x".repeat(1001) }))).toMatchObject({ ok: false });
+    expect(await settings.saveLegalLinks(null, form({ mailFooter: " Firma GmbH\r\nHRB 1 " }))).toMatchObject({ ok: true });
+    expect((await db.organization.findUniqueOrThrow({ where: { id: f.org.id } })).mailFooter).toBe("Firma GmbH\nHRB 1");
   });
 
   it("merkt sich die Sprache für Kunden, bei Bedarf je Meeting-Typ eine andere", async () => {

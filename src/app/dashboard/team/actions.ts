@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { appUrl } from "@/lib/appUrl";
 import { sendMail } from "@/lib/mail";
-import { renderMail } from "@/lib/mailLayout";
+import { forTeam, renderMail } from "@/lib/mailLayout";
 import { lockMembers, ownerCount } from "@/lib/members";
 import { currentOrgCookie, uniqueOrgSlug } from "@/lib/org";
 import { take } from "@/lib/security/rateLimit";
@@ -55,7 +55,7 @@ export const inviteMember = formAction(async (formData: FormData) => {
       action: { label: "Einladung annehmen", href: `${appUrl()}/invite/${invitation.token}` },
       note: `Der Link ist ${INVITE_DAYS} Tage gültig.`,
     },
-    org,
+    forTeam(org),
   );
   const delivered = await sendMail(email, mail.subject, mail.text, mail.html).catch((err) => {
     console.error("[team] Einladungsmail fehlgeschlagen", err);

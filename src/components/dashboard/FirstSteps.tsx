@@ -37,9 +37,10 @@ export async function FirstSteps({ org, connected }: { org: { id: string; slug: 
             </>
           );
           const box = "card flex h-full gap-3 p-4";
+          const link = `${box} transition-colors hover:border-accent-text`;
           return (
             <li key={title}>
-              {href ? <Link href={href} target={newTab ? "_blank" : undefined} className={`${box} transition-colors hover:border-accent-text`}>{content}</Link> : <div className={box}>{content}</div>}
+              {!href ? <div className={box}>{content}</div> : newTab ? <a href={href} target="_blank" className={link}>{content}</a> : <Link href={href} className={link}>{content}</Link>}
             </li>
           );
         })}

@@ -5,6 +5,7 @@ import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABEL } from "@/lib/integrations/webhooks
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Section } from "@/components/ui/Section";
+import { WarmLink } from "@/components/ui/WarmLink";
 import { ApiKeyForm } from "./ApiKeyForm";
 import { EmbedCode } from "./EmbedCode";
 import { providerFor } from "@/lib/calendar";
@@ -16,6 +17,8 @@ import { createWebhook, deleteApiKey, disconnectZoomAction, deleteWebhook, testW
 const dt = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
 
 export const metadata = { title: "Integrationen" };
+
+const ApiLink = () => <WarmLink href="/dashboard/integrationen/schnittstelle" className="link">Anleitung zur Schnittstelle</WarmLink>;
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ zoom?: string }> }) {
   const { org, membership, user } = await requireMember();
@@ -148,16 +151,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
               </div>
               <SubmitButton className="btn-secondary">Hinzufügen</SubmitButton>
             </ActionForm>
-            <p className="hint">
-              Jede Nachricht ist signiert: HMAC-SHA256 über <code>{"<t>.<body>"}</code> mit dem Geheimnis des Webhooks, zu vergleichen mit{" "}
-              <code>v1</code> in der Kopfzeile <code>X-Kalender-Signature</code>.
-            </p>
+            <p className="hint">Was in den Nachrichten steht und wie du prüfst, dass sie echt sind, erklärt die <ApiLink />.</p>
           </Section>
 
-          <Section title="API-Schlüssel" text="Damit lesen und buchen eigene Programme Termine über die REST-API.">
-            <p className="text-sm text-soft">
-              Adresse: <code className="[overflow-wrap:anywhere]">{base}/api/v1</code>, Anmeldung mit der Kopfzeile <code>Authorization: Bearer kb_…</code>
-            </p>
+          <Section id="schluessel" title="API-Schlüssel" text="Damit lesen, buchen und ändern eigene Programme Termine.">
+            <p className="text-sm text-soft">Alle Befehle zum Kopieren, auch für n8n, stehen in der <ApiLink />.</p>
             {apiKeys.length > 0 && (
               <ul className="divide-y divide-line text-sm">
                 {apiKeys.map((k) => (

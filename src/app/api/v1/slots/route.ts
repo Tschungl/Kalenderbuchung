@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { withDuration } from "@/lib/bookable";
 import { getOffers, loadEventTypeById } from "@/lib/slots";
 import { noSuchDuration, withApiKey } from "@/lib/integrations/api";
+import { SlotsQuery } from "@/lib/integrations/apiShapes";
 import { isGroup } from "@/lib/seats";
-import { dayOrInstantSchema, durationSchema } from "@/lib/validation";
-
-const Query = z.object({ eventTypeId: z.string().min(1), from: dayOrInstantSchema, to: dayOrInstantSchema, durationMin: z.coerce.number().pipe(durationSchema).optional() });
 
 /** GET /api/v1/slots?eventTypeId=...&from=ISO&to=ISO&durationMin=60  ->  freie Zeiten, ohne `durationMin` für die übliche Länge */
 export const GET = withApiKey(async (req, org) => {
-  const parsed = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  const parsed = SlotsQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!parsed.success) return NextResponse.json({ error: "Ungültige Parameter", issues: parsed.error.issues }, { status: 400 });
   const { eventTypeId, from, to, durationMin } = parsed.data;
   if (to.getTime() - from.getTime() > 42 * 24 * 3600_000) {
