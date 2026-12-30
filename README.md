@@ -8,7 +8,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 **Buchen**
 - Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Monatskalender, Zeitzone des Kunden (umstellbar). Die freien Zeiten kommen schon mit dem Seitenaufruf, der nächste Monat wird vorgeladen.
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
-- **Firma** ist bei jeder Buchung ein freiwilliges Feld, auch im Chat mit dem Assistenten. Sie steht im Kalender, in der Mail an den Gastgeber, in Übersicht, Suche, Webhook und Export.
+- **Firma** ist bei jeder Buchung ein freiwilliges Feld, auch im Chat mit dem Assistenten. Sie steht im Kalender, in der Mail an den Gastgeber, in Übersicht, Suche, Webhook und Export. Im Betreff des Termins stehen beide Firmen, die eigene lässt sich in den Einstellungen festlegen.
 - **Eigene Fragen** im Buchungsformular pro Meeting-Typ: Text, Telefonnummer, Auswahl, Häkchen oder eine weitere Person, Pflicht oder freiwillig. Die Antworten stehen im Kalender, in der Mail an den Gastgeber, in der Übersicht, im Webhook und im Export.
 - Bestätigungsmail mit Link zum Verschieben oder Absagen, auf Wunsch nur bis zu einer Frist vor dem Termin; Erinnerungsmails vorher (Zeitpunkte wählbar)
 - **Mit Bestätigung** (pro Meeting-Typ): Kunden stellen eine Anfrage, die Zeit ist sofort reserviert, und der Termin steht mit der Zusage. Gastgeber antworten im Dashboard oder über den Link in der Mail, ohne Antwort verfällt die Anfrage. Beim Verschieben gilt der alte Termin, bis die neue Zeit bestätigt ist.

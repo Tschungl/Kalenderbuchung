@@ -17,7 +17,7 @@ const booking: MailBooking = {
   language: "DE",
   intakeAnswers: null,
   eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationType: "GOOGLE_MEET", locationValue: null, changeNoticeMin: 0, customerNote: null, seats: 1 },
-  organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
+  organization: { name: "Muster GmbH", companyName: null, slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },
     { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false },
@@ -33,6 +33,7 @@ const mailsFor = (event: Parameters<typeof bookingMails>[1], change: Partial<Mai
 describe("Mails zu Buchungen", () => {
   it("nennt die Firma des Kunden nur dem Gastgeber", () => {
     for (const { to, text } of bookingMails(booking, { type: "created" })) expect(text.includes("Firma: Muster & Söhne"), to).toBe(to === "hanna@example.com");
+    expect(mailsFor({ type: "created" })["hanna@example.com"].subject).toContain("(Muster & Söhne) am");
     const nobody = booking.attendees.map((a) => ({ ...a, company: null }));
     expect(mailsFor({ type: "created" }, { attendees: nobody })["hanna@example.com"].text).not.toContain("Firma:");
   });

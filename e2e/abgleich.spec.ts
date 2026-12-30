@@ -44,7 +44,7 @@ test("im Kalender gelöscht: Der Gastgeber entscheidet, was gilt", async ({ page
 
   await section.getByRole("button", { name: "Wieder eintragen" }).first().click();
   await expect(section.getByText("im Kalender gelöscht")).toHaveCount(1);
-  expect(await world.calendar(host)).toEqual([expect.objectContaining({ summary: "Beratung: Berta" })]);
+  expect(await world.calendar(host)).toEqual([expect.objectContaining({ summary: `Beratung: ${world.org.name} und Berta` })]);
   expect((await world.mails(berta.email, 2)).at(-1)).toContain("findet wie geplant statt");
 
   await section.getByRole("button", { name: "Findet trotzdem statt" }).click();
@@ -76,7 +76,7 @@ test("vom Kunden im Kalender abgesagt: Der Gastgeber entscheidet, was gilt", asy
   await page.getByRole("dialog").getByRole("button", { name: "Termin absagen" }).click();
   await expect(section.getByText("Anton hat im eigenen Kalender abgesagt")).toHaveCount(0);
   await world.mails(anton.email, 2);
-  expect(await world.calendar(host)).toEqual([expect.objectContaining({ summary: "Beratung: Berta" })]);
+  expect(await world.calendar(host)).toEqual([expect.objectContaining({ summary: `Beratung: ${world.org.name} und Berta` })]);
 
   await page.goto(`/dashboard/bookings/${berta.booking.id}`);
   await page.getByRole("button", { name: "Findet trotzdem statt" }).click();
