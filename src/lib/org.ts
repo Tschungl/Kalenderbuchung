@@ -1,5 +1,7 @@
+import { appUrl } from "@/lib/appUrl";
 import { db } from "@/lib/db";
 import { DEFAULT_WEEKLY } from "@/lib/availability";
+import { maySignUp } from "@/lib/signup";
 import { slugify } from "@/lib/slug";
 
 /** Pfade, die nicht als Organisations-Slug vergeben werden dürfen. */
@@ -18,7 +20,7 @@ export async function uniqueOrgSlug(base: string): Promise<string> {
  * Wird beim ersten Login aufgerufen.
  * Wer eingeladen wurde, tritt den einladenden Organisationen bei. Das geht nur von selbst, wenn die
  * E-Mail-Adresse bewiesen ist; sonst zählt allein der Link aus der Einladungsmail.
- * Alle anderen bekommen eine eigene Organisation mit erstem Meeting-Typ.
+ * Alle anderen bekommen eine eigene Organisation mit erstem Meeting-Typ, sofern sie eine anlegen dürfen.
  */
 export async function bootstrapNewUser(
   user: { id: string; name?: string | null; email?: string | null },
@@ -35,6 +37,7 @@ export async function bootstrapNewUser(
       return null;
     }
   }
+  if (!maySignUp({ email: user.email, emailVerified: emailProven ? new Date() : null })) return null;
 
   const displayName = user.name || user.email?.split("@")[0] || "Mein Team";
   const slug = await uniqueOrgSlug(displayName);
@@ -92,7 +95,7 @@ export const currentOrgCookie = (organizationId: string) => ({
   value: organizationId,
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: (process.env.APP_URL ?? process.env.AUTH_URL ?? "").startsWith("https://"),
+  secure: appUrl().startsWith("https://"),
   path: "/",
   maxAge: 31536000,
 });

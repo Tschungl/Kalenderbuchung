@@ -1,17 +1,26 @@
-import { microsoftEnabled, signIn } from "@/auth";
+import { googleEnabled, microsoftEnabled, signIn } from "@/auth";
 
-/** Login-Buttons für Google und (falls eingerichtet) Microsoft 365 / Outlook. */
+/** Login-Buttons für Google und Microsoft 365 / Outlook, je nachdem, was eingerichtet ist */
 export function SignInButtons({ redirectTo, suffix = "anmelden" }: { redirectTo: string; suffix?: string }) {
+  if (!googleEnabled && !microsoftEnabled) {
+    return (
+      <p className="rounded-lg bg-warn-wash p-3 text-sm text-warn">
+        Auf diesem Server ist noch keine Anmeldung eingerichtet. Es fehlen die Zugangsdaten von Google oder Microsoft.
+      </p>
+    );
+  }
   return (
     <div className="space-y-2">
-      <form
-        action={async () => {
-          "use server";
-          await signIn("google", { redirectTo });
-        }}
-      >
-        <button className="btn w-full">Mit Google {suffix}</button>
-      </form>
+      {googleEnabled && (
+        <form
+          action={async () => {
+            "use server";
+            await signIn("google", { redirectTo });
+          }}
+        >
+          <button className="btn w-full">Mit Google {suffix}</button>
+        </form>
+      )}
       {microsoftEnabled && (
         <form
           action={async () => {
@@ -19,7 +28,7 @@ export function SignInButtons({ redirectTo, suffix = "anmelden" }: { redirectTo:
             await signIn("microsoft-entra-id", { redirectTo });
           }}
         >
-          <button className="btn-secondary w-full">Mit Microsoft 365 / Outlook {suffix}</button>
+          <button className={`${googleEnabled ? "btn-secondary" : "btn"} w-full`}>Mit Microsoft 365 / Outlook {suffix}</button>
         </form>
       )}
     </div>

@@ -1,14 +1,6 @@
 import { resolveTxt } from "dns/promises";
+import { appHost } from "@/lib/appUrl";
 import { db } from "@/lib/db";
-
-/** Host der App selbst (aus APP_URL), z.B. "termine.example.com". */
-export function appHost() {
-  try {
-    return new URL(process.env.APP_URL ?? process.env.AUTH_URL ?? "http://localhost:3000").host.toLowerCase();
-  } catch {
-    return "localhost:3000";
-  }
-}
 
 /** "https://Termine.Firma.de/" -> "termine.firma.de"; null, wenn ungültig. */
 export function normalizeDomain(input: string): string | null {

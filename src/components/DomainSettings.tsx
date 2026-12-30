@@ -1,7 +1,8 @@
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Section } from "@/components/ui/Section";
-import { appHost, verifyRecordName, verifyRecordValue } from "@/lib/domains";
+import { appHost } from "@/lib/appUrl";
+import { verifyRecordName, verifyRecordValue } from "@/lib/domains";
 import { removeCustomDomain, setCustomDomain, verifyCustomDomain } from "@/app/dashboard/settings/actions";
 
 type Props = { customDomain: string | null; domainToken: string; domainVerifiedAt: Date | null; manager: boolean };

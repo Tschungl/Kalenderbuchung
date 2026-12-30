@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { appHost, appUrl } from "@/lib/appUrl";
 import { securityHeaders } from "@/lib/security/headers";
 
 /**
@@ -16,10 +17,6 @@ const PASS_THROUGH = /^\/(api|_next|booking|verhandlung|embed|site)(\/|$)|^\/(fa
 /** Anmeldung und Verwaltung gibt es nur unter der Adresse der App */
 const APP_ONLY = /^\/(dashboard|login|invite|onboarding|api\/auth|api\/integrations|verhandlung\/freigabe)(\/|$)/;
 
-function appUrl() {
-  return (process.env.APP_URL ?? process.env.AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
-}
-
 const first = (value: string | null) => (value ?? "").split(",")[0].trim().toLowerCase();
 
 export function proxy(req: NextRequest) {
@@ -27,8 +24,7 @@ export function proxy(req: NextRequest) {
   if (`${pathname}${search}`.includes("%00")) return new NextResponse("Ungültige Adresse", { status: 400 });
   const host = first(req.headers.get("x-forwarded-host")) || first(req.headers.get("host"));
   const hostname = host.replace(/:\d+$/, "");
-  const appHost = new URL(appUrl()).host.toLowerCase();
-  const ownDomain = !!host && host !== appHost && !["localhost", "127.0.0.1", "app"].includes(hostname);
+  const ownDomain = !!host && host !== appHost() && !["localhost", "127.0.0.1", "app"].includes(hostname);
   if (ownDomain && APP_ONLY.test(pathname)) return NextResponse.redirect(`${appUrl()}${pathname}${search}`);
 
   const secure = (first(req.headers.get("x-forwarded-proto")) || req.nextUrl.protocol.replace(":", "")) === "https";

@@ -53,11 +53,17 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 
 ```bash
 cp .env.example .env          # mindestens AUTH_SECRET und Google-Zugang eintragen
-docker compose up -d db       # nur die Datenbank
+docker run -d --name kalender-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=kalender -e POSTGRES_PASSWORD=kalender -e POSTGRES_DB=kalender postgres:16-alpine
 npm install
 npx prisma migrate dev
 npm run dev                   # http://localhost:3000
-npm test                      # Tests (mit DATABASE_URL auch die Datenbank-Tests)
+```
+
+Getestet wird mit `npm test`. Steht `DATABASE_URL` in der Umgebung, laufen auch die Tests mit Datenbank:
+
+```bash
+DATABASE_URL=postgresql://kalender:kalender@localhost:5432/kalender npm test
 ```
 
 Browser-Tests klicken die fertige App auf Computer und Handy durch und prüfen jede Seite auf Barrierefreiheit (WCAG 2.2 AA). Google, Microsoft, der KI-Assistent und der Mailserver sind dabei simuliert, die Datenbank ist echt:
@@ -71,27 +77,41 @@ Zum Ausprobieren ohne Google-Zugang: `DEMO_CALENDAR=1` setzen. Dann gibt es simu
 
 ## Betrieb auf einem Server
 
-Voraussetzungen: ein Server mit Docker, eine Domain (z.B. `termine.example.com`), deren DNS auf den Server zeigt.
+Voraussetzungen: ein Server mit Docker und eine Domain (z.B. `termine.example.com`), deren DNS auf den Server zeigt.
 
 ```bash
 git clone https://github.com/Tschungl/Kalenderbuchung.git && cd Kalenderbuchung
-cp .env.example .env
-# In .env setzen:
-#   APP_URL=https://termine.example.com   AUTH_URL=https://termine.example.com
-#   APP_DOMAIN=termine.example.com        ACME_EMAIL=du@example.com
-#   AUTH_SECRET und ENCRYPTION_KEY: je ein eigener Wert aus  openssl rand -base64 32
-#   POSTGRES_PASSWORD: eigenes Passwort, vor dem ersten Start
-#   APP_BIND=127.0.0.1
-#   IMPRINT_URL und PRIVACY_URL: Impressum und Datenschutz des Betreibers für Startseite und Anmeldung
-#   Google- (und optional Microsoft-)Zugangsdaten, SMTP, ANTHROPIC_API_KEY
-docker compose --profile proxy up -d --build
+./einrichten.sh                                # fragt Adresse, Google-Zugang und Mailserver ab und schreibt .env
+docker compose up -d                           # lädt das fertige Image und startet alles
+docker compose exec app node pruefen.mjs       # prüft, ob alles funktioniert
 ```
 
-Das startet Datenbank, App und den Reverse Proxy Caddy. Caddy holt die HTTPS-Zertifikate automatisch, auch für die eigenen Domains der Kunden (nur für geprüfte Domains). Datenbank-Migrationen laufen beim Start der App. Updates: `git pull && docker compose --profile proxy up -d --build`.
+**Einrichten:** `./einrichten.sh` erzeugt Schlüssel und Passwörter, zeigt die Weiterleitungs-URIs für Google und Microsoft und lässt sich wiederholen, bis alles eingetragen ist. Alle Einstellungen mit Erklärung stehen in `.env.example`. Nach einer Änderung an `.env` übernimmt `docker compose up -d` die neuen Werte.
 
-Beim Start schreibt die App Hinweise ins Protokoll (`docker compose logs app`), falls eine wichtige Einstellung fehlt oder unsicher ist. `/api/health` antwortet mit 200, solange App und Datenbank laufen, und eignet sich für Überwachungsdienste.
+**Prüfen:** `pruefen.mjs` probiert Datenbank, öffentliche Adresse, Zertifikat, die Zugangsdaten von Google, Microsoft und Zoom, Mailserver, KI-Assistent, Datensicherung und Hintergrundarbeit wirklich aus und sagt zu jedem offenen Punkt, was zu tun ist. Mit `--mail ich@firma.de` verschickt es dabei eine Test-Mail. Das Einzige, was etwas kostet, ist eine Anfrage an die KI (weniger als ein Hundertstel Cent).
 
-Datensicherung: `docker compose exec db pg_dump -U kalender kalender > backup.sql`. `AUTH_SECRET` und `ENCRYPTION_KEY` getrennt davon aufbewahren.
+**HTTPS:** Auf Wunsch startet der mitgelieferte Reverse Proxy Caddy mit und holt die Zertifikate von selbst, auch für die eigenen Domains der Kunden (nur für geprüfte Domains). Läuft auf dem Server schon ein anderer (Traefik, nginx, Pangolin, Cloudflare Tunnel), soll er auf Port 3000 zeigen und `X-Forwarded-For` und `X-Forwarded-Proto` setzen. Eine Anmeldung davor darf er nicht verlangen, sonst kommen Kunden nicht auf die Buchungsseiten.
+
+**Wer hineinkommt:** Ohne weitere Angabe kann jede Person, die sich anmeldet, eine eigene Organisation anlegen. Mit `SIGNUP_ALLOWED=firma.de,kim@partner.de` dürfen das nur diese Domains und Adressen, alle anderen brauchen eine Einladung. Das begrenzt auch, wer auf Kosten des Betreibers den KI-Assistenten benutzt. Adressen aus Microsoft-Konten zählen dabei nur, wenn `AUTH_MICROSOFT_ENTRA_ID_ISSUER` auf die eigene Mandanten-ID festgelegt ist.
+
+**Aktualisieren:** `git pull && docker compose pull && docker compose up -d`. Umstellungen der Datenbank laufen beim Start der App. Wer den Code geändert hat, baut selbst: `docker compose up -d --build`.
+
+**Überwachen:** `/api/health` antwortet mit 200, solange App und Datenbank laufen. Beim Start schreibt die App Hinweise ins Protokoll (`docker compose logs app`), falls eine wichtige Einstellung fehlt oder unsicher ist.
+
+### Datensicherung
+
+Der Container `backup` sichert die Datenbank einmal am Tag in den Ordner `backups` und behält die letzten 14 Sicherungen (`BACKUP_KEEP`). Den Ordner regelmäßig auf einen anderen Rechner kopieren, zusammen mit einer Kopie von `.env`: Ohne `AUTH_SECRET` und `ENCRYPTION_KEY` müssen sich nach dem Zurückspielen alle neu anmelden.
+
+```bash
+docker compose exec backup sichern             # sofort sichern, z.B. vor einem Update
+
+# Zurückspielen:
+docker compose stop app
+docker compose exec backup sichern zurueck kalender-2027-01-13_03-00-00.dump
+docker compose start app
+```
+
+Beim Zurückspielen entsteht zuerst eine neue Datenbank, erst danach wird getauscht. Eine beschädigte Datei richtet deshalb keinen Schaden an, und die Daten davor bleiben als Datenbank `kalender_vorher` liegen, bis wieder etwas zurückgespielt wird.
 
 ## Sicherheit
 
@@ -255,6 +275,9 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
 | `src/lib/reminders.ts` | Erinnerungsmails |
 | `src/lib/security/` | Verschlüsselung, Mengenbegrenzung, Kopfzeilen, sichere Aufrufe nach außen |
+| `src/lib/setupCheck.ts`, `pruefen.mjs` | Einrichtungsprüfung |
+| `src/lib/environment.ts` | Hinweise zu fehlenden Einstellungen beim Start |
+| `src/lib/signup.ts` | Wer eine eigene Organisation anlegen darf |
 | `src/lib/domains.ts`, `src/proxy.ts` | Eigene Domains, Sicherheits-Kopfzeilen pro Aufruf |
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |

@@ -54,6 +54,7 @@ export default defineConfig({
       ANTHROPIC_API_KEY: "test",
       DISABLE_REMINDER_LOOP: "1",
       ENCRYPTION_KEY: "",
+      SIGNUP_ALLOWED: "example.com",
     },
   },
 });

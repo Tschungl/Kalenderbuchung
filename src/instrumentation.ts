@@ -1,13 +1,13 @@
 /** Wird beim Serverstart einmal aufgerufen. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const [{ environmentWarnings }, { protectStoredSecrets }, { db }, { startBackgroundLoop }] = await Promise.all([
+  const [{ environmentFindings }, { protectStoredSecrets }, { db }, { startBackgroundLoop }] = await Promise.all([
     import("@/lib/environment"),
     import("@/lib/security/sessionStore"),
     import("@/lib/db"),
     import("@/lib/loop"),
   ]);
-  for (const warning of environmentWarnings()) console.warn(`[start] ${warning}`);
+  for (const { text } of environmentFindings()) console.warn(`[start] ${text}`);
 
   // Vor der ersten Anfrage: danach liegen Anmeldungen und Kalender-Zugänge nicht mehr im Klartext in der Datenbank
   try {

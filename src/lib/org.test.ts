@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 // Integrationstest gegen eine echte Datenbank, nur wenn DATABASE_URL gesetzt ist
 const hasDb = !!process.env.DATABASE_URL;
@@ -59,6 +59,21 @@ describe.skipIf(!hasDb)("Einladungen und Onboarding", async () => {
     const both = await Promise.all([acceptInvitation(inv.id, u.id), acceptInvitation(inv.id, u.id)]);
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(await acceptInvitation(inv.id, u.id)).toBeNull();
+  });
+
+  it("legt keine Organisation an, wenn die Person das hier nicht darf", async () => {
+    vi.stubEnv("SIGNUP_ALLOWED", "firma.example");
+    const people = ["gast@anderswo.example", "chefin@firma.example"].map((email) => ({ name: "Neu", email: email.replace("@", `-${suffix}@`) }));
+    const [guest, owner] = await Promise.all(people.map((data) => db.user.create({ data })));
+    createdUsers.push(guest.id, owner.id);
+    expect(await bootstrapNewUser(guest)).toBeNull();
+    expect(await db.membership.count({ where: { userId: guest.id } })).toBe(0);
+    expect(await bootstrapNewUser(owner, { emailProven: false })).toBeNull();
+    await db.schedule.delete({ where: { userId: owner.id } });
+    const org = await bootstrapNewUser(owner);
+    vi.unstubAllEnvs();
+    expect(org).not.toBeNull();
+    createdOrgs.push(org!.id);
   });
 
   it("slugify wandelt Umlaute um", () => {

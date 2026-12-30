@@ -1,10 +1,18 @@
 import type { Language } from "@prisma/client";
 import { langTag } from "@/lib/texts/voice";
 
-/** Adresse der App ohne Schrägstrich am Ende */
-export function appUrl() {
-  return (process.env.APP_URL ?? process.env.AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
+/** Adresse der App ohne Schrägstrich am Ende. Ein vergessenes https:// ergänzt sie selbst, leere Einträge aus .env zählen nicht. */
+export function appUrl(env: Record<string, string | undefined> = process.env) {
+  const given = (env.APP_URL || env.AUTH_URL || "").trim();
+  try {
+    return new URL(/^https?:\/\//i.test(given) ? given : `https://${given}`).origin;
+  } catch {
+    return "http://localhost:3000";
+  }
 }
+
+/** Host der App selbst, z.B. "termine.example.com" */
+export const appHost = () => new URL(appUrl()).host;
 
 type Org = { slug: string; customDomain?: string | null; domainVerifiedAt?: Date | null };
 
