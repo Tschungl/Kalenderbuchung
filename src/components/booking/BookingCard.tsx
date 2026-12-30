@@ -8,7 +8,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { LinkedText } from "@/components/ui/LinkedText";
 import type { Booked } from "@/lib/bookedResult";
 import { formatDay } from "@/lib/calendarGrid";
-import type { IntakeQuestion } from "@/lib/intake";
+import type { ShownQuestion } from "@/lib/intake";
 import type { StartTimes } from "@/lib/slots";
 import type { HostOption } from "@/lib/wish";
 import { dayInZone, formatTime } from "@/lib/zone";
@@ -73,7 +73,7 @@ export type BookingCardProps = {
   /** Fragen im Chat: Die Buchung läuft über den Assistenten */
   intake?: { intro: string };
   /** Fragen im Buchungsformular */
-  questions: IntakeQuestion[];
+  questions: ShownQuestion[];
   /** Nach dem Termin soll es eine Nachricht geben, aber nur mit Zustimmung */
   asksFollowUp?: boolean;
   /** Gesetzt, wenn verschoben statt neu gebucht wird */

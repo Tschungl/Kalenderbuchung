@@ -17,11 +17,12 @@ import { publicPlace } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
 import { asksFollowUp } from "@/lib/followUp";
-import { readAnswers } from "@/lib/intake";
+import { answersIn, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { privateMetadata } from "@/lib/orgPage";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 import { lacksLink } from "@/lib/videoLink";
 
 type Props = { params: Promise<{ token: string }> };
@@ -51,7 +52,8 @@ function linkedBooking({ id, status, rescheduledFromId }: Booking) {
 
 export default async function ManageBookingPage({ params }: Props) {
   const booking = await loadBooking((await params).token);
-  const { organization: org, eventType: et, host, status, manageToken: token, voice } = booking;
+  const { organization: org, host, status, manageToken: token, voice } = booking;
+  const et = inLanguage(booking.eventType, voice);
   const linked = await linkedBooking(booking);
   const tx = pageTexts(voice);
   const tz = booking.attendees.find((a) => !a.isGuest)?.timeZone ?? "Europe/Berlin";
@@ -62,7 +64,7 @@ export default async function ManageBookingPage({ params }: Props) {
   const open = confirmed || status === "PENDING";
   const upcoming = booking.startTime > now;
   const place = publicPlace(et);
-  const answers = readAnswers(booking.intakeAnswers);
+  const answers = answersIn(et, readAnswers(booking.intakeAnswers), voice);
   const linkTo = (label: string) => linked && <Link href={`/booking/${linked.manageToken}`} className="link">{label}</Link>;
   const oldBooking = linked && linkTo(tx.toBookingOn(at(linked.startTime)));
   const reason = booking.cancelReason && <p className="mt-1 whitespace-pre-line text-soft">{tx.reasonGiven(booking.cancelReason)}</p>;

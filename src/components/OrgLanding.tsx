@@ -8,6 +8,7 @@ import type { Branding } from "@/lib/branding";
 import { isGroup } from "@/lib/seats";
 import { warmUpOrganization } from "@/lib/slots";
 import { pageTexts } from "@/lib/texts/page";
+import { inLanguage } from "@/lib/translation";
 import type { Visitor } from "@/lib/visitor";
 
 type Org = Branding & {
@@ -18,7 +19,7 @@ type Org = Branding & {
   privacyUrl: string | null;
   customDomain: string | null;
   domainVerifiedAt: Date | null;
-  eventTypes: { id: string; slug: string; title: string; durationMin: number; moreDurations: number[]; description: string | null; seats: number; showSeats: boolean }[];
+  eventTypes: { id: string; slug: string; title: string; durationMin: number; moreDurations: number[]; description: string | null; translation: unknown; seats: number; showSeats: boolean }[];
 };
 
 /** Startseite einer Organisation mit allen buchbaren Meeting-Typen. basePath "" bei eigener Domain. */
@@ -38,7 +39,7 @@ export function OrgLanding({ org, basePath, visitor: { voice, otherLanguage, que
           </p>
         )}
         <ul className="mt-10 space-y-3">
-          {org.eventTypes.map((et) => (
+          {org.eventTypes.map((type) => inLanguage(type, voice)).map((et) => (
             <li key={et.id}>
               <WarmLink
                 href={`${basePath}/${et.slug}${query}`}

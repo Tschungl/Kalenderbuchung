@@ -59,6 +59,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Pflichtangaben:** Impressum und Datenschutz sind auf jeder Buchungsseite und in jeder Mail an Kunden verlinkt. Dort steht auf Wunsch auch, was eine GmbH auf Geschäftsbriefen angeben muss.
 - Dashboard für Computer und Handy, hell oder dunkel je nach Einstellung des Geräts. **Als App** kommt es mit eigenem Symbol auf den Startbildschirm.
 - **Deutsch und Englisch für Kunden:** Buchungsseite, KI-Chat, Mails, Kalendereintrag und Fehlermeldungen. Die Sprache steht fest oder richtet sich nach dem Browser, pro Organisation und pro Meeting-Typ. Auf Deutsch mit Sie (Standard) oder Du.
+- **Eigene Texte übersetzt:** Titel, Beschreibung, Fragen mit ihren Auswahlmöglichkeiten, Hinweise und die Nachricht nach dem Termin übersetzt die KI beim Speichern in die andere Sprache. Jede Übersetzung lässt sich im Meeting-Typ ändern. Antworten kommen beim Gastgeber mit seinen eigenen Fragen an.
 - **Deutsch und Englisch für das Team:** Dashboard, Einstellungen, Anmeldung, Mails an Gastgeber und Einladungen. Jede Person wählt ihre Sprache unter „Mein Konto“, am Anfang gilt die des Browsers. Startseite und Anmeldung haben einen Umschalter (`?lang=en`).
 - Eigene Domain pro Organisation (z.B. `termine.firma.de`) mit automatischem HTTPS
 - Einbettung auf Firmenwebseiten (Skript, Popup-Button oder iframe)
@@ -165,7 +166,7 @@ Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeic
 - **Aufbewahrungsfrist:** Unter „Einstellungen“ zwischen 3 Monaten und 10 Jahren nach dem Termin wählbar. Gelöscht wird einmal am Tag, nach einer Änderung der Frist frühestens nach 24 Stunden, damit sich ein Versehen korrigieren lässt.
 - **Protokoll:** Unter „Einstellungen“ sehen Inhaber und Admins, wer aus dem Team etwas geändert hat. Namen und Daten von Kunden stehen nicht darin, und warum jemand fehlt, auch nicht. Einträge verschwinden nach einem Jahr. Löscht ein Mitglied seinen Zugang, bleibt nur „Ehemaliges Mitglied“ stehen.
 - **Was bleibt:** Zeit, Meeting-Typ und Gastgeber für die Statistik. Einträge in den Kalendern, verschickte Mails, Empfänger von Webhooks und Datensicherungen erreicht die App nicht, dort muss man selbst löschen.
-- **Wer Daten bekommt:** Google oder Microsoft (Kalendereinträge und Einladungen), der Mailanbieter, bei Bedarf Zoom und die Ziele der Webhooks. Anthropic bekommt nur Gespräche mit dem KI-Assistenten: Name, Nachrichten, Antworten und darin genannte Adressen, dazu die freien Zeiten. Mit allen Dienstleistern ist in der Regel ein Vertrag zur Auftragsverarbeitung nötig.
+- **Wer Daten bekommt:** Google oder Microsoft (Kalendereinträge und Einladungen), der Mailanbieter, bei Bedarf Zoom und die Ziele der Webhooks. Anthropic bekommt Gespräche mit dem KI-Assistenten (Name, Nachrichten, Antworten und darin genannte Adressen, dazu die freien Zeiten) und zum Übersetzen die Texte der Meeting-Typen, aber keine Kundendaten aus Buchungen. Mit allen Dienstleistern ist in der Regel ein Vertrag zur Auftragsverarbeitung nötig.
 
 ## Google einrichten
 
@@ -300,6 +301,7 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/loop.ts` | Minutentakt für Erinnerungen und Wiederholungen, tägliches Aufräumen (startet in `src/instrumentation.ts`) |
 | `src/lib/bookingMails.ts`, `src/lib/mailLayout.ts` | Mails zu Buchungen und ihre Gestaltung |
 | `src/lib/texts/` | Alles, was Kunden lesen, auf Deutsch (Sie und Du) und Englisch. Eine weitere Sprache kommt hier dazu. Texte für das Team stehen direkt im Code als Paar, `t("Deutsch", "English")` (siehe `team.ts`) |
+| `src/lib/translation.ts`, `src/lib/translate.ts` | Texte des Gastgebers in der zweiten Sprache: anzeigen und mit der KI übersetzen |
 | `src/lib/visitor.ts` | In welcher Sprache eine Buchungsseite mit dem Besucher spricht |
 | `src/lib/background.ts` | Arbeit nach der Antwort an den Browser ausführen |
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |

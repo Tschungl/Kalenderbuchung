@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { answersFrom } from "@/lib/answersFrom";
 import type { Booked } from "@/lib/bookedResult";
-import type { IntakeQuestion } from "@/lib/intake";
+import type { ShownQuestion } from "@/lib/intake";
 import { BackButton } from "./BackButton";
 import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
@@ -41,7 +41,7 @@ export function BookingForm({
   maxGuests: number;
   /** Zum selben Termin kommen auch andere Kunden */
   group?: boolean;
-  questions: IntakeQuestion[];
+  questions: ShownQuestion[];
   /** Name der Firma, die nach dem Termin schreiben möchte. Fehlt, wenn sie nicht danach fragt. */
   followUpFrom?: string;
   privacyUrl?: string | null;

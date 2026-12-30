@@ -100,6 +100,7 @@ export const TYPE_FIELDS: Record<keyof ReturnType<typeof parseEventTypeForm>["da
   maxPerWeek: both("Höchstzahl der Termine", "maximum number of appointments"),
   maxGuests: both("Gäste", "guests"),
   intake: both("Fragen", "questions"),
+  translation: both("Übersetzung", "translation"),
   customerNote: both("Hinweise zum Termin", "notes on the appointment"),
   redirectUrl: both("Weiterleitung", "redirect"),
   followUp: both("Nachricht nach dem Termin", "message after the appointment"),

@@ -124,7 +124,7 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
       answer([["calendarView", () => new Response("", { status })]]);
       expect(await kind(account)).toBe(expected);
     }
-  });
+  }, 15_000); // wartet bei 429 und 503 die zufällig langen Pausen vor dem nächsten Versuch ab
 
   it("listet die Kalender auf, der Hauptkalender zuerst", async () => {
     answer([

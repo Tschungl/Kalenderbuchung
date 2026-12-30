@@ -14,6 +14,7 @@ import { parseRules } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
 import { loadEventTypeForTeam } from "@/lib/slots";
 import { getT, pageTitle } from "@/lib/teamLanguage";
+import { readTranslation } from "@/lib/translation";
 import { hostOptions, hostParam } from "@/lib/wish";
 import { updateEventType } from "../../actions";
 
@@ -54,7 +55,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
       </div>
       <EventTypeForm
         action={updateEventType.bind(null, id)}
-        values={{ ...found, hours: readHours(found.hours), intake: parseIntake(found.intake), negotiation: parseRules(found.negotiation), followUp: readFollowUp(found.followUp) }}
+        values={{ ...found, hours: readHours(found.hours), intake: parseIntake(found.intake), negotiation: parseRules(found.negotiation), followUp: readFollowUp(found.followUp), translation: readTranslation(found.translation) }}
         members={members}
         personalLinks={options.map((host) => ({ name: host.name, url: `${url}?${new URLSearchParams({ host: hostParam(options, host) })}` }))}
         linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}

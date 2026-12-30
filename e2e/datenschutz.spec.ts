@@ -94,7 +94,7 @@ test("Eigener Name, andere Geräte abmelden und Zugang löschen", async ({ page,
   await world.signIn(page, colleague);
   await page.goto("/dashboard/konto");
   await page.getByLabel("Name").fill("Bea Kollegin");
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("region", { name: "Profil" }).getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Gespeichert" })).toBeVisible();
   expect((await db.user.findUniqueOrThrow({ where: { id: colleague.id } })).name).toBe("Bea Kollegin");
 

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { calendarLinks } from "@/lib/calendarLinks";
 import { changeDeadline } from "@/lib/deadline";
 import { mailEnabled } from "@/lib/mail";
+import { inLanguage } from "@/lib/translation";
 import { lacksLink } from "@/lib/videoLink";
 
 type Shown = Prisma.BookingGetPayload<{ include: { eventType: true; organization: true; attendees: true; host: { select: { name: true } } } }>;
@@ -25,7 +26,7 @@ export function bookedResult(booking: Shown) {
     /** Wer den Link zur Videokonferenz schickt, wenn es keinen gibt */
     linkFrom: !pending && lacksLink(booking) ? booking.host.name ?? booking.organization.name : null,
     /** Hinweise des Gastgebers. Vorher sollen sie nicht zu sehen sein, z.B. wegen eines Türcodes. */
-    note: pending ? null : booking.eventType.customerNote,
+    note: pending ? null : inLanguage(booking.eventType, booking.language).customerNote,
     /** Hier geht es nach einer neuen Buchung weiter, z.B. auf der Webseite des Gastgebers */
     continueAt: booking.rescheduledFromId ? null : booking.eventType.redirectUrl,
     guestNames: booking.attendees.filter((a) => a.isGuest).map((a) => a.name),

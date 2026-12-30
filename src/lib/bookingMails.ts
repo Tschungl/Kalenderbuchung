@@ -15,6 +15,7 @@ import { seatsText } from "@/lib/seats";
 import { withCompany } from "@/lib/subject";
 import { teamTexts, type T } from "@/lib/texts/team";
 import { LANGUAGES, langOf, voiceOf } from "@/lib/texts/voice";
+import { inLanguage, translator } from "@/lib/translation";
 import { lacksLink } from "@/lib/videoLink";
 
 /** Alles, was in Mails zu einer Buchung vorkommt */
@@ -37,7 +38,7 @@ export type MailBooking = {
   intakeAnswers: unknown;
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
-  eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationType: LocationType; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
+  eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationType: LocationType; locationValue: string | null; changeNoticeMin: number; customerNote: string | null; translation?: unknown };
   organization: MailBrand & { companyName: string | null; slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
@@ -93,6 +94,7 @@ const doneBy = (event: BookingEvent) => (("by" in event && event.by) || ("approv
 
 /** Mails zu einem Ereignis an Kunde, mitgebuchte Gäste und Gastgeber. Antworten landen jeweils beim Gegenüber. */
 export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMail = {}): AddressedMail[] {
+  const theirs = forReader(b);
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   if (!customer) return [];
   const mails: AddressedMail[] = [];
@@ -103,13 +105,13 @@ export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMa
     mails.push({ to, replyTo, ...renderMail(written, b.organization), calendarFile: written.calendar && calendarFile(b, { forGuest }) });
   };
   if (event.type === "followUp") {
-    write(customer.email, () => afterwards(b, event.message, customer));
+    write(customer.email, () => afterwards(theirs, event.message, customer));
     return mails;
   }
   if (group.only !== "hosts") {
-    if (event.type !== "openRequest") write(customer.email, () => forCustomer(b, event, customer));
+    if (event.type !== "openRequest") write(customer.email, () => forCustomer(theirs, event, customer));
     if (!isRequest(event)) {
-      for (const guest of b.attendees.filter((a) => a !== customer)) write(guest.email, () => forGuest(b, event, guest, customer), true);
+      for (const guest of b.attendees.filter((a) => a !== customer)) write(guest.email, () => forGuest(theirs, event, guest, customer), true);
     }
   }
   if (group.only === "customers") return mails;
@@ -129,6 +131,9 @@ export function bookingMails(b: MailBooking, event: BookingEvent, group: GroupMa
 const hostName = (b: MailBooking) => b.hosts[0]?.name ?? b.organization.name;
 const manageUrl = (b: MailBooking) => `${appUrl()}/booking/${b.manageToken}`;
 const requestUrl = (b: MailBooking, t: T) => `${appUrl()}/booking/anfrage/${b.approvalToken}${t.language === "EN" ? "?lang=en" : ""}`;
+
+/** Kunden und Gäste lesen auch, was der Gastgeber geschrieben hat, in ihrer Sprache */
+const forReader = (b: MailBooking): MailBooking => ({ ...b, eventType: inLanguage(b.eventType, b.language) });
 
 /** Texte für Kunden und Gäste */
 const textsFor = (b: MailBooking) => mailTexts(voiceOf(b.language, b.organization.salutation));
@@ -176,14 +181,15 @@ const ownCalendar = (b: MailBooking, event: BookingEvent, tx: MailTexts, forGues
 /** Nachricht nach dem Termin, so wie sie der Gastgeber geschrieben hat */
 function afterwards(b: MailBooking, { subject, text, linkLabel, linkUrl, askFirst }: FollowUp, { name }: { name: string }): MailContent {
   const tx = textsFor(b);
+  const t = translator(b.eventType, b.language);
   return {
     lang: langOf(voiceOf(b.language, b.organization.salutation)),
-    subject,
-    title: subject,
+    subject: t(subject),
+    title: t(subject),
     greeting: tx.hello(name),
-    paragraphs: text.split(/\n\s*\n/),
+    paragraphs: t(text).split(/\n\s*\n/),
     ownText: true,
-    action: linkUrl ? { label: linkLabel, href: linkUrl } : undefined,
+    action: linkUrl ? { label: t(linkLabel), href: linkUrl } : undefined,
     note: askFirst ? tx.followUpAgreed : undefined,
   };
 }
@@ -326,7 +332,7 @@ export function seriesMails(bookings: MailBooking[], event: SeriesEvent): Addres
   for (const person of first.attendees) {
     if (!person.email) continue;
     const file = event.type === "created" ? calendarFile(bookings, { forGuest: person !== customer }) : undefined;
-    mails.push({ to: person.email, replyTo: first.hosts[0]?.email ?? undefined, ...renderMail(seriesForCustomer(bookings, event, person, customer), first.organization), calendarFile: file });
+    mails.push({ to: person.email, replyTo: first.hosts[0]?.email ?? undefined, ...renderMail(seriesForCustomer(bookings.map(forReader), event, person, customer), first.organization), calendarFile: file });
   }
   for (const host of new Map(bookings.flatMap((b) => b.hosts).map((h) => [h.id, h])).values()) {
     // Einen Kurstermin kann auch eine Vertretung halten. Jeder erfährt nur von den eigenen.

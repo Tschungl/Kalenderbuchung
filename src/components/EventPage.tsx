@@ -19,7 +19,7 @@ export function EventPage({
 }) {
   return (
     <BrandedPage org={et.organization} voice={voice} otherLanguage={otherLanguage}>
-      <EventBookingView et={et} homeHref={`${homePath}${query}`} wished={wished} />
+      <EventBookingView et={et} voice={voice} homeHref={`${homePath}${query}`} wished={wished} />
     </BrandedPage>
   );
 }

@@ -8,7 +8,7 @@ import { LostEntry, createCalendarEvent, placeOf } from "@/lib/calendar";
 import { planConference, type ConferencePlan } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { OLDEST_FIRST, groupTitle, groupUrl, othersIn, sharing, takenIn } from "@/lib/group";
-import { answerLines, answersBesides, phoneAnswer, readAnswers } from "@/lib/intake";
+import { answerLines, answersBesides, answersIn, phoneAnswer, readAnswers } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { withoutLinks } from "@/lib/links";
@@ -20,6 +20,7 @@ import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { teamTexts } from "@/lib/texts/team";
 import { voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 
 /** Was zu einer Buchung außerhalb der eigenen Datenbank gehört: Kalender, Videokonferenz, Mails und Webhooks. */
 
@@ -240,7 +241,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
   const company = customer.company && `${pageTexts(voice).company}: ${customer.company}`;
   const phone = number && `${pageTexts(voice).location.PHONE}: ${number}`;
   // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
-  const details = [booking.notes, company, phone, answerLines(answersBesides(number, answers)).join("\n")].filter(Boolean).join("\n\n") || undefined;
+  const details = [booking.notes, company, phone, answerLines(answersIn(et, answersBesides(number, answers), voice)).join("\n")].filter(Boolean).join("\n\n") || undefined;
   // Google und Microsoft schicken den Eintrag im Namen des Gastgebers an jede Adresse, die im Formular steht. Ohne die
   // Links lässt sich darüber keine Werbung verschicken. Was das Team selbst einträgt, bleibt, wie es ist.
   const safe = details && withoutLinks(details, "[Link]");
@@ -263,7 +264,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
       : {
           summary: appointmentSubject(booking),
           // Absagen soll nur können, wer gebucht hat
-          details: [et.customerNote, shown, guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`],
+          details: [inLanguage(et, voice).customerNote, shown, guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`],
           people: [customer, ...guests, ...coHosts],
         };
     const event = await createCalendarEvent(organizer.id, {

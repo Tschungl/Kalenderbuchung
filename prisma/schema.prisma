@@ -278,6 +278,8 @@ model EventType {
   negotiation     Json?
   // Eigene Fragen an den Kunden, im Buchungsformular oder im Chat (siehe src/lib/intake.ts)
   intake          Json?
+  // Alle Texte für Kunden in der zweiten Sprache (siehe src/lib/translation.ts)
+  translation     Json?
   // Hinweise für alle, die gebucht haben: auf der Seite danach, in Bestätigung, Erinnerung und Kalendereintrag
   customerNote    String?         @db.Text
   // Nach der Buchung geht es auf dieser Seite weiter
