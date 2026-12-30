@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
+import { BOOKING_DETAILS } from "@/lib/bookingEffects";
+import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
 import { retryJob } from "@/lib/jobs";
 import { slugify } from "@/lib/slug";
 import { mayEdit, requireManager, requireMember } from "@/lib/session";
@@ -228,15 +230,34 @@ export const toggleEventType = formAction(async (id: string, _formData: FormData
   revalidatePath("/dashboard");
 });
 
-export const cancelBookingFromDashboard = formAction(async (formData: FormData) => {
+/** Der Termin aus dem Formular, wenn die angemeldete Person ihn ändern darf */
+async function editableBooking(formData: FormData) {
   const { org, user, membership } = await requireMember();
-  const booking = await db.booking.findFirst({ where: { id: String(formData.get("id")), organizationId: org.id } });
+  const booking = await db.booking.findFirst({ where: { id: String(formData.get("id")), organizationId: org.id }, include: BOOKING_DETAILS });
   if (!booking) throw new UserError("Diesen Termin gibt es nicht mehr.");
   if (!mayEdit(booking, user.id, membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
-  const reason = String(formData.get("reason") ?? "").slice(0, 500);
-  await cancelBooking(booking.manageToken, { by: { userId: user.id, name: user.name ?? user.email ?? org.name }, reason });
-  revalidatePath("/dashboard/bookings");
+  return { booking, by: { userId: user.id, name: user.name ?? user.email ?? org.name } };
+}
+
+export const cancelBookingFromDashboard = formAction(async (formData: FormData) => {
+  const { booking, by } = await editableBooking(formData);
+  await cancelBooking(booking.manageToken, { by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
+  revalidatePath("/dashboard", "layout");
   return "Termin abgesagt";
+});
+
+/** Trägt einen Termin wieder ein, der im Kalender gelöscht wurde */
+export const restoreBooking = formAction(async (formData: FormData) => {
+  await putBack((await editableBooking(formData)).booking);
+  revalidatePath("/dashboard", "layout");
+  return "Wieder eingetragen";
+});
+
+/** Der Termin findet statt, auch wenn er nicht mehr im Kalender steht */
+export const keepBooking = formAction(async (formData: FormData) => {
+  await keepWithoutEntry((await editableBooking(formData)).booking);
+  revalidatePath("/dashboard", "layout");
+  return "Der Termin findet statt";
 });
 
 /** Nacharbeiten, die nicht geklappt haben: noch einmal versuchen oder den Hinweis entfernen */

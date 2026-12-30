@@ -4,9 +4,9 @@ import type { Interval } from "@/lib/availability";
 import { PRIMARY, byAge, countedCalendars, demoCalendar, mayReadCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
 import { problemSolved, watch } from "@/lib/calendarHealth";
 import { CalendarProblem } from "@/lib/calendarProblems";
-import { cancelGoogleEvent, createGoogleEvent, getGoogleBusy, listGoogleCalendars, type CalendarInfo, type NewEvent } from "@/lib/google";
+import { cancelGoogleEvent, createGoogleEvent, findGoogleEvent, getGoogleBusy, listGoogleCalendars, type CalendarInfo, type EventTime, type NewEvent } from "@/lib/google";
 import type { IgnoredEvent } from "@/lib/ignoredEvent";
-import { cancelMicrosoftEvent, createMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars } from "@/lib/microsoft";
+import { cancelMicrosoftEvent, createMicrosoftEvent, findMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars } from "@/lib/microsoft";
 
 /**
  * Einheitliche Kalender-Schicht. Eine Person kann mehrere Konten verbinden, bei Google und bei Microsoft 365.
@@ -81,13 +81,25 @@ export async function createCalendarEvent(userId: string, event: NewEvent) {
 /** Wo ein Termin steht. Ohne Konto (Altbestand) ist es das zuerst verbundene des Anbieters. */
 export type EventPlace = { userId: string; eventId: string; provider: string; accountId?: string | null; calendarId?: string };
 
-export async function cancelCalendarEvent({ userId, eventId, provider, accountId, calendarId = PRIMARY }: EventPlace) {
-  if (demoCalendar() || eventId.startsWith("demo-")) return;
+async function accountWith({ userId, provider, accountId }: EventPlace) {
   const accounts = byAge(await db.account.findMany({ where: { userId } })).filter((a) => providerOf(a) === provider);
-  const account = accountId ? accounts.find((a) => a.providerAccountId === accountId) : accounts[0];
+  return accountId ? accounts.find((a) => a.providerAccountId === accountId) : accounts[0];
+}
+
+export async function cancelCalendarEvent(place: EventPlace) {
+  const { eventId, provider, calendarId = PRIMARY } = place;
+  if (demoCalendar() || eventId.startsWith("demo-")) return;
+  const account = await accountWith(place);
   if (!account) throw new Error("Das Konto mit diesem Kalender ist nicht mehr verbunden. Bitte den Termin dort von Hand löschen.");
-  if (provider === "microsoft") return cancelMicrosoftEvent(account, eventId);
-  return cancelGoogleEvent(account, calendarId, eventId);
+  await (provider === "microsoft" ? cancelMicrosoftEvent : cancelGoogleEvent)(account, calendarId, eventId);
+}
+
+/** Sieht nach, wann ein Termin im Kalender steht. `null`: Er wurde dort gelöscht. */
+export async function findCalendarEvent(place: EventPlace): Promise<EventTime | null> {
+  const { eventId, provider, calendarId = PRIMARY } = place;
+  const account = await accountWith(place);
+  if (!account) throw new CalendarProblem("access", "Das Konto mit diesem Kalender ist nicht mehr verbunden");
+  return (provider === "microsoft" ? findMicrosoftEvent : findGoogleEvent)(account, calendarId, eventId);
 }
 
 export type AccountCalendars = {

@@ -40,6 +40,8 @@ export async function planConference(
   organizerId: string,
   /** phone: „Telefon: “ und die Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
   meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string },
+  /** Zoom-Meeting, das es für diesen Termin schon gibt */
+  zoom?: { meetingId: string; joinUrl: string },
 ): Promise<ConferencePlan> {
   const fixed = et.locationValue?.trim() || undefined;
   const fixedLink = fixed && /^https?:\/\//i.test(fixed) ? fixed : undefined;
@@ -64,8 +66,8 @@ export async function planConference(
         const url = `https://zoom.us/j/${demoDigits(meeting.seed, 11)}`;
         return { withMeet: false, meetingUrl: url, location: url, zoomMeetingId: `demo-${meeting.seed}`, descriptionLine: `Zoom: ${url}` };
       }
-      if (await hasZoom(organizerId)) {
-        const { meetingId, joinUrl } = await createZoomMeeting(organizerId, meeting);
+      if (zoom || (await hasZoom(organizerId))) {
+        const { meetingId, joinUrl } = zoom ?? (await createZoomMeeting(organizerId, meeting));
         return { withMeet: false, meetingUrl: joinUrl, location: joinUrl, zoomMeetingId: meetingId, descriptionLine: `Zoom: ${joinUrl}` };
       }
       return fixedLink

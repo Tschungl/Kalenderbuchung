@@ -9,11 +9,12 @@ import { formatDateTime } from "@/lib/mail";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
+import { GoneEntry } from "./GoneEntry";
 
 type RowBooking = Pick<
   Booking,
   | "id" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt"
 > & {
   eventType: { title: string };
   host: { name: string | null; email: string | null };
@@ -64,6 +65,8 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
   const changeable = editable && b.startTime.getTime() > now;
   const soon = upcoming && b.startTime.getTime() - now < SOON_MS;
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
+  const label = `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`;
+  const gone = upcoming && b.calendarGoneAt !== null;
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
@@ -75,6 +78,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
             {oneCustomer ? b.eventType.title : name}
             {b.status !== "CONFIRMED" && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
+            {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
           </p>
           <p className="text-sm text-muted">
             {[
@@ -101,6 +105,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
             </details>
           )}
           {pending && changeable && <div className="mt-3"><RequestAnswer request={b} customer={name} timeZone={timeZone} /></div>}
+          {gone && details && changeable && <div className="mt-3"><GoneEntry id={b.id} label={label} customer={name} /></div>}
         </div>
       </div>
       {upcoming && (
@@ -113,7 +118,7 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
           )}
           <BookingMenu
             id={b.id}
-            label={`${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`}
+            label={label}
             email={customer?.email}
             meetingUrl={b.meetingUrl}
             moveUrl={changeable && !pending ? `/booking/${b.manageToken}/verschieben` : undefined}

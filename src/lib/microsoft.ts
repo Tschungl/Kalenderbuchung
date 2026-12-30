@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY } from "@/lib/calendarAccounts";
 import { CalendarProblem } from "@/lib/calendarProblems";
-import type { CalendarInfo, CreatedEvent, NewEvent } from "@/lib/google";
+import type { CalendarInfo, CreatedEvent, EventTime, NewEvent } from "@/lib/google";
 import { isIgnored, type IgnoredEvent } from "@/lib/ignoredEvent";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 
@@ -181,9 +181,34 @@ export async function createMicrosoftEvent(account: Account, calendarId: string,
   return { eventId: created.id, meetUrl: created.onlineMeeting?.joinUrl ?? null, uid: created.iCalUId };
 }
 
-export async function cancelMicrosoftEvent(account: Account, eventId: string) {
+type GraphTime = { start: { dateTime: string }; end: { dateTime: string }; isAllDay?: boolean; isCancelled?: boolean; lastModifiedDateTime?: string };
+
+/** Sieht nach, wann ein Termin im Kalender steht. `null`: Er wurde dort gelöscht. */
+export async function findMicrosoftEvent(account: Account, calendarId: string, eventId: string): Promise<EventTime | null> {
   try {
-    await graph(account, `/me/events/${encodeURIComponent(eventId)}/cancel`, {
+    const e = await graph<GraphTime>(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}?$select=start,end,isAllDay,isCancelled,lastModifiedDateTime`);
+    if (e.isCancelled) return null;
+    return {
+      start: e.isAllDay ? null : utc(e.start.dateTime),
+      end: e.isAllDay ? null : utc(e.end.dateTime),
+      changedAt: e.lastModifiedDateTime ? new Date(e.lastModifiedDateTime) : null,
+    };
+  } catch (err) {
+    if (statusOf(err) !== 404) throw err;
+  }
+  // Fehlt gleich der ganze Kalender, hat niemand den Termin gelöscht
+  try {
+    await graph(account, `${calendarId === PRIMARY ? "/me/calendar" : inCalendar(calendarId)}?$select=id`);
+  } catch (err) {
+    throw statusOf(err) === 404 ? new CalendarProblem("calendar", `Outlook-Kalender ${calendarId} gibt es nicht mehr`, { cause: err }) : err;
+  }
+  return null;
+}
+
+export async function cancelMicrosoftEvent(account: Account, calendarId: string, eventId: string) {
+  try {
+    // Der Weg über den Kalender klappt auch, wenn er einem Kollegen gehört und nur freigegeben ist
+    await graph(account, `${inCalendar(calendarId)}/events/${encodeURIComponent(eventId)}/cancel`, {
       method: "POST",
       body: JSON.stringify({ comment: "Der Termin wurde abgesagt." }),
     });

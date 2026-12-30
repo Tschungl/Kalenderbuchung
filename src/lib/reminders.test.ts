@@ -46,7 +46,7 @@ describe.skipIf(!hasDb)("Erinnerungen", async () => {
   });
 
   it("verschickt fällige Erinnerungen genau einmal", async () => {
-    expect(await sendDueReminders(now)).toBe(2);
+    expect(await sendDueReminders({ now })).toBe(2);
     // je Buchung an Kunde und Gastgeberin
     expect(sendMail).toHaveBeenCalledTimes(4);
     const subjects = sendMail.mock.calls.map((c) => String(c[1]));
@@ -54,7 +54,7 @@ describe.skipIf(!hasDb)("Erinnerungen", async () => {
     expect(subjects.filter((s) => s.includes("in einer Stunde"))).toHaveLength(2);
 
     sendMail.mockClear();
-    expect(await sendDueReminders(new Date(now.getTime() + 60_000))).toBe(0);
+    expect(await sendDueReminders({ now: new Date(now.getTime() + 60_000) })).toBe(0);
     expect(sendMail).not.toHaveBeenCalled();
   });
 });

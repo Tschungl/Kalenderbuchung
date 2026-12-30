@@ -19,9 +19,10 @@ test("die Einrichtungsprüfung probiert alles aus und verschickt eine Test-Mail"
   expect(text).toContain("✓ Microsoft");
   expect(text).toContain("✓ KI-Assistent");
   expect(text).toContain(`✓ E-Mail Test-Mail an ${address}`);
-  // Die Testumgebung schaltet den Minutentakt ab
-  expect(text).toContain("✗ Hintergrund DISABLE_REMINDER_LOOP=1 ohne CRON_SECRET");
-  expect(status).toBe(1);
+  // Die Testumgebung schaltet den Minutentakt ab und stößt die Arbeit von außen an
+  expect(text).toContain("Hintergrund");
+  expect(text).not.toContain("✗");
+  expect(status).toBe(0);
   expect(await world.mails(address)).toEqual([expect.stringContaining("Der Mailversand funktioniert")]);
 });
 

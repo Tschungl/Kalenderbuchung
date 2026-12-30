@@ -13,6 +13,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Mit Bestätigung** (pro Meeting-Typ): Kunden stellen eine Anfrage, die Zeit ist sofort reserviert, und der Termin steht mit der Zusage. Gastgeber antworten im Dashboard oder über den Link in der Mail, ohne Antwort verfällt die Anfrage. Beim Verschieben gilt der alte Termin, bis die neue Zeit bestätigt ist.
 - Nach der Buchung mit einem Klick in den eigenen Kalender: Google, Outlook, Apple und andere
 - Gastgeber bekommen eine Mail bei neuen, verschobenen und abgesagten Terminen (abschaltbar), auf Wunsch mit Grund der Absage
+- **Im Kalender geändert:** Verschiebt ein Gastgeber einen Termin direkt bei Google oder Outlook, gilt die neue Zeit und alle Beteiligten bekommen sie per Mail. Löscht er ihn dort, fragt die App nach, ob der Termin ausfällt.
 - Buchende können Kollegen mit einladen (Name optional, Anzahl pro Meeting-Typ einstellbar). Diese bekommen die Kalendereinladung, eine eigene Mail und die Erinnerungen.
 - Ist ein Kalender nicht erreichbar, gibt es keine freien Zeiten, damit nichts doppelt gebucht wird. Die Person bekommt eine Mail und sieht im Dashboard, was zu tun ist. Gleichzeitige Buchungen derselben Zeit verhindert eine Sperre pro Gastgeber.
 
@@ -196,6 +197,15 @@ SMTP-Zugang (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`
 
 Erinnerungen und Wiederholungen laufen im Minutentakt in der App selbst, auch bei mehreren App-Instanzen geht jede Nachricht nur einmal raus. Wer den Takt lieber von außen steuert, setzt `DISABLE_REMINDER_LOOP=1` und ruft jede Minute `POST /api/cron/reminders` mit `Authorization: Bearer <CRON_SECRET>` auf.
 
+## Änderungen im Kalender
+
+Gastgeber dürfen gebuchte Termine auch direkt in ihrem Kalender verschieben oder löschen. Die App sieht regelmäßig nach: am letzten Tag vor dem Termin alle zehn Minuten, in der Woche davor stündlich, sonst zweimal am Tag und immer kurz vor einer Erinnerung.
+
+- **Verschoben:** Hat sich fünf Minuten lang nichts mehr geändert, gilt die neue Zeit. Kunde, Gäste und Gastgeber bekommen eine Mail, und erinnert wird an die neue Zeit.
+- **Gelöscht:** Abgesagt wird nie von selbst, es kann ja ein Versehen gewesen sein. Der Gastgeber bekommt eine Mail und entscheidet im Dashboard: absagen, wieder eintragen oder ohne Eintrag stattfinden lassen. Bis dahin gehen keine Erinnerungen raus.
+
+Bei Terminen mit mehreren Gastgebern zählt der Kalender des Hauptgastgebers, denn dort steht der Termin.
+
 ## Einbettung
 
 Im Dashboard unter „Integrationen“ steht fertiger Code, zum Beispiel:
@@ -240,7 +250,7 @@ Zeiten immer im ISO-Format mit Zeitzone angeben, z.B. `2027-01-13T10:00:00Z`. Er
 Ereignisse: `booking.requested`, `booking.created`, `booking.declined`, `booking.cancelled`, `booking.rescheduled`, `negotiation.approval_requested`. Bei Meeting-Typen mit Bestätigung kommt zuerst `booking.requested` und mit der Zusage `booking.created`.
 Jeder Aufruf ist ein POST mit JSON `{ event, createdAt, data }` und dem Header `X-Kalender-Signature: t=<unix>,v1=<hex>`, wobei `v1 = HMAC-SHA256(geheimnis, "<t>.<body>")`.
 
-Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden.
+Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere Versuche innerhalb eines Tages. `X-Kalender-Delivery` bleibt dabei gleich, daran lassen sich doppelte Aufrufe erkennen. Beim Verschieben kommen `booking.created` für den neuen, `booking.cancelled` für den alten Termin und `booking.rescheduled` mit beiden. Verschiebt ein Gastgeber den Termin direkt in seinem Kalender, bleibt es dieselbe Buchung: Dann kommt nur `booking.rescheduled`, und `from.id` und `to.id` sind gleich.
 
 ## Aufbau
 
@@ -259,6 +269,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/formAction.ts` | Formular-Aktionen mit Erfolgs- und Fehlermeldung |
 | `src/lib/calendar.ts` | Kalender-Schicht: führt alle Konten einer Person zusammen, Google und Outlook |
 | `src/lib/calendarAccounts.ts`, `src/lib/calendarSettings.ts` | Welches Konto wofür zählt, Konten verbinden, auswählen und trennen |
+| `src/lib/calendarSync.ts` | Übernimmt, was Gastgeber direkt im Kalender verschieben oder löschen |
 | `src/lib/calendarHealth.ts`, `src/lib/calendarCheck.ts` | Merkt sich nicht mehr lesbare Kalender und schreibt der Person |
 | `src/lib/holidays.ts` | Gesetzliche Feiertage |
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |

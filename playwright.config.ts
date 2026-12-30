@@ -6,6 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const PORT = 3100;
 export const MOCK_PORT = 3102;
+export const CRON_SECRET = "nur-fuer-tests-nur-fuer-tests";
 process.env.DATABASE_URL ??= "postgresql://kalender:kalender@localhost:5432/kalender";
 process.env.AUTH_SECRET ??= "nur-fuer-tests-nur-fuer-tests-nur-fuer-tests";
 
@@ -52,7 +53,9 @@ export default defineConfig({
       MOCK_PORT: String(MOCK_PORT),
       DEMO_CALENDAR: "",
       ANTHROPIC_API_KEY: "test",
+      // Die Hintergrundarbeit stoßen die Tests selbst an
       DISABLE_REMINDER_LOOP: "1",
+      CRON_SECRET,
       ENCRYPTION_KEY: "",
       SIGNUP_ALLOWED: "example.com",
     },

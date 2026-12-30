@@ -41,7 +41,10 @@ export type BookingEvent =
   | { type: "declined"; closedBy: ClosedBy; by?: By; reason?: string; previousStart?: Date }
   /** `approvedBy` ist gesetzt, wenn der Termin aus einer Anfrage entstanden ist */
   | { type: "created"; approvedBy?: By }
-  | { type: "rescheduled"; previousStart: Date; approvedBy?: By }
+  /** Im Kalender gelöscht, auf Wunsch des Gastgebers wieder eingetragen */
+  | { type: "restored" }
+  /** `inCalendar`: Jemand hat ihn direkt im Kalender verschoben */
+  | { type: "rescheduled"; previousStart: Date; approvedBy?: By; inCalendar?: boolean }
   /** `by` fehlt, wenn der Kunde selbst abgesagt hat */
   | { type: "cancelled"; by?: By; reason?: string }
   | { type: "reminder"; offsetMin: number };
@@ -66,7 +69,7 @@ export function bookingMails(b: MailBooking, event: BookingEvent): AddressedMail
   for (const host of b.hosts) {
     // Erinnerungen stellt die Organisation ein, und auf eine Anfrage muss jemand antworten. Beides geht immer raus.
     const wanted = host.notifyBookings || event.type === "reminder" || isRequest(event);
-    if (!host.email || !wanted || doneBy(event) === host.id) continue;
+    if (!host.email || !wanted || doneBy(event) === host.id || event.type === "restored") continue;
     mails.push({ to: host.email, replyTo: customer.email, ...renderMail(forHost(b, event, host, customer), b.organization) });
   }
   return mails;
@@ -150,6 +153,8 @@ function forCustomer(b: MailBooking, event: Exclude<BookingEvent, { type: "openR
         note,
       };
     }
+    case "restored":
+      return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], facts: [...base.facts, ...place(b, tx)], action: link, note };
     case "cancelled":
       return {
         ...base,
@@ -194,9 +199,12 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, gu
         subject: `${moved ? tx.moved.subject : tx.invited.subject}: ${what}`,
         title: moved ? tx.moved.title : tx.invited.title(title),
         paragraphs: [tx.guestInvited(customer.name, title, host, moved)],
-        note: tx.guestCalendarNote(customer.name),
+        // Im Kalender verschoben gibt es keine neue Einladung
+        note: moved && event.inCalendar ? tx.guestCannotChange(customer.name) : tx.guestCalendarNote(customer.name),
       };
     }
+    case "restored":
+      return { ...base, subject: `${tx.restored.subject}: ${what}`, title: tx.restored.title, paragraphs: [tx.takesPlace(title, host)], note: tx.guestCalendarNote(customer.name) };
     case "cancelled":
       return { ...base, subject: `${tx.cancelled.subject}: ${what}`, title: tx.cancelled.title, paragraphs: [tx.guestCancelled(title, host)] };
     case "reminder":
@@ -212,7 +220,7 @@ function forGuest(b: MailBooking, event: Exclude<BookingEvent, RequestEvent>, gu
 }
 
 /** Gastgeber lesen alles wie im Dashboard auf Deutsch und werden geduzt. */
-function forHost(b: MailBooking, event: BookingEvent, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
+function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored" }>, host: MailHost, customer: MailBooking["attendees"][number]): MailContent {
   const { title } = b.eventType;
   const when = formatDateTime(b.startTime, host.timeZone);
   const guests = b.attendees.filter((a) => a !== customer);
@@ -256,7 +264,16 @@ function forHost(b: MailBooking, event: BookingEvent, host: MailHost, customer: 
         ? { ...base, subject: `Bestätigt: ${title} mit ${name} am ${when}`, title: "Die Anfrage ist bestätigt", paragraphs: [`die Anfrage von ${name} ist bestätigt, der Termin steht im Kalender.`] }
         : { ...base, subject: `Neue Buchung: ${title} mit ${name} am ${when}`, title: "Neue Buchung", paragraphs: [`${name} hat „${title}“ gebucht.`] };
     case "rescheduled":
-      return { ...base, subject: `Verschoben: ${title} mit ${name} auf ${when}`, title: "Ein Termin wurde verschoben", paragraphs: [`der Termin „${title}“ mit ${name} hat eine neue Zeit.`] };
+      return {
+        ...base,
+        subject: `Verschoben: ${title} mit ${name} auf ${when}`,
+        title: "Ein Termin wurde verschoben",
+        paragraphs: [
+          event.inCalendar
+            ? `der Termin „${title}“ mit ${name} wurde im Kalender verschoben. Die neue Zeit gilt, ${name} weiß Bescheid.`
+            : `der Termin „${title}“ mit ${name} hat eine neue Zeit.`,
+        ],
+      };
     case "cancelled":
       return { ...base, subject: `Abgesagt: ${title} mit ${name} am ${when}`, title: "Ein Termin wurde abgesagt", paragraphs: [`${event.by?.name ?? name} hat den Termin „${title}“ abgesagt.`] };
     case "reminder":
