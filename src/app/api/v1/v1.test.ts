@@ -29,13 +29,17 @@ describe.skipIf(!hasDb)("REST-API", async () => {
   afterAll(() => f.remove());
 
   it("zeigt und ändert mit fremdem oder falschem Schlüssel nichts", async () => {
-    const other = await createFixture("fremd");
+    const other = await createFixture("fremd", 2);
     try {
       const et = await other.eventType();
       const add = (time: string, more: object) =>
         db.booking.create({ data: { organizationId: other.org.id, eventTypeId: et.id, hostId: other.hosts[0].id, startTime: inDays(9, time), endTime: inDays(9, "18:00"), attendees: { create: { name: "Kim", email: "kim@example.com" } }, ...more } });
       const [booking, request] = [await add("09:00", {}), await add("12:00", { status: "PENDING", approvalToken: `t-${other.org.slug}` })];
+      const past = await add("08:00", { startTime: inDays(-2, "08:00"), endTime: inDays(-2, "08:30") });
       const reschedule = await import("./bookings/[id]/reschedule/route");
+      const reassign = await import("./bookings/[id]/reassign/route");
+      const candidates = await import("./bookings/[id]/candidates/route");
+      const noShow = await import("./bookings/[id]/no-show/route");
       const start = inDays(9, "15:00").toISOString();
       const on = (id: string) => ({ params: Promise.resolve({ id }) });
       const post = (body: object = {}) => req("x", { method: "POST", body: JSON.stringify(body) });
@@ -45,6 +49,9 @@ describe.skipIf(!hasDb)("REST-API", async () => {
           one.GET(req("x"), on(booking.id)),
           one.DELETE(req("x", { method: "DELETE" }), on(booking.id)),
           reschedule.POST(post({ start }), on(booking.id)),
+          reassign.POST(post({ hostId: other.hosts[1].id }), on(booking.id)),
+          candidates.GET(req("x"), on(booking.id)),
+          noShow.POST(post(), on(past.id)),
           confirm.POST(post(), on(request.id)),
           decline.POST(post(), on(request.id)),
           slots.GET(req(`slots?eventTypeId=${et.id}&from=${start}&to=${inDays(10, "09:00").toISOString()}`), undefined),

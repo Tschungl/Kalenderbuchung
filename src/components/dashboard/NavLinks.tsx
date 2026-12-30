@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import "./install";
 
 type Item = { href: string; label: string; icon: IconName };
 
@@ -116,6 +117,10 @@ export function MobileNav({ requests, children }: Requests & { children: React.R
           })}
         </ul>
         <div className="mt-3 border-t border-line pt-3">{children}</div>
+        <WarmLink href="/dashboard/konto#app" className="menu-item browser-only mt-1 min-h-11 text-soft">
+          <Icon name="download" />
+          Als App auf den Startbildschirm
+        </WarmLink>
       </div>
     </>
   );

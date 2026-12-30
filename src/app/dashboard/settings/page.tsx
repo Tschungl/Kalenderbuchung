@@ -75,7 +75,7 @@ export default async function SettingsPage() {
         </ActionForm>
       </Section>
 
-      <Section title="Pflichtangaben" text="Stehen unten auf allen Buchungsseiten. In Deutschland sind ein Impressum und Hinweise zum Datenschutz vorgeschrieben.">
+      <Section title="Pflichtangaben" text="Die Links stehen unten auf allen Buchungsseiten und in E-Mails an Kunden. In Deutschland sind ein Impressum und Hinweise zum Datenschutz vorgeschrieben.">
         <ActionForm action={saveLegalLinks}>
           <fieldset disabled={!manager} className="mb-3 space-y-5">
             <div>
@@ -85,6 +85,14 @@ export default async function SettingsPage() {
             <div>
               <label className="label" htmlFor="privacyUrl">Link zur Datenschutzerklärung</label>
               <input className="input" type="url" id="privacyUrl" name="privacyUrl" defaultValue={org.privacyUrl ?? ""} placeholder="https://www.firma.de/datenschutz" maxLength={500} />
+            </div>
+            <div>
+              <label className="label" htmlFor="mailFooter">Angaben unter E-Mails an Kunden</label>
+              <textarea className="input" id="mailFooter" name="mailFooter" rows={4} defaultValue={org.mailFooter ?? ""} placeholder={"Firma GmbH, Hauptstr. 1, 10115 Berlin\nAmtsgericht Charlottenburg, HRB 12345\nGeschäftsführung: Vorname Nachname"} maxLength={1000} aria-describedby="mailFooter-hint" />
+              <p className="hint" id="mailFooter-hint">
+                Wer im Handelsregister steht, muss in geschäftlichen E-Mails dasselbe angeben wie auf Briefpapier, eine GmbH zum Beispiel
+                Rechtsform, Sitz, Registergericht, Registernummer und alle Geschäftsführer.
+              </p>
             </div>
             {manager && <SubmitButton busy="Wird gespeichert…">Speichern</SubmitButton>}
           </fieldset>

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EventTypeMenu } from "@/components/dashboard/EventTypeMenu";
 import { EventTypeForm } from "@/components/eventType/EventTypeForm";
@@ -37,10 +36,10 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
           {active && (
             <>
               <CopyButton value={bookingPageUrl(org, slug)} label="Link kopieren" className="btn-secondary" />
-              <Link href={`/${org.slug}/${slug}`} target="_blank" className="btn-secondary">
+              <a href={`/${org.slug}/${slug}`} target="_blank" className="btn-secondary">
                 Ansehen
                 <Icon name="external" className="h-4 w-4" />
-              </Link>
+              </a>
             </>
           )}
           <EventTypeMenu id={id} title={title} active={active} />

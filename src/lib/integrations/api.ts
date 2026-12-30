@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { durationsOf } from "@/lib/bookable";
+import { UserError } from "@/lib/formAction";
 import { limited } from "@/lib/security/http";
 import { CustomerError } from "@/lib/texts/errors";
 import { authenticateApiKey } from "./apiKeys";
@@ -23,12 +24,14 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
     try {
       return await handler(req, org, ctx);
     } catch (err) {
-      if (err instanceof CustomerError) return NextResponse.json({ error: err.message }, { status: err.status });
+      if (err instanceof UserError) return NextResponse.json({ error: err.message }, { status: err instanceof CustomerError ? err.status : 409 });
       console.error("[api/v1]", err);
       return NextResponse.json({ error: "Unerwarteter Fehler" }, { status: 500 });
     }
   };
 }
+
+export const noSuchBooking = () => NextResponse.json({ error: "Buchung nicht gefunden" }, { status: 404 });
 
 /** Antwort, wenn ein Meeting-Typ die gewünschte Länge nicht anbietet */
 export const noSuchDuration = (et: Parameters<typeof durationsOf>[0]) =>

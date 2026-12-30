@@ -1,6 +1,7 @@
 import { appUrl } from "@/lib/appUrl";
 import { readableOn, textOn } from "@/lib/branding";
 import { splitLinks } from "@/lib/links";
+import { pageTexts } from "@/lib/texts/page";
 import type { Lang } from "@/lib/texts/voice";
 
 /** Fertige Mail: dieselbe Aussage als Text und als HTML */
@@ -8,7 +9,11 @@ export type Mail = { subject: string; text: string; html: string };
 /** `replyTo`: Dort kommt an, was jemand auf die Mail antwortet. Ohne Angabe ist es der Absender der App. `calendarFile` hängt als Datei an. */
 export type AddressedMail = Mail & { to: string; replyTo?: string; calendarFile?: string };
 
-export type MailBrand = { name: string; brandColor: string; logoUrl: string | null };
+/** Wer schreibt. Unter Mails an Kunden stehen auch die Pflichtangaben. */
+export type MailBrand = { name: string; brandColor: string; logoUrl: string | null; mailFooter?: string | null; imprintUrl?: string | null; privacyUrl?: string | null };
+
+/** Dieselbe Gestaltung für Mails ans eigene Team, ohne Pflichtangaben */
+export const forTeam = ({ name, brandColor, logoUrl }: MailBrand): MailBrand => ({ name, brandColor, logoUrl });
 
 type MailLink = { label: string; href: string };
 
@@ -50,10 +55,16 @@ const safeHref = (href: string) => (/^(https?:|mailto:|tel:)/i.test(href) ? esca
 
 /** Baut Text- und HTML-Fassung. Alle Werte werden maskiert, denn Namen und Nachrichten kommen von Kunden. */
 export function renderMail(content: MailContent, brand: MailBrand = APP_BRAND): Mail {
-  return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content), html: html(content, brand) };
+  return { subject: content.subject.replace(/\s+/g, " "), text: plainText(content, brand), html: html(content, brand) };
 }
 
-function plainText({ greeting, paragraphs, ownText, dates = [], facts = [], hints, action, links = [], calendar, note }: MailContent) {
+function legalLinks({ imprintUrl, privacyUrl }: MailBrand, lang: Lang): MailLink[] {
+  const tx = pageTexts(lang === "en" ? "EN" : "SIE");
+  return [...(imprintUrl ? [{ label: tx.imprint, href: imprintUrl }] : []), ...(privacyUrl ? [{ label: tx.privacy, href: privacyUrl }] : [])];
+}
+
+function plainText({ lang = "de", greeting, paragraphs, ownText, dates = [], facts = [], hints, action, links = [], calendar, note }: MailContent, brand: MailBrand) {
+  const legal = [...(brand.mailFooter ? [brand.mailFooter] : []), ...legalLinks(brand, lang).map((l) => `${l.label}: ${l.href}`)];
   return [
     greeting,
     "",
@@ -66,6 +77,7 @@ function plainText({ greeting, paragraphs, ownText, dates = [], facts = [], hint
     ...[action, ...links].filter((l) => l !== undefined).map((l) => `${l.label}: ${l.href}`),
     ...(calendar ? ["", calendar.note] : []),
     ...(note ? ["", note] : []),
+    ...(legal.length ? ["", "--", ...legal] : []),
   ].join("\n");
 }
 
@@ -97,6 +109,7 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, date
       );
     })
     .join("");
+  const legal = [...(brand.mailFooter ? [lines(brand.mailFooter)] : []), legalLinks(brand, lang).map((l) => `<a href="${safeHref(l.href)}" style="color:${SOFT}">${escapeHtml(l.label)}</a>`).join(" &nbsp; ")].filter(Boolean);
   const dateRows = dates
     .map(
       ({ label, links: own }) =>
@@ -128,6 +141,8 @@ function html({ lang = "de", subject, title, greeting, paragraphs, ownText, date
         `<br><span style="font-size:14px;color:${SOFT}">${escapeHtml(calendar.note)}</span></p>`
       : "",
     note ? p(note, `margin:0;font-size:14px;color:${SOFT}`) : "",
-    `</td></tr></table></td></tr></table></body></html>`,
+    `</td></tr>`,
+    legal.length ? `<tr><td style="padding:20px 28px 8px;font:400 12px/1.6 ${FONT};color:${SOFT};word-break:break-word">${legal.join("<br>")}</td></tr>` : "",
+    `</table></td></tr></table></body></html>`,
   ].join("");
 }

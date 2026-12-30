@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
 import { signOut } from "@/auth";
+import { KeepFresh } from "@/components/dashboard/KeepFresh";
 import { MobileNav, NavLinks } from "@/components/dashboard/NavLinks";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
@@ -12,13 +12,22 @@ import { requireMember } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 import { switchOrganization } from "./team/actions";
 
-export const metadata: Metadata = { title: { default: "Dashboard", template: "%s · Kalenderbuchung" }, robots: { index: false } };
+export const metadata: Metadata = {
+  title: { default: "Dashboard", template: "%s · Kalenderbuchung" },
+  robots: { index: false },
+  // Nur das Dashboard lässt sich als App installieren, die Buchungsseiten der Kunden nicht
+  manifest: "/app.webmanifest",
+  appleWebApp: { title: "Termine" },
+  icons: { apple: "/apple-touch-icon.png" },
+};
 
-export const viewport: Viewport = APP_VIEWPORT;
+// Bis an den Rand, weil es als App keine Browserleiste gibt. Den Platz für den Strich am unteren Rand lässt globals.css frei.
+export const viewport: Viewport = { ...APP_VIEWPORT, viewportFit: "cover" };
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, org, memberships } = await requireMember();
   const requests = await db.booking.count({ where: openRequests({ organizationId: org.id, onlyHost: user.id }) });
+  // Öffnet einen neuen Tab, deshalb kein <Link>: Der würde die Seite hier umsonst im Voraus laden
   const bookingPage = `/${org.slug}`;
   const profile = (
     <div className="flex items-center gap-3">
@@ -33,7 +42,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </div>
   );
   return (
-    <div className="app lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+    <div className="app camera-gap lg:grid lg:min-h-screen lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+      <KeepFresh />
       <header className="border-line bg-surface max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r">
         <div className="flex items-center gap-3 px-4 py-3 lg:px-5 lg:pb-3 lg:pt-6">
           <Logo className="h-8 w-8 shrink-0" />
@@ -57,23 +67,23 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ) : (
             <div className="min-w-0 flex-1"><OrgName name={org.name} /></div>
           )}
-          <Link href={bookingPage} target="_blank" className="btn-icon lg:hidden" aria-label="Buchungsseite öffnen" title="Buchungsseite öffnen">
+          <a href={bookingPage} target="_blank" className="btn-icon lg:hidden" aria-label="Buchungsseite öffnen" title="Buchungsseite öffnen">
             <Icon name="external" />
-          </Link>
+          </a>
         </div>
         <nav aria-label="Hauptmenü" className="hidden flex-1 overflow-y-auto px-3 py-3 lg:block">
           <NavLinks requests={requests} />
         </nav>
         <div className="hidden space-y-3 border-t border-line p-4 lg:block">
-          <Link href={bookingPage} target="_blank" className="btn-secondary w-full">
+          <a href={bookingPage} target="_blank" className="btn-secondary w-full">
             Buchungsseite öffnen
             <Icon name="external" className="h-4 w-4" />
-          </Link>
+          </a>
           {profile}
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-8 lg:py-10">{children}</main>
-      <nav aria-label="Hauptmenü" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden">
+      <nav aria-label="Hauptmenü" className="tab-bar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden">
         <MobileNav requests={requests}>{profile}</MobileNav>
       </nav>
     </div>

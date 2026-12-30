@@ -109,6 +109,24 @@ describe("Mails zu Buchungen", () => {
     });
   });
 
+  it("setzt Pflichtangaben unter jede Mail an Kunden und Gäste, nicht unter die ans Team", () => {
+    const organization = { ...booking.organization, mailFooter: "Muster GmbH <Berlin>\nHRB 12345", imprintUrl: "https://firma.example/impressum", privacyUrl: null };
+    const mails = (change: Partial<MailBooking> = {}) => [
+      ...bookingMails({ ...booking, organization, ...change }, { type: "created" }),
+      ...seriesMails([{ ...booking, organization, ...change }], { type: "created", by: { userId: "x", name: "Henry Host" } }),
+    ];
+    for (const { to, text, html } of mails()) {
+      const outside = !["hanna@example.com", "henry@example.com"].includes(to);
+      expect(text.endsWith("\n\n--\nMuster GmbH <Berlin>\nHRB 12345\nImpressum: https://firma.example/impressum"), to).toBe(outside);
+      expect(html.includes("Muster GmbH &lt;Berlin&gt;<br>HRB 12345<br>"), to).toBe(outside);
+      expect(html.includes('href="https://firma.example/impressum"'), to).toBe(outside);
+      expect(html).not.toContain("Datenschutz");
+    }
+    expect(mails({ language: "EN" })[0].text).toContain("Legal notice: https://firma.example/impressum");
+    // Ohne Angaben endet die Mail wie bisher
+    expect(bookingMails(booking, { type: "created" })[0].text).not.toContain("--");
+  });
+
   it("maskiert Eingaben von Kunden in der HTML-Fassung", () => {
     for (const { html } of Object.values(mailsFor({ type: "created" }))) {
       expect(html).not.toContain("<script>");

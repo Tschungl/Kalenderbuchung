@@ -1,4 +1,5 @@
 import { DeleteAccount } from "@/components/dashboard/DeleteAccount";
+import { InstallApp } from "@/components/dashboard/InstallApp";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Section } from "@/components/ui/Section";
 import { WarmLink } from "@/components/ui/WarmLink";
@@ -31,6 +32,12 @@ export default async function AccountPage() {
           <SubmitButton busy="Wird gespeichert…">Speichern</SubmitButton>
         </ActionForm>
       </Section>
+
+      <div className="browser-only">
+        <Section id="app" title="Als App" text="Das Dashboard gibt es auch als App, mit eigenem Symbol auf dem Startbildschirm und ohne Adressleiste.">
+          <InstallApp />
+        </Section>
+      </div>
 
       <Section title="Angemeldete Geräte" text="Ein fremdes oder verlorenes Gerät? Melde es hier ab.">
         <p className="text-sm">{devices > 1 ? `Du bist auf ${devices} Geräten oder in mehreren Browsern angemeldet.` : "Du bist nur hier angemeldet."}</p>
