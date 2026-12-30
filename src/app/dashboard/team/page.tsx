@@ -22,6 +22,8 @@ import { inviteMember, removeMember, revokeInvitation } from "./actions";
 
 export const metadata = { title: "Team" };
 
+const CALENDAR_STATE = { missing: "Kalender nicht verbunden", readonly: "Kalender nur lesbar", broken: "Kalender nicht lesbar" };
+
 export default async function TeamPage() {
   const { org, user, membership: me } = await requireMember();
   const manager = canManage(me.role);
@@ -98,7 +100,7 @@ export default async function TeamPage() {
                   {calendar.state === "ok" ? (
                     calendar.providers.map((p) => <span key={p} className="badge bg-good-wash text-good">{PROVIDER_LABEL[p]}</span>)
                   ) : (
-                    <span className="badge bg-warn-wash text-warn">{calendar.state === "broken" ? "Kalender nicht lesbar" : "Kalender nicht verbunden"}</span>
+                    <span className="badge bg-warn-wash text-warn">{CALENDAR_STATE[calendar.state]}</span>
                   )}
                   {events === 1 ? "1 Meeting-Typ" : `${events} Meeting-Typen`}
                   {bookings > 0 && (manager ? <WarmLink href={`/dashboard/bookings?host=${m.userId}`} className="link">{count}</WarmLink> : <span>{count}</span>)}

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { decryptSecret } from "@/lib/security/crypto";
 import { calendarAccount } from "@/test/fixtures";
 
@@ -11,12 +11,14 @@ vi.mock("@/lib/google", () => ({
   })),
   cancelGoogleEvent: vi.fn(async () => undefined),
 }));
-vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mail")>()), sendMail: vi.fn(async () => undefined) }));
+const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (_to: string, _subject: string) => undefined) }));
+vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mail")>()), ...mail }));
 
 describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
   const { db } = await import("@/lib/db");
   const { createBooking, cancelBooking } = await import("./booking");
   const { planConference } = await import("./conference");
+  const { createZoomMeeting, disconnectZoom, keepZoomConnected } = await import("./zoom");
   const { loadEventTypeById } = await import("./slots");
   const google = await import("@/lib/google");
   const suffix = Date.now().toString(36);
@@ -54,7 +56,7 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
       },
     });
     userId = user.id;
-    const org = await db.organization.create({ data: { name: "Zoom", slug: `zoom-${suffix}` } });
+    const org = await db.organization.create({ data: { name: "Zoom", slug: `zoom-${suffix}`, memberships: { create: { userId, role: "OWNER" } } } });
     orgId = org.id;
     const et = await db.eventType.create({
       data: { organizationId: org.id, slug: "z", title: "Zoom-Call", minNoticeMin: 0, locationType: "ZOOM", hosts: { create: { userId } } },
@@ -99,5 +101,95 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
 
     await cancelBooking(booking.manageToken);
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).includes("/meetings/81234567890") && i?.method === "DELETE")).toBe(true);
+  });
+
+  describe("wenn das gespeicherte Token nicht mehr gilt", () => {
+    /** Zoom antwortet auf diese Adresse einmalig oder dauerhaft anders als sonst */
+    const zoomSays = (path: string, status: number, body: unknown, times = Infinity) => {
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        String(url).endsWith(path) && times-- > 0 ? new Response(JSON.stringify(body), { status }) : usual(url, init),
+      );
+      onTestFinished(() => void fetchMock.mockImplementation(usual));
+    };
+    const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const connect = (validMs: number, tokens = { accessToken: "alt", refreshToken: "r1" }) => {
+      const data = { zoomUserId: "z1", ...tokens, expiresAt: new Date(Date.now() + validMs) };
+      return db.zoomConnection.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    };
+    const connected = () => db.zoomConnection.findUnique({ where: { userId } });
+    const book = async (h: number) =>
+      createBooking((await loadEventTypeById(etId))!, { start: at(h), name: "Kunde", email: "k@example.com", timeZone: "UTC", guests: [] });
+    const mailsToHost = () => mail.sendMail.mock.calls.filter(([to, subject]) => to.startsWith("zoom-") && subject.includes("Zoom ist nicht mehr verbunden"));
+    const REFUSED = { reason: "Invalid Token!", error: "invalid_request" };
+
+    beforeEach(() => {
+      fetchMock.mockClear();
+      mail.sendMail.mockClear();
+    });
+
+    it("erneuern es mehrere gleichzeitige Buchungen nur einmal, denn Zoom nimmt es nur einmal an", async () => {
+      await connect(-1000);
+      const meetings = await Promise.all(Array.from({ length: 5 }, () => createZoomMeeting(userId, meeting)));
+      expect(meetings).toHaveLength(5);
+      expect(calls("/oauth/token")).toBe(1);
+      expect(decryptSecret((await connected())!.refreshToken)).toBe("r2");
+    });
+
+    it("klappt die Buchung ohne Zoom-Meeting, und der Gastgeber erfährt es einmal", async () => {
+      await connect(-1000);
+      zoomSays("/oauth/token", 400, REFUSED);
+      const booking = await book(11);
+      expect(booking).toMatchObject({ status: "CONFIRMED", meetingUrl: null, zoomMeetingId: null });
+      expect(await connected()).toBeNull();
+      await book(12);
+      expect(mailsToHost()).toHaveLength(1);
+      expect(calls("/oauth/token")).toBe(1);
+    });
+
+    it("genauso, wenn jemand den Zugriff bei Zoom entzogen hat", async () => {
+      await connect(3600_000);
+      zoomSays("/users/me/meetings", 401, { code: 124, message: "Invalid access token." });
+      zoomSays("/oauth/token", 400, REFUSED);
+      expect(await book(13)).toMatchObject({ status: "CONFIRMED", meetingUrl: null });
+      expect(await connected()).toBeNull();
+      expect(mailsToHost()).toHaveLength(1);
+    });
+
+    it("genauso nach einem neuen ENCRYPTION_KEY, und Trennen geht auch dann", async () => {
+      const unreadable = { accessToken: `enc1:${"A".repeat(60)}`, refreshToken: `enc1:${"B".repeat(60)}` };
+      await connect(3600_000, unreadable);
+      expect(await book(14)).toMatchObject({ status: "CONFIRMED", meetingUrl: null });
+      expect(mailsToHost()).toHaveLength(1);
+      expect(calls("/oauth/token")).toBe(0);
+      await connect(3600_000, unreadable);
+      await disconnectZoom(userId);
+      expect(await connected()).toBeNull();
+    });
+
+    it("holt es ein neues, wenn Zoom es vor der Zeit ablehnt", async () => {
+      await connect(3600_000);
+      zoomSays("/users/me/meetings", 401, { code: 124, message: "Access token is expired." }, 1);
+      expect(await createZoomMeeting(userId, meeting)).toMatchObject({ meetingId: "81234567890" });
+      expect(calls("/oauth/token")).toBe(1);
+    });
+
+    it("verfällt es nicht, auch wenn monatelang kein Termin über Zoom läuft", async () => {
+      await connect(-29 * 86400_000);
+      await keepZoomConnected();
+      expect(calls("/oauth/token")).toBe(0);
+      await connect(-31 * 86400_000);
+      await keepZoomConnected();
+      expect(calls("/oauth/token")).toBe(1);
+      expect(decryptSecret((await connected())!.refreshToken)).toBe("r2");
+    });
+
+    it("bleibt die Verbindung bei einer Störung von Zoom bestehen", async () => {
+      await connect(-1000);
+      zoomSays("/oauth/token", 503, {});
+      await expect(createZoomMeeting(userId, meeting)).rejects.toThrow("503");
+      expect(await connected()).not.toBeNull();
+      expect(mailsToHost()).toHaveLength(0);
+    });
   });
 });

@@ -4,8 +4,7 @@ import { getBusy } from "@/lib/calendar";
 import { PROVIDER_LABEL, demoCalendar, providerOf } from "@/lib/calendarAccounts";
 import { problemText } from "@/lib/calendarProblems";
 import { db } from "@/lib/db";
-import { enqueueAndRun } from "@/lib/jobs";
-import { renderMail } from "@/lib/mailLayout";
+import { writePerson } from "@/lib/personalMail";
 
 /** So lange bleibt Zeit, eine Störung selbst zu beheben, bevor eine Mail kommt */
 const GRACE_MIN = 5;
@@ -37,20 +36,17 @@ export async function reportBrokenCalendars(now = new Date()): Promise<number> {
 }
 
 async function mailOwner({ userId, provider, email, problem }: Broken) {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { name: true, email: true, memberships: { select: { organizationId: true }, orderBy: { createdAt: "asc" }, take: 1 } },
-  });
-  const organizationId = user?.memberships[0]?.organizationId;
-  if (!user?.email || !organizationId) return;
-  const label = PROVIDER_LABEL[providerOf({ provider })];
-  const mail = renderMail({
-    subject: `Bitte prüfen: ${label} ist nicht mehr lesbar`,
-    title: "Dein Kalender ist nicht mehr lesbar",
-    greeting: user.name ? `Hallo ${user.name},` : "Hallo,",
-    paragraphs: [problemText(problem!), "Bis dahin zeigt die Buchungsseite keine freien Zeiten mit dir, damit niemand doppelt bucht."],
+  const kind = providerOf({ provider });
+  const label = PROVIDER_LABEL[kind];
+  const locked = problem === "write";
+  await writePerson(userId, {
+    subject: locked ? `Bitte prüfen: In deinen ${label} lässt sich nichts eintragen` : `Bitte prüfen: ${label} ist nicht mehr lesbar`,
+    title: locked ? "In deinen Kalender lässt sich nichts eintragen" : "Dein Kalender ist nicht mehr lesbar",
+    paragraphs: [
+      problemText(problem!, kind),
+      `Bis dahin zeigt die Buchungsseite keine freien Zeiten mit dir, ${locked ? "denn jede Buchung würde scheitern" : "damit niemand doppelt bucht"}.`,
+    ],
     facts: [{ label: "Kalender", value: email ? `${label} (${email})` : label }],
     action: { label: "Kalender prüfen", href: `${appUrl()}/dashboard/availability#kalender` },
   });
-  await enqueueAndRun(organizationId, [{ kind: "mail", payload: { to: user.email, ...mail } }]);
 }

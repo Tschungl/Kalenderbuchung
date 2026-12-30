@@ -159,14 +159,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             {apiKeys.length > 0 && (
               <ul className="divide-y divide-line text-sm">
                 {apiKeys.map((k) => (
-                  <li key={k.id} className="flex items-center justify-between py-2">
-                    <span>
-                      <span className="font-medium">{k.name}</span>{" "}
+                  <li key={k.id} className="flex items-center justify-between gap-3 py-2">
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="font-medium [overflow-wrap:anywhere]">{k.name}</span>
                       <code className="text-muted">{k.prefix}…</code>
-                      {k.readOnly && <span className="badge ml-2 bg-raised text-soft">nur lesen</span>}
-                      <span className="ml-2 text-xs text-muted">
-                        {k.lastUsedAt ? `zuletzt genutzt ${dt.format(k.lastUsedAt)}` : "noch nie genutzt"}
-                      </span>
+                      {k.readOnly && <span className="badge bg-raised text-soft">nur lesen</span>}
+                      <span className="text-xs text-muted">{k.lastUsedAt ? `zuletzt genutzt ${dt.format(k.lastUsedAt)}` : "noch nie genutzt"}</span>
                     </span>
                     <ConfirmButton
                       action={deleteApiKey.bind(null, k.id)}

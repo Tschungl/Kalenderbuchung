@@ -25,8 +25,11 @@ COPY --from=build /app/prisma ./prisma
 COPY pruefen.mjs ./
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
-# Prisma-CLI mit allen Abhängigkeiten (z.B. "effect") getrennt installieren, nur für die Migrationen
-RUN npm install --prefix /opt/prisma --no-save --no-audit --no-fund prisma@6.19.3 \
+# Prisma-CLI mit allen Abhängigkeiten getrennt installieren, nur für die Migrationen.
+# Prisma verlangt von "effect" und "deepmerge-ts" Versionen mit bekannten Lücken, deshalb hier wie in package.json die behobenen.
+RUN mkdir /opt/prisma \
+    && echo '{"private":true,"dependencies":{"prisma":"6.19.3"},"overrides":{"effect":"^3.22.6","deepmerge-ts":"^8.0.3"}}' > /opt/prisma/package.json \
+    && npm install --prefix /opt/prisma --no-package-lock --no-audit --no-fund \
     && chown -R app:app /opt/prisma
 USER app
 # Welcher Stand läuft, steht im Dashboard unter „Betrieb“. Erst hier, sonst müsste jedes Mal alles neu gebaut werden.

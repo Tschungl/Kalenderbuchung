@@ -27,6 +27,12 @@ import { settleJob } from "./actions";
 
 export const metadata = { title: "Übersicht" };
 
+const CALENDAR_HINT = {
+  missing: "Dein Kalender ist nicht verbunden",
+  readonly: "In deinen Kalender lässt sich nichts eintragen",
+  broken: "Dein Kalender ist nicht mehr lesbar",
+};
+
 const MODE_LABEL = { SINGLE: "Einzeln", COLLECTIVE: "Alle zusammen", ROUND_ROBIN: "Reihum im Team" } as const;
 
 function greeting(hour: number, name: string | null) {
@@ -94,7 +100,7 @@ export default async function OverviewPage() {
       {calendar !== "ok" && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-warn-wash p-5">
           <div className="min-w-56 flex-1">
-            <h2 className="section-title">{calendar === "broken" ? "Dein Kalender ist nicht mehr lesbar" : "Dein Kalender ist nicht verbunden"}</h2>
+            <h2 className="section-title">{CALENDAR_HINT[calendar]}</h2>
             <p className="mt-1 text-sm">Bis das behoben ist, zeigt die Buchungsseite keine freien Zeiten mit dir.</p>
           </div>
           <Link href="/dashboard/availability#kalender" className="btn">Kalender prüfen</Link>

@@ -117,7 +117,7 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
 
 export { expect };
 
-export type Person = { sub: string; email: string; name: string; /** Erlaubt den Zugriff auf den Kalender nicht */ noCalendar?: boolean };
+export type Person = { sub: string; email: string; name: string; /** Erlaubt den Zugriff auf den Kalender nicht */ noCalendar?: boolean; /** Setzt bei Google nur das Häkchen zum Lesen */ onlyRead?: boolean };
 
 const loginPages = new WeakMap<Page, CDPSession>();
 

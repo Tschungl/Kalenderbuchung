@@ -132,6 +132,27 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     expect(calls.at(-1)?.url).toContain("/me/events/evt-ms-1/cancel");
   });
 
+  it("erkennt einen Kalender, der nur zum Lesen freigegeben ist", async () => {
+    const event = { summary: "Test", start: day[0], end: day[1], timeZone: "UTC", attendees: [], withMeet: false, requestId: "ab12" };
+    answer([newToken, ["", () => Response.json({ error: { code: "ErrorAccessDenied" } }, { status: 403 })]]);
+    await expect(ms.createMicrosoftEvent(account, "team=", event)).rejects.toMatchObject({ kind: "write" });
+    await expect(ms.getMicrosoftBusy(account, ["team="], ...day)).rejects.toMatchObject({ kind: "access" });
+  });
+
+  it("löscht einen Termin, der sich nicht absagen lässt, weil niemand eingeladen war", async () => {
+    answer([newToken, ["/cancel", () => Response.json({ error: { code: "ErrorInvalidRequest" } }, { status: 400 })], ["/events/", () => new Response(null, { status: 204 })]]);
+    await ms.cancelMicrosoftEvent(account, "primary", "evt-ohne-gast");
+    expect(calls.filter((c) => c.url.includes("/events/")).map((c) => [c.init?.method, c.url.split("/v1.0")[1]])).toEqual([
+      ["POST", "/me/events/evt-ohne-gast/cancel"],
+      ["DELETE", "/me/events/evt-ohne-gast"],
+    ]);
+    // Schon gelöscht ist auch gut, alles andere kommt später noch einmal dran
+    answer([newToken, ["/cancel", () => new Response(null, { status: 400 })], ["/events/", () => new Response(null, { status: 404 })]]);
+    await ms.cancelMicrosoftEvent(account, "primary", "evt-ohne-gast");
+    answer([newToken, ["/cancel", () => new Response(null, { status: 503 })]]);
+    await expect(ms.cancelMicrosoftEvent(account, "primary", "evt-ohne-gast")).rejects.toMatchObject({ status: 503 });
+  });
+
   it("versucht es noch einmal, wenn die Antwort ausbleibt, und findet verlorene Einträge wieder", async () => {
     const [start, end] = [new Date("2030-03-04T09:00:00Z"), new Date("2030-03-04T09:30:00Z")];
     const event = { summary: "Beratung", start, end, timeZone: "UTC", attendees: [], withMeet: false, requestId: "r2" };

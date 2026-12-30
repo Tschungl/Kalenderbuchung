@@ -105,6 +105,7 @@ describe("Google Kalender", () => {
         items: [
           { id: "de.german#holiday@group.v.calendar.google.com", summary: "Feiertage", accessRole: "reader" },
           { id: TEAM, summary: "calendar-7", summaryOverride: "Team", accessRole: "writer" },
+          { id: "praxis@group.calendar.google.com", summary: "Praxis", accessRole: "writerWithoutPrivateAccess" },
           { id: "anna@example.com", summary: "Anna", primary: true, accessRole: "owner" },
         ],
       },
@@ -115,6 +116,7 @@ describe("Google Kalender", () => {
         { id: "primary", name: "Anna", writable: true },
         { id: "de.german#holiday@group.v.calendar.google.com", name: "Feiertage", writable: false },
         { id: TEAM, name: "Team", writable: true },
+        { id: "praxis@group.calendar.google.com", name: "Praxis", writable: true },
       ],
     });
   });
@@ -166,6 +168,22 @@ describe("Google Kalender", () => {
     expect(api.events.insert).toHaveBeenCalledTimes(1);
     api.events.insert.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
     await expect(create()).rejects.toBe(lost);
+  });
+
+  it("erkennt, dass sich in einen Kalender nichts eintragen lässt", async () => {
+    const create = () => kindOf(createGoogleEvent(account, TEAM, { summary: "Test", start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: false, requestId: "ab12" }));
+    const answers: [unknown, string][] = [
+      [failure(403, "requiredAccessLevel"), "write"],
+      [failure(403, "insufficientPermissions"), "write"],
+      [failure(401, "authError"), "access"],
+      [failure(403, "rateLimitExceeded"), "Störung"],
+      [failure(400, "invalid"), "Störung"],
+    ];
+    for (const [err, kind] of answers) {
+      api.events.insert.mockReset().mockRejectedValue(err);
+      expect(await create()).toBe(kind);
+      expect(api.events.insert).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("findet heraus, wann ein Termin im Kalender steht", async () => {

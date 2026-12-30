@@ -70,7 +70,8 @@ async function fits(booking: BookingDetails, people: Colleague[], busyOf = getBu
   const own = await occupancy(team, people.map((p) => p.id), start, end, { ignoreId: booking.id, ignoreGroup: booking.groupId ?? undefined });
   const [from, to] = [new Date(start.getTime() - eventType.bufferBeforeMin * MIN_MS), new Date(end.getTime() + eventType.bufferAfterMin * MIN_MS)];
   const fit = async (person: Colleague): Promise<Fit> => {
-    if (connectionOf(person).state === "missing") return unable("Kein Kalender verbunden");
+    const { state } = connectionOf(person);
+    if (state === "missing" || state === "readonly") return unable(state === "missing" ? "Kein Kalender verbunden" : "Kalender nur lesbar");
     const target = targetOf(person, person.accounts);
     const missing = booking.meetingUrl && missingForVideo(eventType, { zoom: !!person.zoom, provider: target ? providerOf(target.account) : "google" });
     if (missing) return unable(missing);

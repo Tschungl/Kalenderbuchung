@@ -117,6 +117,30 @@ test("ein Konto ohne Erlaubnis oder mit eigenem Zugang stört die vorhandenen Ka
   await expect(card(page).getByRole("region")).toHaveCount(1);
 });
 
+test("fehlt bei Google das Häkchen zum Eintragen, sagt die App sofort, was zu tun ist", async ({ page, world }) => {
+  const { slug } = await world.eventType({ durationMin: 60, slotStepMin: 60 });
+  const host = world.hosts[0];
+  const { providerAccountId } = await db.account.findFirstOrThrow({ where: { userId: host.id } });
+  const person = { sub: providerAccountId, email: host.email!, name: host.name! };
+  await world.signIn(page);
+  await page.goto("/dashboard/availability");
+  await loginAs(page, { ...person, onlyRead: true });
+  await card(page).getByRole("button", { name: /Weitere Aktionen/ }).click();
+  await page.getByRole("button", { name: "Neu verbinden" }).click();
+  await expect(card(page)).toContainText("nichts eintragen");
+  await expect(card(page)).toContainText("setze bei Google alle Häkchen");
+  // Kunden sehen lieber keine Zeiten als bei jeder Buchung eine Fehlermeldung
+  expect(await freeHours(page, world, slug)).toEqual([]);
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "In deinen Kalender lässt sich nichts eintragen" })).toBeVisible();
+  await page.getByRole("link", { name: "Kalender prüfen" }).click();
+  await loginAs(page, person);
+  await card(page).getByRole("button", { name: "Neu verbinden", exact: true }).first().click();
+  await expect(card(page).getByLabel(/Mein Kalender/)).toBeChecked();
+  await expect(card(page)).not.toContainText("nichts eintragen");
+  expect(await freeHours(page, world, slug)).toContain(13);
+});
+
 test("ein gelöschter Kalender fällt auf und lässt sich beheben", async ({ page, world }) => {
   const { slug } = await world.eventType({ durationMin: 60, slotStepMin: 60 });
   await db.account.updateMany({ where: { userId: world.hosts[0].id }, data: { busyCalendars: ["primary", "gibt-es-nicht-mehr"] } });

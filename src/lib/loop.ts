@@ -6,19 +6,21 @@ import { db } from "@/lib/db";
 import { runDueJobs } from "@/lib/jobs";
 import { sendDueReminders, sendFollowUps } from "@/lib/reminders";
 import { settleRequests } from "@/lib/requests";
+import { keepZoomConnected } from "@/lib/zoom";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** So oft wird nachgesehen, ob die Kalender aller Gastgeber noch erreichbar sind */
-const CALENDAR_CHECK_MS = 6 * 60 * MINUTE;
+/** So oft wird nachgesehen, ob die Kalender aller Gastgeber noch erreichbar sind und Zoom verbunden bleibt */
+const CONNECTION_CHECK_MS = 6 * 60 * MINUTE;
 
-let calendarsCheckedAt = 0;
+let connectionsCheckedAt = 0;
 
 /** Ein Durchlauf der Hintergrundarbeit: Erinnerungen, Nachrichten nach dem Termin, offene Anfragen, liegengebliebene Nachrichten, der Abgleich mit den Kalendern und getrennte Kalender. */
 export async function runBackgroundWork() {
-  if (Date.now() - calendarsCheckedAt > CALENDAR_CHECK_MS) {
-    calendarsCheckedAt = Date.now();
+  if (Date.now() - connectionsCheckedAt > CONNECTION_CHECK_MS) {
+    connectionsCheckedAt = Date.now();
     await checkCalendars().catch((err) => console.error("[hintergrund] Kalender nicht geprüft", err));
+    await keepZoomConnected().catch((err) => console.error("[hintergrund] Zoom nicht geprüft", err));
   }
   const results = await Promise.allSettled([sendDueReminders(), sendFollowUps(), settleRequests(), runDueJobs(), reportBrokenCalendars(), syncCalendars(), askAboutGone()]);
   const [sent, followUps, requests, retried, brokenCalendars, calendarChanges, asked] = results.map((r) => {

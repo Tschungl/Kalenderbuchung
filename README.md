@@ -174,6 +174,8 @@ Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeic
    Autorisierte Weiterleitungs-URI: `https://<deine-domain>/api/auth/callback/google` (lokal: `http://localhost:3000/api/auth/callback/google`).
 5. Client-ID und Secret in `.env` als `AUTH_GOOGLE_ID` und `AUTH_GOOGLE_SECRET` eintragen.
 
+Beim Anmelden fragt Google mit eigenen Häkchen, ob die App den Kalender lesen und ob sie Termine eintragen darf. Beide sind nötig. Fehlt eins, weist das Dashboard darauf hin, und die Buchungsseite zeigt keine Zeiten mit dieser Person.
+
 Solange die App bei Google den Status „Test“ hat, können sich nur eingetragene Testnutzer anmelden, höchstens 100. Außerdem [läuft ihr Kalenderzugriff nach sieben Tagen ab](https://support.google.com/cloud/answer/15549945), dann müssen sie ihn neu verbinden. Für den Betrieb den Status auf „In Produktion“ stellen und die App von Google verifizieren lassen, weil die Kalender-Bereiche als „sensibel“ gelten.
 
 ## Microsoft 365 / Outlook einrichten (optional)
@@ -200,7 +202,7 @@ Lässt sich ein ausgewählter Kalender nicht mehr lesen, zum Beispiel nach einem
 3. Bereiche (Scopes): `meeting:write:meeting`, `meeting:delete:meeting`, `user:read:user`.
 4. Client-ID und Secret in `.env` als `ZOOM_CLIENT_ID` und `ZOOM_CLIENT_SECRET` eintragen.
 
-Danach verbindet jeder Gastgeber sein Zoom-Konto unter Dashboard → Integrationen → Videokonferenz. Bei Meeting-Typen mit Ort „Zoom“ legt die App pro Buchung ein Zoom-Meeting an, trägt den Link in Kalender und Mails ein und löscht es bei Absage wieder. Ohne Verbindung wird der feste Zoom-Link aus der Ortsangabe des Meeting-Typs verwendet.
+Danach verbindet jeder Gastgeber sein Zoom-Konto unter Dashboard → Integrationen → Videokonferenz. Bei Meeting-Typen mit Ort „Zoom“ legt die App pro Buchung ein Zoom-Meeting an, trägt den Link in Kalender und Mails ein und löscht es bei Absage wieder. Ohne Verbindung wird der feste Zoom-Link aus der Ortsangabe des Meeting-Typs verwendet. Nimmt Zoom eine Verbindung nicht mehr an, zum Beispiel weil der Gastgeber den Zugriff dort entzogen hat, klappen Buchungen weiter wie ohne Verbindung, und er bekommt eine Mail.
 
 **Teams:** Bei Ort „Microsoft Teams“ erzeugt Outlook für Gastgeber mit Microsoft-365-Anmeldung automatisch ein Teams-Meeting. Für Gastgeber mit Google Kalender wird der feste Teams-Link aus der Ortsangabe verwendet.
 
