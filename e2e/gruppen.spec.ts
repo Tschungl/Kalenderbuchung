@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
+import { formatDay } from "@/lib/calendarGrid";
 import { db } from "@/lib/db";
 import { ALWAYS, inDays } from "@/test/fixtures";
-import { chooseDay, chooseTime, expect, fillContact, test, type World } from "./support/world";
+import { chooseDay, chooseTime, dayButton, expect, fillContact, test, type World } from "./support/world";
 
 const times = (page: Page) => page.locator(".slot-btn");
 /** Text einer Mail oder ihres Anhangs. Der Kalendereintrag hängt als Base64 an. */
@@ -139,9 +140,9 @@ test("Kunde verlegt den eigenen Platz in einen anderen Kurs und sagt dort ab", a
 
   await page.goto(`/booking/${erika.booking.manageToken}/verschieben`);
   await times(page).first().waitFor();
-  const inMonth = second.getUTCMonth() === new Date().getUTCMonth();
-  if (!inMonth) await page.getByRole("button", { name: "Nächster Monat" }).click();
-  await page.locator(".day-btn.is-free").getByText(String(second.getUTCDate()), { exact: true }).click();
+  const day = dayButton(page, formatDay(second.toISOString().slice(0, 10)));
+  if (!(await day.count())) await page.getByRole("button", { name: "Nächster Monat" }).click();
+  await day.click();
   await chooseTime(page, inBerlin(second));
   await expect(page.getByText("Der bisherige Platz wird danach automatisch frei.")).toBeVisible();
   await page.getByRole("button", { name: "Termin verschieben" }).click();

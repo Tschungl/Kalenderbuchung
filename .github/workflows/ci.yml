@@ -93,8 +93,8 @@ jobs:
         run: docker build -t ghcr.io/tschungl/kalenderbuchung:latest .
       - name: Einrichten und starten
         run: |
-          # Antworten: Adresse, Google, Microsoft, Mailserver mit Port, Benutzer, Passwort und Absender, dann vier weitere Angaben
-          printf '%s\n' http://localhost:3000 google-id google-geheim "" mail.example.com "" termine "$MAIL_PASSWORT" termine@example.com "" "" "" "" | ./einrichten.sh
+          # Antworten: Adresse, Google, Microsoft, Mailserver mit Port, Benutzer, Passwort und Absender, dann fünf weitere Angaben
+          printf '%s\n' http://localhost:3000 google-id google-geheim "" mail.example.com "" termine "$MAIL_PASSWORT" termine@example.com "" "" "" "" "" | ./einrichten.sh
           docker compose up -d --wait || { docker compose logs; exit 1; }
           docker compose logs app
           test "$(docker compose exec -T app printenv SMTP_PASSWORD)" = "$MAIL_PASSWORT"
@@ -117,13 +117,9 @@ jobs:
           test "$(sql 'SELECT id FROM "User"')" = probe
       - name: Reverse Proxy mit HTTPS
         run: |
-          # Auf den Rechnern von GitHub ist Port 443 ab und zu noch kurz belegt
-          for versuch in 1 2 3; do
-            COMPOSE_PROFILES=proxy APP_DOMAIN=localhost docker compose up -d --wait && break
-            sudo ss -ltnp '( sport = :80 or sport = :443 )'
-            test "$versuch" != 3
-            sleep 20
-          done
+          # Auf den Rechnern von GitHub lauscht manchmal ein anderes Programm auf 127.0.0.2:443. Alle Adressen auf einmal gehen dann nicht.
+          printf 'services:\n  caddy:\n    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]\n' > docker-compose.override.yml
+          COMPOSE_PROFILES=proxy APP_DOMAIN=localhost docker compose up -d --wait
           curl -fsSk --retry 5 --retry-all-errors https://localhost/api/health
           # Zertifikate gibt es nur für geprüfte Domains
           ! curl -sk --resolve fremd.example:443:127.0.0.1 https://fremd.example/api/health

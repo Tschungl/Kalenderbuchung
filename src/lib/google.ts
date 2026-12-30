@@ -107,7 +107,9 @@ export async function getGoogleBusy(account: Account, calendarIds: string[], tim
 async function otherEvents(client: calendar_v3.Calendar, calendarId: string, ignore: IgnoredEvent): Promise<Interval[] | null> {
   let items: calendar_v3.Schema$Event[];
   try {
-    const query = { calendarId, timeMin: ignore.start.toISOString(), timeMax: ignore.end.toISOString(), singleEvents: true, maxResults: 100 };
+    // Nur was zum Belegen zählt. Titel und Notizen fremder Termine gehen die App nichts an.
+    const fields = "items(id,iCalUID,status,transparency,start,end,attendees(self,responseStatus))";
+    const query = { calendarId, timeMin: ignore.start.toISOString(), timeMax: ignore.end.toISOString(), singleEvents: true, maxResults: 100, fields };
     items = (await request(() => client.events.list(query, TIMEOUT))).items ?? [];
   } catch (err) {
     if (calendarId !== PRIMARY && [403, 404].includes(statusOf(err) ?? 0)) return null;

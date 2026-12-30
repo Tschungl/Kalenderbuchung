@@ -1,12 +1,26 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { LegalLinks } from "@/components/LegalLinks";
 import { VoiceProvider } from "@/components/booking/VoiceProvider";
+import { OWN_DOMAIN, appUrl, ownDomainOf } from "@/lib/appUrl";
 import { brandingStyle, type Branding } from "@/lib/branding";
 import { langOf, type Voice } from "@/lib/texts/voice";
 
-type Org = Branding & { name: string; imprintUrl: string | null; privacyUrl: string | null };
+type Org = Branding & { name: string; imprintUrl: string | null; privacyUrl: string | null; customDomain: string | null; domainVerifiedAt: Date | null };
+
+/**
+ * Unter einer eigenen Domain ist nur die Organisation zu sehen, der sie gehört. Sonst ließe sich mit einem Link wie
+ * termine.firma.de/booking/… eine fremde Buchungsseite zeigen, die nach dieser Firma aussieht. Alles andere geht zur App.
+ */
+async function onlyAtHome(org: Org) {
+  const asked = (await headers()).get(OWN_DOMAIN);
+  if (!asked) return;
+  const { hostname, pathname, search } = new URL(asked);
+  if (hostname !== ownDomainOf(org)) redirect(`${appUrl()}${pathname}${search}`);
+}
 
 /** Rahmen für alle öffentlichen Buchungsseiten: Farben, Schrift, Hintergrund, Sprache und Pflichtangaben. */
-export function BrandedPage({
+export async function BrandedPage({
   org,
   voice,
   otherLanguage,
@@ -21,6 +35,7 @@ export function BrandedPage({
   compact?: boolean;
   children: React.ReactNode;
 }) {
+  await onlyAtHome(org);
   const { className, style } = brandingStyle(org);
   return (
     <div lang={langOf(voice)} className={`branded flex flex-col ${className}`} style={compact ? { ...style, minHeight: 0 } : style}>
@@ -33,25 +48,5 @@ export function BrandedPage({
         </LegalLinks>
       )}
     </div>
-  );
-}
-
-/** Logo und Name der Organisation; ohne Logo steht dort der Anfangsbuchstabe. */
-export function OrgMark({ name, logoUrl, inverted }: { name: string; logoUrl: string | null; inverted?: boolean }) {
-  return (
-    <span className="flex items-center gap-3">
-      {logoUrl ? (
-        <img src={logoUrl} alt="" width={36} height={36} className="h-9 w-9 rounded-full bg-white object-cover" />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="grid h-9 w-9 place-items-center rounded-full text-sm font-bold"
-          style={inverted ? { backgroundColor: "var(--on-brand)", color: "var(--brand)" } : { backgroundColor: "var(--brand)", color: "var(--on-brand)" }}
-        >
-          {name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
-      <span className="font-semibold">{name}</span>
-    </span>
   );
 }

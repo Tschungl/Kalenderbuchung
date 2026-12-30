@@ -41,7 +41,8 @@ export default defineConfig({
     env: {
       NODE_ENV: "production",
       PORT: String(PORT),
-      HOSTNAME: "127.0.0.1",
+      // Nicht 127.0.0.1: Next.js hielte die Umschreibung für eigene Domains sonst für eine fremde Adresse
+      HOSTNAME: "localhost",
       APP_URL: `http://localhost:${PORT}`,
       AUTH_URL: `http://localhost:${PORT}`,
       AUTH_GOOGLE_ID: "google-test",
@@ -59,6 +60,8 @@ export default defineConfig({
       CRON_SECRET,
       ENCRYPTION_KEY: "",
       SIGNUP_ALLOWED: "example.com",
+      // Eine Adresse für jeden gleichzeitig laufenden Test (siehe `operate` in e2e/support/world.ts)
+      OPERATOR_EMAILS: Array.from({ length: 8 }, (_, i) => `betreiber-${i}@example.com`).join(),
     },
   },
 });

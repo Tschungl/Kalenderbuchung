@@ -188,8 +188,8 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     };
     /** Hinterlassen nichts in den Daten der Organisation, es zählt die Rückmeldung */
     const traceless = ["testWebhook", "signOutElsewhere", "switchOrganization", "disconnectZoomAction", "createOrganization"];
-    /** Die Anmeldung läuft über Google und Microsoft, Anfragen beantwortet auch ohne Anmeldung, wer den geheimen Link hat, und zum Löschen des Kontos braucht es die eigene Adresse. */
-    const elsewhere = ["connectCalendar", "acceptRequest", "refuseRequest", "deleteOwnAccount"];
+    /** Die Anmeldung läuft über Google und Microsoft, Anfragen beantwortet auch ohne Anmeldung, wer den geheimen Link hat, zum Löschen des Kontos braucht es die eigene Adresse, und die Test-Mail gibt es nur für den Betreiber des Servers. */
+    const elsewhere = ["connectCalendar", "acceptRequest", "refuseRequest", "deleteOwnAccount", "sendTestMail"];
     // Was etwas löscht, kommt zuletzt, sonst fehlt es den anderen
     const when = (name: string) => (name === "deleteOwnOrganization" ? 2 : /^(delete|remove|revoke|disconnect)/.test(name) ? 1 : 0);
     const names = Object.keys(actions).filter((name) => !elsewhere.includes(name)).sort((a, b) => when(a) - when(b));

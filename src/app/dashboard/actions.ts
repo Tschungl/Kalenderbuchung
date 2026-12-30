@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { absentPerson, blockDays, mayBlock, readChoices, releaseDays, settle, todayOf } from "@/lib/absence";
 import { readDays, report } from "@/lib/absencePlan";
+import { renamed } from "@/lib/addresses";
 import { db } from "@/lib/db";
 import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm";
 import { UserError, formAction } from "@/lib/formAction";
@@ -47,13 +48,13 @@ export const createEventType = formAction(async (formData: FormData) => {
 
 export const updateEventType = formAction(async (id: string, formData: FormData) => {
   const { org } = await requireManager();
-  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { id: true } });
+  const existing = await db.eventType.findFirst({ where: { id, organizationId: org.id, archivedAt: null }, select: { slug: true, oldSlugs: true } });
   if (!existing) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");
   const { data, hosts } = parseEventTypeForm(formData);
   await checkHosts(org.id, hosts);
   await checkSlug(org.id, data.slug, id);
   await db.$transaction([
-    db.eventType.update({ where: { id }, data }),
+    db.eventType.update({ where: { id }, data: { ...data, ...renamed(existing, data.slug) } }),
     db.eventTypeHost.deleteMany({ where: { eventTypeId: id, userId: { notIn: hosts.map((h) => h.userId) } } }),
     ...hosts.map((host) =>
       db.eventTypeHost.upsert({
@@ -72,7 +73,7 @@ export const duplicateEventType = formAction(async (id: string, _formData: FormD
   const { org } = await requireManager();
   const original = await db.eventType.findFirst({
     where: { id, organizationId: org.id, archivedAt: null },
-    omit: { id: true, createdAt: true, archivedAt: true },
+    omit: { id: true, createdAt: true, archivedAt: true, oldSlugs: true },
     include: { hosts: { orderBy: { id: "asc" }, select: { userId: true, required: true, weight: true } } },
   });
   if (!original) throw new UserError("Diesen Meeting-Typ gibt es nicht mehr.");

@@ -1,9 +1,12 @@
 import { cache } from "react";
 import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
+import { knownAs, meantSlug } from "@/lib/addresses";
 import { db } from "@/lib/db";
 import { pageTexts } from "@/lib/texts/page";
 import type { Voice } from "@/lib/texts/voice";
+import { DEAD_LINK, type PageProps } from "@/lib/visitor";
 
 /** Meeting-Typen für die Übersicht. Einer mit festem Zeitraum steht dort, bis der letzte Tag überall auf der Welt vorbei ist. */
 function withListed() {
@@ -12,12 +15,36 @@ function withListed() {
   return { eventTypes: { where: { active: true, listed: true, ...open }, orderBy: { createdAt: "asc" } } } satisfies Prisma.OrganizationInclude;
 }
 
-/** Organisation mit allem, was auf ihrer Übersicht steht. Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide). */
-export const orgBySlug = cache((slug: string) => db.organization.findUnique({ where: { slug }, include: withListed() }));
+/**
+ * Organisation mit allem, was auf ihrer Übersicht steht, auch unter einer früheren Adresse. Ihre heutige steht im Ergebnis.
+ * Pro Seitenaufruf nur eine Abfrage (Titel und Inhalt brauchen beide).
+ */
+export const orgBySlug = cache(async (slug: string) => {
+  const include = withListed();
+  const found = await db.organization.findUnique({ where: { slug }, include });
+  const meant = meantSlug(slug);
+  return found ?? (meant ? db.organization.findFirst({ where: knownAs(meant), include }) : null);
+});
 
 export const orgByDomain = cache((host: string) =>
   db.organization.findFirst({ where: { customDomain: host.toLowerCase(), domainVerifiedAt: { not: null } }, include: withListed() }),
 );
+
+/** Leitet weiter. Was hinter dem Fragezeichen steht, kommt mit, zum Beispiel Name und Sprache. */
+export async function moveTo(path: string, searchParams: PageProps<unknown>["searchParams"], added: Record<string, string> = {}): Promise<never> {
+  const kept = Object.entries(await searchParams).flatMap(([key, value]) => (value?.length ? [[key, [value].flat()[0]]] : []));
+  const query = new URLSearchParams([...kept, ...Object.entries(added)]);
+  redirect(query.size ? `${path}?${query}` : path);
+}
+
+/**
+ * Zum Link gehört kein Meeting-Typ (mehr), zum Beispiel aus einer alten Mail. Statt „Diese Seite gibt es nicht“ sieht der Kunde,
+ * was er bei dieser Organisation buchen kann. Wer nach einer Datei fragt, ist kein Kunde.
+ */
+export async function leadToOverview(event: string, path: string, searchParams: PageProps<unknown>["searchParams"]): Promise<never> {
+  if (!meantSlug(event)) notFound();
+  return moveTo(path, searchParams, { [DEAD_LINK]: "1" });
+}
 
 /** Titel für Browser, Suchmaschinen und geteilte Links */
 export function orgMetadata(org: { name: string; welcomeTitle: string | null; welcomeText: string | null }, voice: Voice): Metadata {

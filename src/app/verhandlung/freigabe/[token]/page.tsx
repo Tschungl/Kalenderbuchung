@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { Fact, Facts } from "@/components/Facts";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
 import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
@@ -39,10 +40,10 @@ export default async function ApprovalPage({
     const result = Object.hasOwn(RESULT, ergebnis ?? "") ? RESULT[ergebnis as ApprovalResult] : null;
     if (!result) notFound();
     return (
-      <main className="app mx-auto max-w-lg px-6 py-16">
-        <div className="card space-y-2">
-          <h1 className="text-xl font-semibold">{result.title}</h1>
-          <p className="text-soft">{result.text}</p>
+      <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
+        <div className="card">
+          <h1 className="page-title">{result.title}</h1>
+          <p className="mt-2 text-soft">{result.text}</p>
         </div>
       </main>
     );
@@ -55,15 +56,19 @@ export default async function ApprovalPage({
   }
 
   return (
-    <main className="app mx-auto max-w-lg px-6 py-16">
-      <div className="card space-y-4">
-        <h1 className="text-xl font-semibold">Ausnahmezeit freigeben?</h1>
-        <p>
-          <strong>{neg.customerName}</strong> ({neg.customerEmail}) möchte <strong>{neg.eventType.title}</strong> am{" "}
-          <strong>{formatDateTime(neg.pendingStart, hostTz)}</strong> für {neg.durationMin ?? neg.eventType.durationMin} Minuten buchen.
-        </p>
-        {neg.pendingReason && <p className="text-sm text-soft">Begründung: {neg.pendingReason}</p>}
-        <div className="flex gap-3">
+    <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
+      <div className="card space-y-6">
+        <div>
+          <h1 className="page-title">Ausnahmezeit freigeben?</h1>
+          <p className="mt-1 text-soft">{neg.customerName} möchte „{neg.eventType.title}“ außerhalb der üblichen Zeiten buchen.</p>
+        </div>
+        <Facts>
+          <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz)}</span></Fact>
+          <Fact label="Dauer">{neg.durationMin ?? neg.eventType.durationMin} Minuten</Fact>
+          <Fact label="Kunde">{neg.customerName}{neg.customerEmail && <>, <a className="link" href={`mailto:${neg.customerEmail}`}>{neg.customerEmail}</a></>}</Fact>
+          {neg.pendingReason && <Fact label="Begründung">{neg.pendingReason}</Fact>}
+        </Facts>
+        <div className="flex flex-wrap gap-3">
           <form action={decide.bind(null, true)}><button className="btn">Freigeben und buchen</button></form>
           <form action={decide.bind(null, false)}><button className="btn-secondary">Ablehnen</button></form>
         </div>

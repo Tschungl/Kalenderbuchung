@@ -24,9 +24,11 @@ export const generateMetadata = async () => ({ title: { absolute: (await texts()
 export default async function NotFound() {
   const { lang, heading, text } = await texts();
   return (
-    <main lang={lang} className="app mx-auto max-w-lg px-6 py-24">
-      <h1 className="text-3xl font-bold tracking-tight">{heading}</h1>
-      <p className="mt-4 text-soft">{text}</p>
+    <main lang={lang} className="app mx-auto flex min-h-screen max-w-lg flex-col justify-center px-6 py-12">
+      <div className="card space-y-4 p-8">
+        <h1 className="text-3xl font-bold tracking-tight">{heading}</h1>
+        <p className="text-soft">{text}</p>
+      </div>
     </main>
   );
 }

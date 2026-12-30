@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, firstDayToLoad, formatPeriod, groupByDay, isDay, monthGrid } from "./calendarGrid";
+import { addDays, addMonths, firstDayToLoad, formatPeriod, formatView, groupByDay, isDay, isoWeekday, monthAfter, monthGrid, monthOf, monthView } from "./calendarGrid";
 
 describe("Monatskalender", () => {
   it("beginnt die Woche am Montag und füllt ganze Wochen", () => {
@@ -7,6 +7,45 @@ describe("Monatskalender", () => {
     expect(grid.slice(0, 2)).toEqual([null, "2026-12-01"]);
     expect(grid.length % 7).toBe(0);
     expect(grid.filter(Boolean)).toHaveLength(31);
+  });
+
+  it("zeigt am Monatsende gleich die nächsten Wochen", () => {
+    const range = (month: string, today: string) => {
+      const days = monthView(month, today);
+      return [days.find(Boolean), days.at(-1), days.length / 7, formatView(month, days)];
+    };
+    // Anfang des Monats: der ganze Monat, dazu die paar Tage bis zum Sonntag
+    expect(range("2026-12", "2026-12-10")).toEqual(["2026-12-01", "2027-01-03", 5, "Dezember 2026"]);
+    expect(range("2026-12", "2026-12-30")).toEqual(["2026-12-28", "2027-01-31", 5, "Dezember 2026 – Januar 2027"]);
+    // Andere Monate als der laufende sind immer vollständig
+    expect(range("2027-01", "2026-12-30")).toEqual(["2027-01-01", "2027-01-31", 5, "Januar 2027"]);
+    expect(range("2027-08", "2027-08-30")).toEqual(["2027-08-30", "2027-10-03", 5, "August – September 2027"]);
+    expect(formatView("2026-12", monthView("2026-12", "2026-12-30"), "en-GB")).toBe("December 2026 – January 2027");
+  });
+
+  it("kommt an jedem Tag mit dem aus, was für den nächsten Monat ohnehin geladen wird", () => {
+    for (let today = "2026-01-01"; today < "2031-01-01"; today = addDays(today, 1)) {
+      const month = monthOf(today);
+      const days = monthView(month, today);
+      expect(days.includes(today), today).toBe(true);
+      expect(isoWeekday(days.at(-1)!), today).toBe("7");
+      expect(days.at(-1)! <= monthView(addMonths(month, 1), today).at(-1)!, today).toBe(true);
+      // Immer wenigstens gut zwei Wochen im Voraus
+      expect(days.at(-1)! >= addDays(today, 14), today).toBe(true);
+    }
+  });
+
+  it("überspringt beim Blättern einen Monat, der schon ganz zu sehen ist", () => {
+    // 28.12. bis 31.1.: Der Januar brächte nichts Neues
+    expect(monthAfter("2026-12", "2026-12-30")).toBe("2027-02");
+    expect(monthAfter("2026-12", "2026-12-16")).toBe("2027-01");
+    expect(monthAfter("2027-01", "2026-12-30")).toBe("2027-02");
+    for (let today = "2026-01-01"; today < "2031-01-01"; today = addDays(today, 1)) {
+      const [shown, next] = [monthView(monthOf(today), today), monthView(monthAfter(monthOf(today), today), today)];
+      expect(next.some((day) => day && !shown.includes(day)), today).toBe(true);
+      // Dazwischen fehlt kein Tag
+      expect(next.find(Boolean)! <= addDays(shown.at(-1)!, 1), today).toBe(true);
+    }
   });
 
   it("wechselt über den Jahreswechsel", () => {

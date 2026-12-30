@@ -11,6 +11,8 @@ type CalendarEvent = { id: string; calendar: string; summary?: string; subject?:
 /** Eigene Organisation pro Test: Gastgeber 1 ist Inhaber, alle haben einen simulierten Google-Kalender. */
 export type World = Pick<Fixture, "org" | "hosts" | "eventType"> & {
   signIn: (page: Page, host?: User) => Promise<void>;
+  /** Macht eine Person zum Betreiber des Servers und liefert ihre neue Adresse (OPERATOR_EMAILS in playwright.config.ts) */
+  operate: (host: User) => Promise<string>;
   /** Bucht einen Termin über die Schnittstelle der Buchungsseite */
   book: (page: Page, slug: string, name: string, start: Date) => Promise<{ email: string; booking: Booking }>;
   /** Mails, die an diese Adresse gingen. Wartet auf die erste. */
@@ -49,7 +51,7 @@ type Options = {
 export const test = base.extend<Options & { world: World; visitor: void }>({
   expectedErrors: [null, { option: true }],
 
-  world: async ({ baseURL }, use) => {
+  world: async ({ baseURL }, use, { parallelIndex }) => {
     const fixture = await createFixture("e2e", 3);
     await Promise.all(fixture.hosts.map(equip));
     const address = (name: string) => `${name}-${fixture.org.slug}@example.com`;
@@ -63,6 +65,13 @@ export const test = base.extend<Options & { world: World; visitor: void }>({
       eventType: fixture.eventType,
       signIn: (page, host = fixture.hosts[0]) =>
         page.context().addCookies([{ name: "authjs.session-token", value: sessionOf(host), url: baseURL! }]),
+      async operate(host) {
+        const email = `betreiber-${parallelIndex}@example.com`;
+        // Von einem abgebrochenen Testlauf kann noch jemand mit dieser Adresse da sein
+        await db.user.deleteMany({ where: { email } });
+        await db.user.update({ where: { id: host.id }, data: { email, emailVerified: new Date() } });
+        return email;
+      },
       async book(page, slug, name, start) {
         const email = address(name.toLowerCase());
         const data = { org: fixture.org.slug, event: slug, start: start.toISOString(), name, email, timeZone: "Europe/Berlin" };
@@ -140,6 +149,11 @@ export async function chooseDay(page: Page | FrameLocator, index = 2) {
   await page.getByRole("button", { name: "Nächster Monat" }).click();
   await page.locator(".day-btn.is-free").nth(index).click();
 }
+
+/** Der gewählte Tag, z.B. „Freitag, 8. Januar“. Die Zahl allein ist nicht eindeutig: Hinten stehen schon Tage des nächsten Monats. */
+export const chosenDay = async (page: Page) => (await page.locator(".day-btn.is-selected").getAttribute("aria-label"))!.replace(/, [^,]*$/, "");
+/** Der Knopf für einen Tag im Kalender, benannt wie bei `chosenDay` */
+export const dayButton = (page: Page, day: string) => page.locator(`.day-btn[aria-label^="${day},"]`);
 
 /** Klickt eine Uhrzeit an, ohne Angabe die erste. Liefert die Zeit, z.B. „09:15“. */
 export async function chooseTime(page: Page | FrameLocator, time?: string) {

@@ -7,6 +7,9 @@ export type PageProps<Params> = { params: Promise<Params>; searchParams: Promise
 
 type Org = { language: Language | null; salutation: string };
 
+/** Steht in der Adresse der Übersicht, wenn der Besucher einem Link ohne Meeting-Typ gefolgt ist (siehe leadToOverview) */
+export const DEAD_LINK = "weg";
+
 export type Visitor = {
   voice: Voice;
   /**
@@ -15,6 +18,8 @@ export type Visitor = {
   otherLanguage?: string;
   /** Hängt an Links zu weiteren Seiten, damit dort alles aus der Adresse erhalten bleibt, auch die selbst gewählte Sprache */
   query: string;
+  /** Zu dem Link, über den der Besucher kam, gibt es keinen Meeting-Typ */
+  deadLink: boolean;
 };
 
 /** Wie eine öffentliche Buchungsseite mit diesem Besucher spricht */
@@ -23,7 +28,7 @@ export async function visitorOf(org: Org, searchParams: PageProps<unknown>["sear
   const lang = [params.lang].flat()[0];
   const voice = voiceOf(chooseLanguage({ lang, eventType, org, accept: (await headers()).get("accept-language") }), org.salutation);
   // Was sonst in der Adresse steht, bleibt, z.B. Name und E-Mail aus einem CRM
-  const kept = Object.entries(params).flatMap(([key, value]) => (key === "lang" || !value?.length ? [] : [[key, [value].flat()[0]]]));
+  const kept = Object.entries(params).flatMap(([key, value]) => (key === "lang" || key === DEAD_LINK || !value?.length ? [] : [[key, [value].flat()[0]]]));
   const withLanguage = (language?: string) => {
     const all = language ? [...kept, ["lang", language]] : kept;
     return all.length ? `?${new URLSearchParams(all)}` : "";
@@ -32,5 +37,6 @@ export async function visitorOf(org: Org, searchParams: PageProps<unknown>["sear
     voice,
     otherLanguage: eventType?.language || org.language ? undefined : withLanguage(voice === "EN" ? "de" : "en"),
     query: withLanguage(readLanguage(lang) ? langOf(voice) : undefined),
+    deadLink: !!params[DEAD_LINK],
   };
 }

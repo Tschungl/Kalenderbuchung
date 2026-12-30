@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { OrgMark } from "@/components/BrandedPage";
+import { OrgMark } from "@/components/OrgMark";
 import { LogoField } from "@/components/LogoField";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { SaveBar } from "@/components/ui/SaveBar";

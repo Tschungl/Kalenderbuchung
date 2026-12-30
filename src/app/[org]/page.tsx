@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { OrgLanding } from "@/components/OrgLanding";
-import { orgBySlug, orgMetadata } from "@/lib/orgPage";
+import { moveTo, orgBySlug, orgMetadata } from "@/lib/orgPage";
 import { visitorOf, type PageProps } from "@/lib/visitor";
 
 type Props = PageProps<{ org: string }>;
 
 async function load({ params, searchParams }: Props) {
-  const org = (await orgBySlug((await params).org)) ?? notFound();
+  const { org: slug } = await params;
+  const org = (await orgBySlug(slug)) ?? notFound();
+  if (org.slug !== slug) await moveTo(`/${org.slug}`, searchParams);
   return { org, visitor: await visitorOf(org, searchParams) };
 }
 

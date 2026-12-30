@@ -8,6 +8,7 @@ import { environmentFindings, isLocal, type Finding } from "@/lib/environment";
 import { mailEnabled, sendMail, testMailServer } from "@/lib/mail";
 import { microsoftTokenUrl } from "@/lib/microsoft";
 import { NEGOTIATION_MODEL, negotiationAvailable } from "@/lib/negotiation/agent";
+import { operatorList } from "@/lib/operator";
 import { readableSecret } from "@/lib/security/crypto";
 import { clientIp, normalizeIp } from "@/lib/security/http";
 import { ownTenantOnly, signupList } from "@/lib/signup";
@@ -16,6 +17,7 @@ import { ZOOM_TOKEN_URL, zoomBasicAuth, zoomEnabled, zoomRedirectUri } from "@/l
 /**
  * Prüft vor dem Livegang, ob alles eingerichtet ist und wirklich funktioniert: Datenbank, Adresse, Anmeldung, Mails,
  * KI-Assistent und Hintergrundarbeit. Aufruf im Terminal: docker compose exec app node pruefen.mjs
+ * oder im Dashboard unter „Betrieb“ (siehe src/lib/operator.ts).
  *
  * Jede Zeile sagt in Klartext, was zu tun ist. Zugangsdaten stehen nie im Ergebnis.
  */
@@ -32,7 +34,11 @@ type Result = Omit<Check, "name">;
 /** Weist den Aufruf aus dem Terminal aus. Wer AUTH_SECRET kennt, darf prüfen. pruefen.mjs rechnet genauso. */
 export const setupToken = () => createHmac("sha256", process.env.AUTH_SECRET ?? "").update("einrichtung").digest("hex");
 
-export async function checkSetup({ testMail }: { testMail?: string } = {}): Promise<Check[]> {
+/** Diese Prüfungen fragen andere Server und dauern deshalb ein paar Sekunden */
+const REMOTE = ["Adresse", "Google", "Microsoft", "E-Mail", "KI-Assistent", "Zoom"];
+
+/** `remote: false` lässt weg, wofür andere Server antworten müssen */
+export async function checkSetup({ testMail, remote = true }: { testMail?: string; remote?: boolean } = {}): Promise<Check[]> {
   const findings = environmentFindings();
   const wrong = (area: Finding["area"]) => findings.filter((f) => f.area === area).map((f) => f.text).join(" ");
   /** Was schon an den Einstellungen nicht stimmt, muss niemand mehr ausprobieren */
@@ -45,6 +51,7 @@ export async function checkSetup({ testMail }: { testMail?: string } = {}): Prom
     Google: () => unless(wrong("signIn"), google),
     Microsoft: microsoft,
     "Neue Konten": newAccounts,
+    Betreiber: operators,
     Kalender: () => unless(wrong("calendar"), () => ok("Echte Kalender, kein Demo-Modus")),
     "E-Mail": () => unless(wrong("mail"), () => mail(testMail)),
     "KI-Assistent": assistant,
@@ -54,7 +61,7 @@ export async function checkSetup({ testMail }: { testMail?: string } = {}): Prom
     Impressum: imprint,
   };
   return Promise.all(
-    Object.entries(checks).map(async ([name, check]) => {
+    Object.entries(checks).filter(([name]) => remote || !REMOTE.includes(name)).map(async ([name, check]) => {
       try {
         return { name, ...(await check()) };
       } catch (err) {
@@ -214,9 +221,17 @@ function newAccounts(): Result {
   return ok(`Eigene Organisationen dürfen anlegen: ${list.join(", ")}. Alle anderen brauchen eine Einladung.`);
 }
 
+async function operators(): Promise<Result> {
+  const list = operatorList();
+  if (!list.length) return off("Niemand eingetragen. Mit OPERATOR_EMAILS=ich@firma.de zeigt das Dashboard dieser Person die Seite „Betrieb“.");
+  const unproven = await db.user.count({ where: { emailVerified: null, OR: list.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })) } });
+  if (unproven) return hint("Wer sich mit Microsoft anmeldet, sieht die Seite „Betrieb“ erst, wenn in AUTH_MICROSOFT_ENTRA_ID_ISSUER die eigene Mandanten-ID steht. Vorher ist nicht bewiesen, dass die Adresse stimmt.");
+  return ok(`Die Seite „Betrieb“ sehen: ${list.join(", ")}`);
+}
+
 // ---------- Mail, Assistent, Zoom ----------
 
-async function mail(testMail?: string): Promise<Result> {
+export async function mail(testMail?: string): Promise<Result> {
   if (!mailEnabled()) return off("Nicht eingerichtet, Mails stehen nur im Protokoll");
   const server = `${process.env.SMTP_HOST}:${process.env.SMTP_PORT || 587}`;
   try {

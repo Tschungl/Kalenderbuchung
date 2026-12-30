@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { db } from "@/lib/db";
 import { png } from "@/test/png";
-import { chooseDay, chooseTime, expect, fillContact, test, type World } from "./support/world";
+import { chooseDay, chooseTime, chosenDay, dayButton, expect, fillContact, test, type World } from "./support/world";
 
 test.beforeEach(({ world, page }) => world.signIn(page));
 
@@ -85,7 +85,7 @@ test("Eigene Fragen, Limit, Frist und Sichtbarkeit wirken auf der Buchungsseite"
   await page.goto(`/${world.org.slug}/${type.slug}`);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   await chooseDay(page);
-  const day = (await page.locator(".day-btn.is-selected").textContent())!;
+  const day = await chosenDay(page);
   await chooseTime(page);
   await fillContact(page, "Erika Beispiel", world.address("erika"));
   await page.getByLabel("Telefonnummer").fill("030 123456");
@@ -97,11 +97,10 @@ test("Eigene Fragen, Limit, Frist und Sichtbarkeit wirken auf der Buchungsseite"
   await page.locator(".slot-btn").first().waitFor();
   await page.getByRole("button", { name: "Nächster Monat" }).click();
   await expect(page.locator(".day-btn.is-free").first()).toBeVisible();
-  await expect(page.locator(".day-btn.is-free").getByText(day, { exact: true })).toHaveCount(0);
+  await expect(dayButton(page, day)).toBeDisabled();
 
   await page.goto("/dashboard/bookings");
-  await page.getByText("Details", { exact: true }).click();
-  await expect(page.getByText("Reklamation", { exact: true })).toBeVisible();
+  await expect(page.getByText("Worum geht es? Reklamation")).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Als Tabelle laden" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^buchungen-kommend-.*\.csv$/);
   const table = await readFile(await download.path(), "utf8");

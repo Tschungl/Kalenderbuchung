@@ -40,20 +40,31 @@ export function addMonths(month: string, count: number): string {
 }
 
 /** Wochen ab Montag; Felder außerhalb des Monats sind null. */
-export function monthGrid(month: string): (string | null)[] {
-  const first = utcNoon(`${month}-01`);
-  const lead = (first.getUTCDay() + 6) % 7;
-  const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const cells: (string | null)[] = Array(lead).fill(null);
-  for (let d = 1; d <= days; d++) cells.push(`${month}-${String(d).padStart(2, "0")}`);
-  while (cells.length % 7) cells.push(null);
-  return cells;
+export const monthGrid = (month: string) => monthView(month).map((day) => (day && monthOf(day) === month ? day : null));
+
+/**
+ * Tage, die der Kalender einer Buchungsseite zu einem Monat zeigt: ganze Wochen ab Montag, hinten mit den ersten Tagen des
+ * nächsten Monats. Sind vom laufenden Monat zwei Wochen vorbei, sind es fünf Wochen ab heute. Sonst sähe ein Kunde am 30. nur
+ * noch zwei Tage. Weiter als die Ansicht des nächsten Monats reicht das nie.
+ */
+export function monthView(month: string, today = ""): (string | null)[] {
+  const first = `${month}-01`;
+  const next = `${addMonths(month, 1)}-01`;
+  const monday = mondayOf(first);
+  const late = monthOf(today) === month && today >= addDays(monday, 14);
+  const start = late ? mondayOf(today) : monday;
+  const weeks = late ? 5 : Math.ceil((utcNoon(next).getTime() - utcNoon(monday).getTime()) / DAY_MS / 7);
+  return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((day) => (day < first ? null : day));
 }
 
-/** Zeitpunkt, bis zu dem Daten für einen Monat in jeder Zeitzone reichen */
-export function endOfMonth(month: string): number {
-  return Date.parse(`${addMonths(month, 1)}-01T00:00:00Z`) + DAY_MS;
+/** Wohin der Kalender weiterblättert: zum nächsten Monat, der noch nicht ganz zu sehen ist */
+export function monthAfter(month: string, today: string) {
+  const [next, overNext] = [addMonths(month, 1), addMonths(month, 2)];
+  return addDays(monthView(month, today).at(-1)!, 1) >= `${overNext}-01` ? overNext : next;
 }
+
+/** Zeitpunkt, bis zu dem Daten für einen Tag in jeder Zeitzone reichen */
+export const endOfDay = (day: string) => Date.parse(`${addDays(day, 1)}T00:00:00Z`) + DAY_MS;
 
 /** Ab hier fragt eine Buchungsseite freie Zeiten ab: heute oder der erste buchbare Tag, mit einem Tag Rand für andere Zeitzonen */
 export const firstDayToLoad = (now: number, firstBookable = 0) => (Math.floor(Math.max(now, firstBookable) / DAY_MS) - 1) * DAY_MS;
@@ -73,6 +84,15 @@ export function groupByDay(starts: number[], timeZone: string): Map<string, numb
 
 export const formatMonth = (month: string, locale: Locale = "de-DE") =>
   dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(utcNoon(`${month}-01`));
+
+/** Überschrift über den Tagen aus `monthView`: „Januar 2027“, am Monatsende „Dezember 2026 – Januar 2027“ */
+export function formatView(month: string, days: (string | null)[], locale: Locale = "de-DE") {
+  // Es zählt der letzte Montag, nicht die paar Tage bis zum Ende seiner Woche
+  const last = monthOf(days.at(-7)!);
+  const name = formatMonth(month, locale);
+  if (last === month) return name;
+  return `${month.slice(0, 4) === last.slice(0, 4) ? name.replace(/ \d+$/, "") : name} – ${formatMonth(last, locale)}`;
+}
 
 /** „Mittwoch, 13. Januar“ oder „Wednesday 13 January“. Manche Browser setzen im Englischen noch ein Komma, der Server nicht. */
 export const formatDay = (day: string, locale: Locale = "de-DE") => {

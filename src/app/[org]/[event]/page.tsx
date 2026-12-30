@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { EventPage } from "@/components/EventPage";
 import { withDurationFrom } from "@/lib/bookable";
-import { eventMetadata } from "@/lib/orgPage";
+import { eventMetadata, leadToOverview, moveTo, orgBySlug } from "@/lib/orgPage";
 import { loadEventType } from "@/lib/slots";
 import { visitorOf, type PageProps } from "@/lib/visitor";
 
@@ -9,7 +9,10 @@ type Props = PageProps<{ org: string; event: string }>;
 
 async function load({ params, searchParams }: Props) {
   const { org, event } = await params;
-  const et = withDurationFrom((await loadEventType(org, event)) ?? notFound(), await searchParams);
+  const found = (await loadEventType(org, event)) ?? (await leadToOverview(event, `/${((await orgBySlug(org)) ?? notFound()).slug}`, searchParams));
+  const path = `/${found.organization.slug}/${found.slug}`;
+  if (path !== `/${org}/${event}`) await moveTo(path, searchParams);
+  const et = withDurationFrom(found, await searchParams);
   return { et, visitor: await visitorOf(et.organization, searchParams, et) };
 }
 

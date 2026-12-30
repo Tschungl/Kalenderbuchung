@@ -116,10 +116,11 @@ if fehlt SMTP_HOST || fehlt MAIL_FROM; then
   fi
 fi
 
-if fehlt SIGNUP_ALLOWED || fehlt ANTHROPIC_API_KEY || fehlt IMPRINT_URL || fehlt PRIVACY_URL; then
+if fehlt SIGNUP_ALLOWED || fehlt OPERATOR_EMAILS || fehlt ANTHROPIC_API_KEY || fehlt IMPRINT_URL || fehlt PRIVACY_URL; then
   echo
   echo "Weitere Angaben"
   frage SIGNUP_ALLOWED "Wer darf eigene Organisationen anlegen? Domains oder E-Mail-Adressen mit Komma, z.B. firma.de (leer = alle)"
+  frage OPERATOR_EMAILS "Deine eigene E-Mail-Adresse, damit du im Dashboard die Seite „Betrieb“ siehst"
   frage IMPRINT_URL "Link zum Impressum"
   frage PRIVACY_URL "Link zur Datenschutzerklärung"
   geheim ANTHROPIC_API_KEY "Schlüssel für den KI-Assistenten von console.anthropic.com, freiwillig"

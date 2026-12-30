@@ -29,6 +29,9 @@ COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 RUN npm install --prefix /opt/prisma --no-save --no-audit --no-fund prisma@6.19.3 \
     && chown -R app:app /opt/prisma
 USER app
+# Welcher Stand läuft, steht im Dashboard unter „Betrieb“. Erst hier, sonst müsste jedes Mal alles neu gebaut werden.
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s CMD wget -qO /dev/null "http://127.0.0.1:$PORT/api/health" || exit 1
 # Datenbank-Migrationen beim Start anwenden, dann App starten.

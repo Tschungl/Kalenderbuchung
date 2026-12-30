@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 const APP = "https://termine.firma.de";
 const SETTINGS = {
   APP_URL: APP, AUTH_SECRET: "s".repeat(44), AUTH_GOOGLE_ID: "google-id", AUTH_GOOGLE_SECRET: "streng-geheim", SMTP_HOST: "", MAIL_FROM: "termine@firma.de",
-  TRUSTED_PROXIES: "1", IMPRINT_URL: "", PRIVACY_URL: "", SIGNUP_ALLOWED: "", BACKUP_DIR: "", AUTH_MICROSOFT_ENTRA_ID_ID: "", ZOOM_CLIENT_ID: "", ANTHROPIC_API_KEY: "",
+  TRUSTED_PROXIES: "1", IMPRINT_URL: "", PRIVACY_URL: "", SIGNUP_ALLOWED: "", OPERATOR_EMAILS: "", BACKUP_DIR: "", AUTH_MICROSOFT_ENTRA_ID_ID: "", ZOOM_CLIENT_ID: "", ANTHROPIC_API_KEY: "",
 };
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
@@ -167,6 +167,25 @@ describe.skipIf(!process.env.DATABASE_URL)("Einrichtungsprüfung", () => {
     expect((await check()).Schlüssel).toMatchObject({ state: "hint", text: expect.stringContaining("ENCRYPTION_KEY") });
     vi.stubEnv("ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
     expect((await check()).Schlüssel).toMatchObject({ state: "ok" });
+  });
+
+  it("sagt, wer die Seite „Betrieb“ sieht", async () => {
+    expect((await check()).Betreiber).toMatchObject({ state: "off", text: expect.stringContaining("OPERATOR_EMAILS") });
+    vi.stubEnv("OPERATOR_EMAILS", "kim@firma.de");
+    // Eine Person hat sich mit dieser Adresse angemeldet, aber nicht bewiesen, dass sie ihr gehört
+    expect((await check()).Betreiber).toMatchObject({ state: "hint", text: expect.stringContaining("Mandanten-ID") });
+    people = 0;
+    expect((await check()).Betreiber).toMatchObject({ state: "ok", text: expect.stringContaining("kim@firma.de") });
+  });
+
+  it("fragt auf Wunsch keine anderen Server", async () => {
+    world = {};
+    const { checkSetup } = await import("./setupCheck");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("Unerwarteter Aufruf"))));
+    const names = (await checkSetup({ remote: false })).map((c) => c.name);
+    expect(names).toEqual(expect.arrayContaining(["Datenbank", "Hintergrund", "Datensicherung"]));
+    expect(names).not.toContain("Google");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("bemerkt einen gewechselten Schlüssel", async () => {

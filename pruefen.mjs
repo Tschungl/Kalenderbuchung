@@ -28,7 +28,8 @@ const { AUTH_SECRET, PORT = "3000" } = process.env;
 if (!AUTH_SECRET) stop("AUTH_SECRET fehlt in .env. Erzeugen mit: openssl rand -base64 32");
 
 const token = createHmac("sha256", AUTH_SECRET).update("einrichtung").digest("hex");
-const answer = await fetch(`http://127.0.0.1:${PORT}/api/setup`, {
+// Unter diesem Namen antwortet die App, egal ob sie auf 127.0.0.1 oder auf ::1 hört
+const answer = await fetch(`http://localhost:${PORT}/api/setup`, {
   method: "POST",
   headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
   body: JSON.stringify({ mail }),

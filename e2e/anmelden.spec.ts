@@ -84,7 +84,7 @@ test("bei Microsoft zählt nur der Link aus der Einladung", async ({ page, world
   await expect(page).toHaveURL(/\/dashboard/);
   expect(await roles(email)).toEqual([{ org: world.org.slug, role: "ADMIN" }]);
   await page.goto(link);
-  await expect(page.getByText("bereits angenommen")).toBeVisible();
+  await expect(page.getByText("Du gehörst schon zum Team.")).toBeVisible();
   await removePerson(email);
 });
 

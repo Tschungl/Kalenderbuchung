@@ -84,7 +84,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
 
 function Tile({ label, value, hint, good }: { label: string; value: number; hint?: string; good?: boolean }) {
   return (
-    <div className="card max-sm:p-4">
+    // Auf dem Handy stehen zwei nebeneinander. Bleibt eine übrig, füllt sie die Zeile.
+    <div className="card max-sm:p-4 max-sm:last:odd:col-span-full">
       <p className="text-sm text-muted">{label}</p>
       <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{value.toLocaleString("de-DE")}</p>
       {hint && <p className={`mt-1 text-xs ${good ? "font-medium text-good" : "text-muted"}`}>{hint}</p>}
