@@ -235,9 +235,10 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
   const voice = voiceOf(booking.language, booking.organization.salutation);
   const answers = readAnswers(booking.intakeAnswers);
   const number = customer.phone ?? phoneAnswer(et.intake, answers);
+  const company = customer.company && `${pageTexts(voice).company}: ${customer.company}`;
   const phone = number && `${pageTexts(voice).location.PHONE}: ${number}`;
   // Was der Kunde angegeben hat, steht mit im Kalender und bei Zoom
-  const details = [booking.notes, phone, answerLines(answersBesides(number, answers)).join("\n")].filter(Boolean).join("\n\n") || undefined;
+  const details = [booking.notes, company, phone, answerLines(answersBesides(number, answers)).join("\n")].filter(Boolean).join("\n\n") || undefined;
   // Google und Microsoft schicken den Eintrag im Namen des Gastgebers an jede Adresse, die im Formular steht. Ohne die
   // Links lässt sich darüber keine Werbung verschicken. Was das Team selbst einträgt, bleibt, wie es ist.
   const safe = details && withoutLinks(details, "[Link]");

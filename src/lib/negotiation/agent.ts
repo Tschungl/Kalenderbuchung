@@ -69,7 +69,7 @@ type Ctx = {
   /** Hat der Kunde sich eine Person ausgesucht, geht es nur um sie */
   wish: Wish;
   rules: NegotiationRules;
-  customer: { name: string; email: string; timeZone: string; language: Language; followUpAllowed: boolean };
+  customer: { name: string; email: string; company: string | null; timeZone: string; language: Language; followUpAllowed: boolean };
   proposals: { start: string; label: string }[];
   status: "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
   booked?: Booked;
@@ -278,6 +278,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             start: slot.start,
             name: ctx.customer.name,
             email: ctx.customer.email,
+            company: ctx.customer.company,
             timeZone,
             language: ctx.customer.language,
             followUpAllowed: ctx.customer.followUpAllowed,
@@ -343,6 +344,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
                   { label: "Wann", value: formatDateTime(start, user.timeZone) },
                   { label: "Dauer", value: `${ctx.et.durationMin} Minuten` },
                   { label: "Kunde", value: `${ctx.customer.name} (${ctx.customer.email})`, href: `mailto:${ctx.customer.email}` },
+                  ...(ctx.customer.company ? [{ label: "Firma", value: ctx.customer.company }] : []),
                   { label: "Begründung", value: reason || "keine angegeben" },
                   ...(answers.length ? [{ label: "Antworten", value: answers.join("\n") }] : []),
                 ],
@@ -366,7 +368,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             participants: ctx.participants as unknown as Prisma.InputJsonValue,
           },
         });
-        const data = { eventTypeId: ctx.et.id, start: start.toISOString(), reason, customer: { name: ctx.customer.name, email: ctx.customer.email } };
+        const data = { eventTypeId: ctx.et.id, start: start.toISOString(), reason, customer: { name: ctx.customer.name, email: ctx.customer.email, company: ctx.customer.company } };
         return enqueue(tx, organization.id, [...mails, ...(await webhookJobs(tx, organization.id, [{ event: "negotiation.approval_requested", data }]))]);
       });
       ctx.status = "AWAITING_APPROVAL";
@@ -550,7 +552,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
     et,
     wish: wishFor(et, neg.wishedHostId),
     rules,
-    customer: { name: neg.customerName, email: neg.customerEmail, timeZone: neg.timeZone, language: neg.language, followUpAllowed: neg.followUpAllowed },
+    customer: { name: neg.customerName, email: neg.customerEmail, company: neg.customerCompany, timeZone: neg.timeZone, language: neg.language, followUpAllowed: neg.followUpAllowed },
     proposals: [],
     status: neg.status,
     intake,

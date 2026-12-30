@@ -33,6 +33,7 @@ test("Ausnahmezeit anfragen, freigeben und im Gespräch wiederfinden", async ({ 
   await page.getByRole("button", { name: "Sagen Sie uns, wann es Ihnen passt" }).click();
   await page.getByLabel("Name").fill("Erika Beispiel");
   await page.getByLabel("E-Mail").fill(world.address("erika"));
+  await page.getByLabel("Firma (optional)").fill("Beispiel GmbH");
   await page.getByLabel("Wann passt es Ihnen?").fill("Nur früh am Morgen");
   await page.getByRole("button", { name: "Nachricht senden" }).click();
   await page.getByRole("log").getByRole("button").nth(1).click();
@@ -43,9 +44,12 @@ test("Ausnahmezeit anfragen, freigeben und im Gespräch wiederfinden", async ({ 
   expect(request).toContain("Geht nur früh");
   await page.goto(new URL(request.match(/https?:\/\/\S+\/verhandlung\/freigabe\/[\w-]+/)![0]).pathname);
   await expect(page.getByRole("heading", { name: "Ausnahmezeit freigeben?" })).toBeVisible();
+  await expect(page.getByText("Beispiel GmbH")).toBeVisible();
   await page.getByRole("button", { name: "Freigeben und buchen" }).click();
   await expect(page.getByRole("heading", { name: "Freigegeben und gebucht" })).toBeVisible();
-  expect(await world.calendar(host)).toHaveLength(1);
+  const [event, ...more] = await world.calendar(host);
+  expect(more).toEqual([]);
+  expect(event.description).toContain("Firma: Beispiel GmbH");
   await world.mails(world.address("erika"));
 
   const { token } = await db.negotiation.findFirstOrThrow({ where: { organizationId: world.org.id } });

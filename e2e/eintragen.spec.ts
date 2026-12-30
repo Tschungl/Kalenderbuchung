@@ -31,6 +31,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   const time = await chooseTime(page);
   await expect(page.getByText(`bis ${time.slice(0, 3)}`)).toBeVisible();
   await page.getByLabel("Name", { exact: true }).fill("Karla Kunde");
+  await page.getByLabel("Firma (optional)").fill("Kunde & Co.");
   await page.getByLabel("Telefon (optional)").fill("030 5550123");
   await page.getByLabel("Anliegen (optional)").fill("Dach undicht");
   await enter(page);
@@ -49,6 +50,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   await page.getByRole("link", { name: "Folgetermin eintragen" }).click();
   await expect(page.getByText("Für Karla Kunde")).toBeVisible();
   await expect(page.getByLabel("Telefon (optional)")).toHaveValue("030 5550123");
+  await expect(page.getByLabel("Firma (optional)")).toHaveValue("Kunde & Co.");
   const evening = inDays(50, "21:35");
   await ownTime(page, evening);
   await expect(page.getByText(`${formatDay(isoDay(evening))} ${evening.getUTCFullYear()}`)).toBeVisible();

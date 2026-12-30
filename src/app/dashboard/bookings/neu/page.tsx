@@ -49,7 +49,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
           start={picked?.toISOString()}
           hosts={hosts.map(({ userId, user: { name, email } }) => ({ id: userId, name: userId === user.id ? `${name ?? email} (du)` : (name ?? email ?? "Ohne Namen") }))}
           withWhom={withWhom(times.hosts.map((h) => h.user), user.id, et.mode === "ROUND_ROBIN")}
-          contact={contact ? { id: first(kunde), name: contact.name, email: contact.email, phone: contact.phone } : undefined}
+          contact={contact ? { id: first(kunde), name: contact.name, email: contact.email, company: contact.company, phone: contact.phone } : undefined}
           questions={askedQuestions(et.intake).map((q) => ({ ...q, required: false }))}
           language={asksLanguage(et) ? (contact?.booking.language ?? "DE") : undefined}
         >

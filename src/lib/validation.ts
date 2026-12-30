@@ -27,6 +27,12 @@ export const nameSchema = z
   .transform(cleanText)
   .pipe(z.string().min(1).max(120).refine((s) => !mentionsLink(s), NAME_WITH_LINK));
 
+/**
+ * Firma des Kunden, freiwillig. Namen wie „Muster.de GmbH“ sind erlaubt: Mails an Dritte nennen die Firma nicht,
+ * und aus Kalendereinladungen nimmt `withoutLinks` alles heraus, was ein Link sein könnte.
+ */
+export const companySchema = z.string().transform(cleanText).pipe(z.string().max(120)).optional();
+
 /** Link, der auf öffentlichen Seiten steht: nur http(s), nie javascript: oder data: */
 export const webLinkSchema = z.string().trim().max(500).pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain }));
 
@@ -76,6 +82,7 @@ export const bookingFields = {
   start: instantSchema,
   name: nameSchema,
   email: emailSchema,
+  company: companySchema,
   timeZone: timeZoneSchema.default("Europe/Berlin"),
   guests: guestsSchema,
   notes: z.string().trim().max(2000).optional(),

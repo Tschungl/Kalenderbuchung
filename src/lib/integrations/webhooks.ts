@@ -50,7 +50,7 @@ type BookingForPayload = {
   hostId: string;
   hostWished: boolean;
   eventTypeId: string;
-  attendees?: { name: string; email: string | null; phone: string | null; isGuest: boolean }[];
+  attendees?: { name: string; email: string | null; company: string | null; phone: string | null; isGuest: boolean }[];
   intakeAnswers?: unknown;
   cancelReason: string | null;
   closedBy: ClosedBy | null;
@@ -77,7 +77,7 @@ export function bookingPayload(b: BookingForPayload) {
     language: langTag(b.language),
     intakeAnswers: Array.isArray(b.intakeAnswers) ? b.intakeAnswers : undefined,
     /** `email` ist nur leer, wenn das Team den Termin für jemanden ohne Adresse eingetragen hat */
-    attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, phone: a.phone, isGuest: a.isGuest })),
+    attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, company: a.company, phone: a.phone, isGuest: a.isGuest })),
     rescheduledFromId: b.rescheduledFromId,
     /** Bei allen gleich, die zum selben Gruppentermin kommen. null = eigener Termin */
     groupId: b.groupId,

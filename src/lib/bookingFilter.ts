@@ -63,7 +63,7 @@ export function bookingsWhere(access: Access, { view, host, query }: BookingFilt
     ...(query
       ? {
           attendees: {
-            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }, ...(number ? [{ phoneKey: { contains: number } }] : [])] },
+            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }, { company: { contains: query, mode: "insensitive" } }, ...(number ? [{ phoneKey: { contains: number } }] : [])] },
           },
         }
       : {}),

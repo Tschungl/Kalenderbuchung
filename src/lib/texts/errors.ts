@@ -10,7 +10,7 @@ const DE = {
 
   // Eingaben
   checkInput: (fields: string[]) => (fields.length ? `Bitte Eingaben prüfen: ${fields.join(", ")}` : "Bitte Eingaben prüfen"),
-  fields: { name: "Name", email: "E-Mail", guests: "Eingeladene Personen", timeZone: "Zeitzone", start: "Zeit", duration: "Dauer", notes: "Nachricht", answers: "Fragen" } as Record<string, string>,
+  fields: { name: "Name", email: "E-Mail", company: "Firma", guests: "Eingeladene Personen", timeZone: "Zeitzone", start: "Zeit", duration: "Dauer", notes: "Nachricht", answers: "Fragen" } as Record<string, string>,
   nameWithLink: "Bitte einen Namen ohne Internetadresse angeben",
   reasonTooLong: "Der Grund ist zu lang (höchstens 500 Zeichen).",
   messageMissing: "Bitte eine Nachricht eingeben (höchstens 1.000 Zeichen).",
@@ -71,7 +71,7 @@ const EN: ErrorTexts = {
   tooManyRequests: "That was a lot of requests in a short time. Please try again in a few minutes.",
 
   checkInput: (fields) => (fields.length ? `Please check your details: ${fields.join(", ")}` : "Please check your details"),
-  fields: { name: "Name", email: "Email", guests: "Invited people", timeZone: "Time zone", start: "Time", duration: "Duration", notes: "Message", answers: "Questions" },
+  fields: { name: "Name", email: "Email", company: "Company", guests: "Invited people", timeZone: "Time zone", start: "Time", duration: "Duration", notes: "Message", answers: "Questions" },
   nameWithLink: "Please enter a name without a web address",
   reasonTooLong: "The reason is too long (500 characters at most).",
   messageMissing: "Please enter a message (1,000 characters at most).",

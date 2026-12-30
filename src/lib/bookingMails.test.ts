@@ -23,14 +23,20 @@ const booking: MailBooking = {
     { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false },
   ],
   attendees: [
-    { name: "Kim <script>alert(1)</script>", email: "kim@example.com", phone: null, timeZone: "Europe/Berlin", isGuest: false },
-    { name: "gast@example.com", email: "gast@example.com", phone: null, timeZone: "Asia/Tokyo", isGuest: true },
+    { name: "Kim <script>alert(1)</script>", email: "kim@example.com", company: "Muster & Söhne", phone: null, timeZone: "Europe/Berlin", isGuest: false },
+    { name: "gast@example.com", email: "gast@example.com", company: null, phone: null, timeZone: "Asia/Tokyo", isGuest: true },
   ],
 };
 const mailsFor = (event: Parameters<typeof bookingMails>[1], change: Partial<MailBooking> = {}) =>
   Object.fromEntries(bookingMails({ ...booking, ...change }, event).map((m) => [m.to, m]));
 
 describe("Mails zu Buchungen", () => {
+  it("nennt die Firma des Kunden nur dem Gastgeber", () => {
+    for (const { to, text } of bookingMails(booking, { type: "created" })) expect(text.includes("Firma: Muster & Söhne"), to).toBe(to === "hanna@example.com");
+    const nobody = booking.attendees.map((a) => ({ ...a, company: null }));
+    expect(mailsFor({ type: "created" }, { attendees: nobody })["hanna@example.com"].text).not.toContain("Firma:");
+  });
+
   it("schreibt allen in ihrer Zeitzone, den Link zum Absagen bekommt nur der Kunde", () => {
     const mails = mailsFor({ type: "created" });
     expect(Object.keys(mails)).toEqual(["kim@example.com", "gast@example.com", "hanna@example.com"]);

@@ -18,6 +18,7 @@ export const entriesOf = ({ id, name, email, phoneKey, seriesId }: Person): Pris
   email ? { email } : phoneKey ? { email: null, phoneKey, name } : seriesId ? { email: null, phoneKey: null, name, booking: { seriesId } } : { id };
 
 export type Customer = Omit<Person, "phoneKey" | "seriesId"> & {
+  company: string | null;
   phone: string | null;
   /** Termine, die nicht abgesagt wurden */
   bookings: number;
@@ -45,15 +46,15 @@ export function listCustomers({ organizationId, onlyHost }: Access, query: strin
   )`;
   return db.$queryRaw<Customer[]>`
     WITH people AS (
-      SELECT a."id", a."name", a."email", a."phone", a."phoneKey", b."seriesId", b."createdAt"
+      SELECT a."id", a."name", a."email", a."company", a."phone", a."phoneKey", b."seriesId", b."createdAt"
       FROM "Booking" b JOIN "Attendee" a ON a."bookingId" = b."id"
-      WHERE ${visible(b)} AND ${query ? Prisma.sql`(a."name" ILIKE ${like} OR a."email" ILIKE ${like} ${number ? Prisma.sql`OR a."phoneKey" LIKE ${`%${number}%`}` : Prisma.empty})` : Prisma.sql`NOT a."isGuest"`}
+      WHERE ${visible(b)} AND ${query ? Prisma.sql`(a."name" ILIKE ${like} OR a."email" ILIKE ${like} OR a."company" ILIKE ${like} ${number ? Prisma.sql`OR a."phoneKey" LIKE ${`%${number}%`}` : Prisma.empty})` : Prisma.sql`NOT a."isGuest"`}
         AND ${noNewer(Prisma.sql`a2."email" = a."email"`)}
         AND (a."email" IS NOT NULL OR a."phoneKey" IS NULL OR ${noNewer(Prisma.sql`a2."email" IS NULL AND a2."phoneKey" = a."phoneKey" AND a2."name" = a."name"`)})
         AND (a."email" IS NOT NULL OR a."phoneKey" IS NOT NULL OR b."seriesId" IS NULL OR ${noNewer(Prisma.sql`b2."seriesId" = b."seriesId" AND a2."email" IS NULL AND a2."phoneKey" IS NULL AND a2."name" = a."name"`)})
       ORDER BY b."createdAt" DESC, a."id" DESC LIMIT ${limit}
     )
-    SELECT people."id", people."name", people."email", people."phone", counts.* FROM people CROSS JOIN LATERAL (
+    SELECT people."id", people."name", people."email", people."company", people."phone", counts.* FROM people CROSS JOIN LATERAL (
       SELECT count(*) FILTER (WHERE b."status" = 'CONFIRMED')::int AS "bookings",
              max(b."startTime") FILTER (WHERE b."status" = 'CONFIRMED' AND b."endTime" < ${now}) AS "last",
              min(b."startTime") FILTER (WHERE b."status" = 'CONFIRMED' AND b."endTime" >= ${now}) AS "next"
@@ -88,5 +89,6 @@ export async function findCustomer(access: Access, id: string) {
   const newestFirst = [...bookings].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const own = newestFirst.flatMap((b) => b.attendees.find((a) => a.id === id || (email ? a.email === email : a.phoneKey === phoneKey && a.name === person.name)) ?? []);
   const phone = own.find((a) => a.phone)?.phone ?? null;
-  return { id, email, phone, phoneKey, seriesId, name: own[0].name, timeZone: own[0].timeZone, language: newestFirst[0].language, bookings: bookings.slice(0, MAX_SHOWN), more: bookings.length > MAX_SHOWN };
+  const company = own.find((a) => a.company)?.company ?? null;
+  return { id, email, company, phone, phoneKey, seriesId, name: own[0].name, timeZone: own[0].timeZone, language: newestFirst[0].language, bookings: bookings.slice(0, MAX_SHOWN), more: bookings.length > MAX_SHOWN };
 }

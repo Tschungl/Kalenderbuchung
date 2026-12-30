@@ -8,6 +8,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 **Buchen**
 - Öffentliche Buchungsseite `/<organisation>/<meeting-typ>` mit Monatskalender, Zeitzone des Kunden (umstellbar). Die freien Zeiten kommen schon mit dem Seitenaufruf, der nächste Monat wird vorgeladen.
 - Vor dem Buchen wird der Slot erneut geprüft, dann landet der Termin im Kalender des Gastgebers: Google mit Meet-Link oder Outlook mit Teams-Link. Die Einladungen verschickt der Kalender.
+- **Firma** ist bei jeder Buchung ein freiwilliges Feld, auch im Chat mit dem Assistenten. Sie steht im Kalender, in der Mail an den Gastgeber, in Übersicht, Suche, Webhook und Export.
 - **Eigene Fragen** im Buchungsformular pro Meeting-Typ: Text, Telefonnummer, Auswahl, Häkchen oder eine weitere Person, Pflicht oder freiwillig. Die Antworten stehen im Kalender, in der Mail an den Gastgeber, in der Übersicht, im Webhook und im Export.
 - Bestätigungsmail mit Link zum Verschieben oder Absagen, auf Wunsch nur bis zu einer Frist vor dem Termin; Erinnerungsmails vorher (Zeitpunkte wählbar)
 - **Mit Bestätigung** (pro Meeting-Typ): Kunden stellen eine Anfrage, die Zeit ist sofort reserviert, und der Termin steht mit der Zusage. Gastgeber antworten im Dashboard oder über den Link in der Mail, ohne Antwort verfällt die Anfrage. Beim Verschieben gilt der alte Termin, bis die neue Zeit bestätigt ist.
@@ -154,7 +155,7 @@ Beim Zurückspielen entsteht zuerst eine neue Datenbank, erst danach wird getaus
 
 Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeichnis der Verarbeitungen brauchen. Eine Rechtsberatung ersetzt das nicht.
 
-- **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Telefonnummer, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
+- **Gespeichert** werden von Kunden Name, Firma, E-Mail-Adresse, Telefonnummer, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
 - **Nachricht nach dem Termin:** Für Werbung ist in Deutschland eine ausdrückliche Zustimmung nötig, auch für die Bitte um eine Bewertung. Das Kästchen dafür ist nie vorausgewählt, die Antwort steht an der Buchung und in der Auskunft. Zurücknehmen lässt sie sich über den Link in der Bestätigung. „Alle Kunden“ ist nur für Nachrichten gedacht, die zum Termin selbst gehören.
 - **Gruppentermine:** Kunden sehen höchstens, wie viele Plätze frei sind. Der Kalendereintrag enthält keine Namen und lädt nur die Gastgeber ein, der Termin für den eigenen Kalender hängt an der Bestätigung.
 - **Weiterleitung nach der Buchung:** Die nächste Seite erfährt nichts über Kunde oder Termin.

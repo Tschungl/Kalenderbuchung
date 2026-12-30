@@ -85,7 +85,8 @@ describe.skipIf(!hasDb)("REST-API wie beschrieben", async () => {
     const et = await f.eventType({ intake, moreDurations: [60], seats: 1 });
     await call("listEventTypes");
     expect((await call("listSlots", "", { eventTypeId: et.id, from: at("09:00"), to: at("10:00") })).data).toHaveLength(3);
-    const { data: first } = await book(et.id, { answers: { tel: "030 123456" }, guests: ["ida@example.com"], notes: "Bis dann" });
+    const { data: first } = await book(et.id, { answers: { tel: "030 123456" }, guests: ["ida@example.com"], notes: "Bis dann", company: "Muster GmbH" });
+    expect(first.attendees).toMatchObject([{ company: "Muster GmbH" }, { company: null }]);
     expect(events()).toEqual(["booking.created"]);
     await call("getBooking", first.id);
     const { data: second } = await call("rescheduleBooking", first.id, { start: at("11:00") });

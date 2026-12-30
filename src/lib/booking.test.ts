@@ -77,6 +77,22 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     expect(google.createGoogleEvent.mock.calls[1][2].description).toMatch(/^Umbau im 2\. OG\n\nVerschieben oder absagen: /);
   });
 
+  it("nimmt die Firma in Kalender und Mail an den Gastgeber auf und behält sie beim Verschieben", async () => {
+    const et = await load((await f.eventType({})).id);
+    const booked = await createBooking(et, { ...customer, company: "Muster GmbH", start: inDays(20, "09:00") });
+    expect(google.createGoogleEvent.mock.calls[0][2].description).toContain("Firma: Muster GmbH");
+    expect(mailTo(f.hosts[0].email)[0][2]).toContain("Firma: Muster GmbH");
+    const moved = await rescheduleBooking(booked.manageToken, inDays(20, "11:00"));
+    expect(moved.attendees[0].company).toBe("Muster GmbH");
+    // Manche Firmen heißen wie ihre Webseite. Buchen können sie trotzdem, nur in der Einladung steht kein Link.
+    google.createGoogleEvent.mockClear();
+    const domain = await createBooking(et, { ...customer, company: "boese.de", start: inDays(20, "14:00") });
+    expect(domain.attendees[0].company).toBe("boese.de");
+    expect(google.createGoogleEvent.mock.calls[0][2].description).toContain("Firma: [Link]");
+    // Ohne Angabe bleibt das Feld leer
+    expect((await createBooking(et, { ...customer, company: "", start: inDays(20, "16:00") })).attendees[0].company).toBeNull();
+  });
+
   it("sagt genau einmal ab, informiert alle und räumt den richtigen Kalender auf", async () => {
     await db.user.update({ where: { id: f.hosts[0].id }, data: { targetCalendarId: "team@group.calendar.google.com" } });
     const et = await load((await f.eventType()).id);

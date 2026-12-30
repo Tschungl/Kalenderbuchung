@@ -36,6 +36,7 @@ export const CreateBody = z.object({
   start: instantSchema.meta({ description: "Beginn, eine der freien Zeiten", format: "date-time" }),
   name: bookingFields.name.describe("Name des Kunden"),
   email: bookingFields.email.describe("An diese Adresse gehen Bestätigung und Erinnerungen"),
+  company: bookingFields.company.describe("Firma des Kunden"),
   durationMin: durationSchema.optional().describe("Eine andere wählbare Länge in Minuten, sonst die übliche"),
   hostId: id.optional().describe("Bei dieser Person, wenn sonst reihum jemand dran ist (`mode` ist `ROUND_ROBIN`)"),
   timeZone: bookingFields.timeZone.describe("Zeitzone des Kunden, in ihr stehen die Zeiten in seinen Mails"),
@@ -122,6 +123,7 @@ export const BookingShape = z.object({
       z.object({
         name: z.string(),
         email: z.string().nullable().describe("`null` nur, wenn das Team den Termin für jemanden ohne Adresse eingetragen hat"),
+        company: z.string().nullable().describe("Firma des Kunden, falls angegeben. Bei Gästen immer `null`"),
         phone: z.string().nullable(),
         isGuest: z.boolean().describe("Vom Kunden mit eingeladen"),
       }),
@@ -158,5 +160,5 @@ export const ApprovalShape = z.object({
   eventTypeId: z.string(),
   start: instant("Gewünschter Beginn"),
   reason: z.string().describe("Warum der Kunde diese Zeit braucht"),
-  customer: z.object({ name: z.string(), email: z.string() }),
+  customer: z.object({ name: z.string(), email: z.string(), company: z.string().nullable() }),
 });

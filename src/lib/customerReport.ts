@@ -83,7 +83,7 @@ export async function customerReport(org: Org, person: Person, timeZone: string,
     `Gespeicherte Daten zu ${email ?? person.name}`,
     `${org.name}, Stand ${at(now)}`,
     "",
-    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Telefon", all((e) => e.own.phone)], ["Zeitzone", all((e) => e.own.timeZone)], ["Sprache", all((e) => LANGUAGES[e.booking.language])]])),
+    ...section("Person", facts([["Name", names.join(", ")], ["E-Mail", email], ["Firma", all((e) => e.own.company)], ["Telefon", all((e) => e.own.phone)], ["Zeitzone", all((e) => e.own.timeZone)], ["Sprache", all((e) => LANGUAGES[e.booking.language])]])),
     ...section("Termine", appointments.slice(0, -1)),
     ...section("Gespräche mit dem KI-Assistenten", chats.slice(0, -1)),
     ...section(
