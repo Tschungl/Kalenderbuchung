@@ -168,7 +168,7 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   let jobIds: number[];
   try {
     const before = await takenIn(db, booking);
-    entry = await enterInCalendar(taken);
+    entry = await enterInCalendar(taken, { linkNeeded: !!booking.meetingUrl });
     const change = { ...entry, hostId: person.id, hostWished: false, coHostIds: [], calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: null };
     Object.assign(taken, change);
     const newVideoLink = !!taken.meetingUrl && taken.meetingUrl !== booking.meetingUrl;

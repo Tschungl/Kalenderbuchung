@@ -55,11 +55,12 @@ function demoDigits(seed: string, n: number) {
 type Meeting = { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string };
 
 /** Zoom darf keine Buchung verhindern. Klappt es dort nicht, geht es weiter wie ohne Verbindung, und die Person erfährt es. */
-async function zoomMeeting(organizerId: string, meeting: Meeting) {
+async function zoomMeeting(organizerId: string, meeting: Meeting, needed: boolean) {
   if (!(await hasZoom(organizerId))) return null;
   try {
     return await createZoomMeeting(organizerId, meeting);
   } catch (err) {
+    if (needed) throw err;
     await tellZoomFailed(organizerId, err);
     return null;
   }
@@ -71,6 +72,8 @@ export async function planConference(
   meeting: Meeting,
   /** Zoom-Meeting, das es für diesen Termin schon gibt */
   zoom?: { meetingId: string; joinUrl: string },
+  /** Der Termin hat schon einen Link, der danach nicht mehr gilt. Dann lieber ein Fehler als gar keiner. */
+  linkNeeded = false,
 ): Promise<ConferencePlan> {
   const fixed = fixedPlace(et);
   const fixedLink = fixedLinkOf(et);
@@ -95,7 +98,7 @@ export async function planConference(
         const url = `https://zoom.us/j/${demoDigits(meeting.seed, 11)}`;
         return { withMeet: false, meetingUrl: url, location: url, zoomMeetingId: `demo-${meeting.seed}`, descriptionLine: `Zoom: ${url}` };
       }
-      const made = zoom ?? (await zoomMeeting(organizerId, meeting));
+      const made = zoom ?? (await zoomMeeting(organizerId, meeting, linkNeeded && !fixedLink));
       if (made) {
         const { meetingId, joinUrl } = made;
         return { withMeet: false, meetingUrl: joinUrl, location: joinUrl, zoomMeetingId: meetingId, descriptionLine: `Zoom: ${joinUrl}` };

@@ -15,12 +15,17 @@ const CONNECTION_CHECK_MS = 6 * 60 * MINUTE;
 
 let connectionsCheckedAt = 0;
 
+/** Läuft neben allem anderen her: Antwortet ein Anbieter nicht, sollen Erinnerungen und Mails nicht darauf warten. */
+async function checkConnections() {
+  await checkCalendars().catch((err) => console.error("[hintergrund] Kalender nicht geprüft", err));
+  await keepZoomConnected().catch((err) => console.error("[hintergrund] Zoom nicht geprüft", err));
+}
+
 /** Ein Durchlauf der Hintergrundarbeit: Erinnerungen, Nachrichten nach dem Termin, offene Anfragen, liegengebliebene Nachrichten, der Abgleich mit den Kalendern und getrennte Kalender. */
 export async function runBackgroundWork() {
   if (Date.now() - connectionsCheckedAt > CONNECTION_CHECK_MS) {
     connectionsCheckedAt = Date.now();
-    await checkCalendars().catch((err) => console.error("[hintergrund] Kalender nicht geprüft", err));
-    await keepZoomConnected().catch((err) => console.error("[hintergrund] Zoom nicht geprüft", err));
+    void checkConnections();
   }
   const results = await Promise.allSettled([sendDueReminders(), sendFollowUps(), settleRequests(), runDueJobs(), reportBrokenCalendars(), syncCalendars(), askAboutGone()]);
   const [sent, followUps, requests, retried, brokenCalendars, calendarChanges, asked] = results.map((r) => {

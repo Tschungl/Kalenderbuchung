@@ -1,4 +1,4 @@
-import type { ClosedBy, Language } from "@prisma/client";
+import type { ClosedBy, Language, LocationType } from "@prisma/client";
 import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
 import { bookingPath } from "@/lib/bookingStatus";
@@ -33,7 +33,7 @@ export type MailBooking = {
   intakeAnswers: unknown;
   /** Sprache des Kunden und seiner Gäste */
   language: Language;
-  eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
+  eventType: { title: string; slug: string; active: boolean; durationMin: number; seats: number; language: Language | null; locationType: LocationType; locationValue: string | null; changeNoticeMin: number; customerNote: string | null };
   organization: MailBrand & { slug: string; salutation: string; language: Language | null; customDomain: string | null; domainVerifiedAt: Date | null };
   /** Der erste ist der Hauptgastgeber */
   hosts: MailHost[];
@@ -132,9 +132,14 @@ const HOST = mailTexts("DU");
 
 type Facts = NonNullable<MailContent["facts"]>;
 
-function place(b: MailBooking, tx: MailTexts): Facts {
+const VIDEO: LocationType[] = ["GOOGLE_MEET", "MS_TEAMS", "ZOOM"];
+
+/** Ort oder Link. Gibt es zu einer Videokonferenz keinen Link, zum Beispiel weil Zoom gestört war, steht da, von wem er kommt. */
+function place(b: MailBooking, tx: MailTexts, missing = tx.linkFrom(hostName(b))): Facts {
   if (b.meetingUrl) return [{ label: tx.facts.video, value: b.meetingUrl, href: b.meetingUrl }];
-  return b.eventType.locationValue ? [{ label: tx.facts.place, value: b.eventType.locationValue }] : [];
+  const { locationType, locationValue } = b.eventType;
+  if (locationValue) return [{ label: tx.facts.place, value: locationValue }];
+  return missing && VIDEO.includes(locationType) ? [{ label: tx.facts.video, value: missing }] : [];
 }
 
 function times(b: MailBooking, event: BookingEvent, timeZone: string, tx: MailTexts): Facts {
@@ -405,7 +410,8 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
     ...reasonFact(event, HOST),
     ...(everyone ? [] : person),
     ...(taken === undefined ? [] : [{ label: "Plätze", value: `${seatsText(b.eventType.seats, taken)} belegt` }]),
-    ...(over ? [] : [...place(b, HOST), ...(everyone ? [] : wishes)]),
+    // Zu einer Anfrage entsteht der Link erst mit der Zusage
+    ...(over ? [] : [...place(b, HOST, isRequest(event) ? "" : "Es gibt noch keinen Link. Bitte schick ihn selbst."), ...(everyone ? [] : wishes)]),
   ];
   const action = inDashboard(b);
   const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };

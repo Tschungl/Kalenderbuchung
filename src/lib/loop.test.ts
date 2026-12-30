@@ -1,6 +1,38 @@
-import { afterAll, beforeAll, expect, it, describe } from "vitest";
+import { afterAll, beforeAll, expect, it, describe, vi } from "vitest";
 
 const hasDb = !!process.env.DATABASE_URL;
+
+// Alles, was sonst die Termine sämtlicher Firmen in der Testdatenbank anfassen würde
+const work = vi.hoisted(() => ({
+  checkCalendars: vi.fn(async () => {}),
+  keepZoomConnected: vi.fn(async () => {}),
+  sendDueReminders: vi.fn(async () => 2),
+  runDueJobs: vi.fn(async () => 3),
+  none: async () => 0,
+}));
+vi.mock("@/lib/calendarCheck", () => ({ checkCalendars: work.checkCalendars, reportBrokenCalendars: work.none }));
+vi.mock("@/lib/calendarSync", () => ({ askAboutGone: work.none, syncCalendars: work.none }));
+vi.mock("@/lib/jobs", () => ({ runDueJobs: work.runDueJobs }));
+vi.mock("@/lib/reminders", () => ({ sendDueReminders: work.sendDueReminders, sendFollowUps: work.none }));
+vi.mock("@/lib/requests", () => ({ settleRequests: work.none }));
+vi.mock("@/lib/zoom", () => ({ keepZoomConnected: work.keepZoomConnected }));
+
+describe("Minutentakt", () => {
+  it("verschickt Erinnerungen auch, wenn ein Kalender-Anbieter bei der Prüfung nicht antwortet", async () => {
+    const { runBackgroundWork } = await import("./loop");
+    let answer = () => {};
+    work.checkCalendars.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+    expect(await runBackgroundWork()).toMatchObject({ sent: 2, retried: 3 });
+    expect(work.checkCalendars).toHaveBeenCalledOnce();
+    expect(work.keepZoomConnected).not.toHaveBeenCalled();
+
+    // Die nächste Minute wartet auch nicht und fragt nicht noch einmal
+    expect(await runBackgroundWork()).toMatchObject({ sent: 2, retried: 3 });
+    expect(work.checkCalendars).toHaveBeenCalledOnce();
+    answer();
+    await vi.waitFor(() => expect(work.keepZoomConnected).toHaveBeenCalledOnce());
+  });
+});
 
 describe.skipIf(!hasDb)("Aufräumen", async () => {
   const { db } = await import("@/lib/db");

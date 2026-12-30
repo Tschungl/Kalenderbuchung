@@ -210,6 +210,8 @@ type EntryOptions = {
   zoom?: ZoomMeeting;
   /** Der Kunde erfährt davon anders, siehe NewEvent */
   quiet?: boolean;
+  /** Ohne Link zur Videokonferenz soll auch kein Eintrag entstehen */
+  linkNeeded?: boolean;
   /** Kennung des Eintrags, damit ein zweiter Anlauf findet, was der erste schon angelegt hat */
   requestId?: string;
   /** Hält ein neues Zoom-Meeting fest, bevor es im Kalender steht */
@@ -224,7 +226,7 @@ type EntryOptions = {
  * Legt Videokonferenz (Zoom) und Kalender-Eintrag (Google oder Outlook) an und liefert, was davon an der Buchung
  * steht. Schlägt etwas fehl, bleibt nichts davon übrig.
  */
-export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, requestId = newRequestId(), onZoom, unfinished, leftovers }: EntryOptions = {}) {
+export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, linkNeeded, requestId = newRequestId(), onZoom, unfinished, leftovers }: EntryOptions = {}) {
   const { host: organizer, eventType: et, startTime: start, endTime: end, groupId } = booking;
   const [, ...coHosts] = await hostsOf(booking);
   const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
@@ -250,7 +252,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, re
       agenda: groupId ? undefined : details,
       phone: groupId ? undefined : phone,
       seed: booking.id,
-    }, zoom);
+    }, zoom, linkNeeded);
     if (conference.zoomMeetingId && !zoom) await onZoom?.({ meetingId: conference.zoomMeetingId, joinUrl: conference.meetingUrl! });
     // Bei Gruppen sehen den Eintrag nur die Gastgeber. Wer kommt, steht im Dashboard und bleibt dort aktuell.
     const content = groupId

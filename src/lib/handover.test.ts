@@ -4,7 +4,7 @@ const hasDb = !!process.env.DATABASE_URL;
 type Account = { userId: string };
 const google = vi.hoisted(() => ({ getGoogleBusy: vi.fn(), createGoogleEvent: vi.fn(), cancelGoogleEvent: vi.fn() }));
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._args: string[]) => true) }));
-const zoom = vi.hoisted(() => ({ hasZoom: vi.fn(), createZoomMeeting: vi.fn(), deleteZoomMeeting: vi.fn() }));
+const zoom = vi.hoisted(() => ({ hasZoom: vi.fn(), createZoomMeeting: vi.fn(), deleteZoomMeeting: vi.fn(), tellZoomFailed: vi.fn() }));
 const session = vi.hoisted(() => ({ requireMember: vi.fn() }));
 vi.mock("@/lib/google", () => google);
 vi.mock("@/lib/zoom", () => zoom);
@@ -139,8 +139,14 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
     await db.account.create({ data: account });
     await expect(handOver(booking, cem.id, by(anna))).rejects.toThrow("Cem kann diesen Termin nicht übernehmen: Zoom ist nicht verbunden.");
 
-    // Hat die andere Person auch Zoom, bekommt der Termin ein neues Meeting und das alte verschwindet
+    // Ist Zoom gerade gestört, bleibt alles beim Alten. Sonst stünde der Kunde ohne Link da.
     google.getGoogleBusy.mockImplementation(async () => []);
+    zoom.createZoomMeeting.mockRejectedValueOnce(new Error("Zoom antwortet nicht"));
+    await expect(handOver(booking, ben.id, by(anna))).rejects.toThrow("konnte nicht im Kalender eingetragen werden");
+    expect(await load(booking.id)).toMatchObject({ hostId: anna.id, meetingUrl: `https://zoom.example/${anna.id}`, googleEventId: booking.googleEventId });
+    for (const untouched of [google.createGoogleEvent, google.cancelGoogleEvent, zoom.deleteZoomMeeting, mail.sendMail]) expect(untouched).not.toHaveBeenCalled();
+
+    // Hat die andere Person auch Zoom, bekommt der Termin ein neues Meeting und das alte verschwindet
     await handOver(booking, ben.id, by(anna));
     expect((await load(booking.id)).zoomMeetingId).toBe(`zoom-${ben.id}`);
     expect(zoom.deleteZoomMeeting.mock.calls).toEqual([[anna.id, `zoom-${anna.id}`]]);
