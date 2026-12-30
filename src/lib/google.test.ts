@@ -26,11 +26,15 @@ const at = (h: number, m = 0) => new Date(Date.UTC(2030, 0, 14, h, m));
 const span = (from: Date, to: Date) => ({ start: from.toISOString(), end: to.toISOString() });
 const event = (id: string, from: Date, to: Date, more = {}) => ({ id, iCalUID: `${id}@google.com`, start: { dateTime: from.toISOString() }, end: { dateTime: to.toISOString() }, ...more });
 const busyIn = (calendars: Record<string, unknown>) => api.freebusy.query.mockResolvedValue({ data: { calendars } });
-const failure = (status: number, reason: string) => Object.assign(new Error(reason), { status, response: { data: { error: { errors: [{ reason }] } } } });
+const failure = (status: number, reason: string, headers = {}) => Object.assign(new Error(reason), { status, response: { headers: new Headers(headers), data: { error: { errors: [{ reason }] } } } });
 const kindOf = (work: Promise<unknown>) => work.then(() => "ok", (err) => (err instanceof CalendarProblem ? err.kind : "Störung"));
 
 describe("Google Kalender", () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    // Vor einem neuen Versuch wartet die App kurz, im Test nicht
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((work) => (queueMicrotask(work), 0 as never));
+  });
 
   it("liest alle ausgewählten Kalender mit einer Abfrage", async () => {
     busyIn({ primary: { busy: [span(at(9), at(10))] }, [TEAM]: { busy: [span(at(13), at(14))] } });
@@ -58,10 +62,27 @@ describe("Google Kalender", () => {
       [failure(503, "backendError"), "Störung"],
     ];
     for (const [err, kind] of answers) {
-      api.freebusy.query.mockRejectedValueOnce(err);
+      api.freebusy.query.mockReset().mockRejectedValue(err);
       expect(await kindOf(getGoogleBusy(account, ["primary"], at(8), at(18)))).toBe(kind);
+      // Eine Störung vergeht oft von selbst, eine fehlende Erlaubnis nicht
+      expect(api.freebusy.query).toHaveBeenCalledTimes(kind === "access" ? 1 : 3);
     }
     expect(await kindOf(getGoogleBusy({ ...account, refresh_token: null }, ["primary"], at(8), at(18)))).toBe("access");
+  });
+
+  it("versucht es noch einmal, wenn Google gerade zu viele Anfragen bekommt", async () => {
+    const free = { data: { calendars: { primary: { busy: [] } } } };
+    const read = () => getGoogleBusy(account, ["primary"], at(8), at(18));
+    api.freebusy.query.mockRejectedValueOnce(failure(403, "userRateLimitExceeded")).mockRejectedValueOnce(failure(429, "rateLimitExceeded", { "retry-after": "0" })).mockResolvedValueOnce(free);
+    expect(await read()).toEqual([]);
+    // So lange wartet niemand
+    api.freebusy.query.mockReset().mockRejectedValueOnce(failure(429, "rateLimitExceeded", { "retry-after": "60" }));
+    await expect(read()).rejects.toThrow("rateLimitExceeded");
+    // Abgewiesen heißt: Es ist nichts passiert. Deshalb darf auch das Eintragen noch einmal los.
+    api.events.insert.mockRejectedValueOnce(failure(403, "rateLimitExceeded")).mockResolvedValueOnce({ data: { id: "ab12" } });
+    const created = await createGoogleEvent(account, TEAM, { summary: "Test", start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: false, requestId: "ab12" });
+    expect(created.eventId).toBe("ab12");
+    expect(api.events.insert).toHaveBeenCalledTimes(2);
   });
 
   it("lässt beim Verschieben nur den alten Termin weg, nicht einen zweiten zur selben Zeit", async () => {
@@ -171,18 +192,19 @@ describe("Google Kalender", () => {
   });
 
   it("erkennt, dass sich in einen Kalender nichts eintragen lässt", async () => {
+    const throttled = failure(403, "rateLimitExceeded");
     const create = () => kindOf(createGoogleEvent(account, TEAM, { summary: "Test", start: at(9), end: at(10), timeZone: "UTC", attendees: [], withMeet: false, requestId: "ab12" }));
     const answers: [unknown, string][] = [
       [failure(403, "requiredAccessLevel"), "write"],
       [failure(403, "insufficientPermissions"), "write"],
       [failure(401, "authError"), "access"],
-      [failure(403, "rateLimitExceeded"), "Störung"],
+      [throttled, "Störung"],
       [failure(400, "invalid"), "Störung"],
     ];
     for (const [err, kind] of answers) {
       api.events.insert.mockReset().mockRejectedValue(err);
       expect(await create()).toBe(kind);
-      expect(api.events.insert).toHaveBeenCalledTimes(1);
+      expect(api.events.insert).toHaveBeenCalledTimes(err === throttled ? 3 : 1);
     }
   });
 
@@ -204,7 +226,7 @@ describe("Google Kalender", () => {
     expect(await findGoogleEvent(account, TEAM, "e1")).toBeNull();
     api.calendars.get.mockRejectedValueOnce(failure(404, "notFound"));
     expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("calendar");
-    api.calendars.get.mockRejectedValueOnce(failure(503, "backendError"));
+    api.calendars.get.mockRejectedValue(failure(503, "backendError"));
     expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("Störung");
     api.events.get.mockRejectedValue(failure(500, "backendError"));
     expect(await kindOf(findGoogleEvent(account, TEAM, "e1"))).toBe("Störung");
@@ -218,7 +240,7 @@ describe("Google Kalender", () => {
       await expect(cancelGoogleEvent(account, TEAM, "e1")).resolves.toBeUndefined();
     }
     expect(api.events.delete.mock.calls[0][0]).toMatchObject({ calendarId: TEAM, eventId: "e1" });
-    api.events.delete.mockRejectedValueOnce(Object.assign(new Error("Serverfehler"), { status: 500 }));
+    api.events.delete.mockRejectedValue(Object.assign(new Error("Serverfehler"), { status: 500 }));
     await expect(cancelGoogleEvent(account, "primary", "e1")).rejects.toThrow("Serverfehler");
   });
 });

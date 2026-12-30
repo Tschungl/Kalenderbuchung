@@ -1,7 +1,7 @@
 import type { LocationType } from "@prisma/client";
 import { providerFor } from "@/lib/calendar";
 import { demoCalendar, type CalendarProvider } from "@/lib/calendarAccounts";
-import { ZoomNotConnected, createZoomMeeting, hasZoom } from "@/lib/zoom";
+import { createZoomMeeting, hasZoom, tellZoomFailed } from "@/lib/zoom";
 
 /**
  * Entscheidet pro Buchung, wie die Videokonferenz entsteht:
@@ -51,17 +51,24 @@ function demoDigits(seed: string, n: number) {
   return String(h).padEnd(n, "7").slice(0, n);
 }
 
-/** Gilt die Verbindung nicht mehr, geht es weiter wie ohne. Sonst könnte niemand buchen, bis die Person es merkt. */
-function whenConnected(err: unknown): null {
-  if (err instanceof ZoomNotConnected) return null;
-  throw err;
+/** phone: „Telefon: “ und die Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
+type Meeting = { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string };
+
+/** Zoom darf keine Buchung verhindern. Klappt es dort nicht, geht es weiter wie ohne Verbindung, und die Person erfährt es. */
+async function zoomMeeting(organizerId: string, meeting: Meeting) {
+  if (!(await hasZoom(organizerId))) return null;
+  try {
+    return await createZoomMeeting(organizerId, meeting);
+  } catch (err) {
+    await tellZoomFailed(organizerId, err);
+    return null;
+  }
 }
 
 export async function planConference(
   et: Location,
   organizerId: string,
-  /** phone: „Telefon: “ und die Nummer, unter der der Kunde erreichbar ist, falls danach gefragt wurde */
-  meeting: { topic: string; start: Date; durationMin: number; timeZone: string; agenda?: string; phone?: string; seed: string },
+  meeting: Meeting,
   /** Zoom-Meeting, das es für diesen Termin schon gibt */
   zoom?: { meetingId: string; joinUrl: string },
 ): Promise<ConferencePlan> {
@@ -88,7 +95,7 @@ export async function planConference(
         const url = `https://zoom.us/j/${demoDigits(meeting.seed, 11)}`;
         return { withMeet: false, meetingUrl: url, location: url, zoomMeetingId: `demo-${meeting.seed}`, descriptionLine: `Zoom: ${url}` };
       }
-      const made = zoom ?? ((await hasZoom(organizerId)) ? await createZoomMeeting(organizerId, meeting).catch(whenConnected) : null);
+      const made = zoom ?? (await zoomMeeting(organizerId, meeting));
       if (made) {
         const { meetingId, joinUrl } = made;
         return { withMeet: false, meetingUrl: joinUrl, location: joinUrl, zoomMeetingId: meetingId, descriptionLine: `Zoom: ${joinUrl}` };

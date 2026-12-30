@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inParallel, inTurn } from "./parallel";
+import { atMost, inParallel, inTurn } from "./parallel";
 
 const pause = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,6 +35,33 @@ describe("inTurn", () => {
     expect(await next).toBe("ohne Ergebnis: undefined");
     await other;
     expect(order).toEqual(["anderer Schlüssel", "langsam", "danach"]);
+  });
+});
+
+describe("atMost", () => {
+  it("lässt nie mehr als erlaubt gleichzeitig laufen, auch nach Fehlern, und der Reihe nach", async () => {
+    let running = 0;
+    let most = 0;
+    const started: number[] = [];
+    const work = (n: number) =>
+      atMost(2, "postfach", async () => {
+        started.push(n);
+        most = Math.max(most, ++running);
+        await pause();
+        running--;
+        if (n % 3 === 0) throw new Error("kaputt");
+        return n;
+      });
+    const results = await Promise.allSettled([1, 2, 3, 4, 5, 6, 7].map(work));
+    expect(results.map((r) => r.status === "fulfilled")).toEqual([true, true, false, true, true, false, true]);
+    expect(started).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(most).toBe(2);
+  });
+
+  it("lässt andere Schlüssel nicht warten", async () => {
+    const order: string[] = [];
+    await Promise.all([atMost(1, "a", async () => (await pause(20), order.push("a"))), atMost(1, "b", async () => order.push("b"))]);
+    expect(order).toEqual(["b", "a"]);
   });
 });
 

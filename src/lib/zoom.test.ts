@@ -11,7 +11,7 @@ vi.mock("@/lib/google", () => ({
   })),
   cancelGoogleEvent: vi.fn(async () => undefined),
 }));
-const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (_to: string, _subject: string) => undefined) }));
+const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (_to: string, _subject: string, _text: string) => undefined) }));
 vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<typeof import("@/lib/mail")>()), ...mail }));
 
 describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
@@ -120,7 +120,7 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
     const connected = () => db.zoomConnection.findUnique({ where: { userId } });
     const book = async (h: number) =>
       createBooking((await loadEventTypeById(etId))!, { start: at(h), name: "Kunde", email: "k@example.com", timeZone: "UTC", guests: [] });
-    const mailsToHost = () => mail.sendMail.mock.calls.filter(([to, subject]) => to.startsWith("zoom-") && subject.includes("Zoom ist nicht mehr verbunden"));
+    const mailsToHost = (about = "Zoom ist nicht mehr verbunden") => mail.sendMail.mock.calls.filter(([to, subject]) => to.startsWith("zoom-") && subject.includes(about));
     const REFUSED = { reason: "Invalid Token!", error: "invalid_request" };
 
     beforeEach(() => {
@@ -190,6 +190,24 @@ describe.skipIf(!hasDb)("Zoom und Teams als Ort", async () => {
       await expect(createZoomMeeting(userId, meeting)).rejects.toThrow("503");
       expect(await connected()).not.toBeNull();
       expect(mailsToHost()).toHaveLength(0);
+    });
+
+    it("verhindert auch eine Störung keine Buchung, und der Gastgeber bekommt eine Mail statt vieler", async () => {
+      await connect(3600_000);
+      zoomSays("/users/me/meetings", 429, { code: 429, message: "You have exceeded the daily rate limit (100)" });
+      expect(await book(15)).toMatchObject({ status: "CONFIRMED", meetingUrl: null, zoomMeetingId: null });
+      expect(calls("/users/me/meetings")).toBe(3);
+      expect(await book(16)).toMatchObject({ status: "CONFIRMED", meetingUrl: null });
+      expect(await connected()).not.toBeNull();
+      expect(mailsToHost("Zoom-Link fehlt")).toHaveLength(1);
+      expect(mailsToHost("Zoom-Link fehlt")[0][2]).toContain("Zoom meldet: You have exceeded the daily rate limit (100)");
+    });
+
+    it("weist Zoom eine Anfrage wegen zu vieler ab, klappt es beim nächsten Versuch", async () => {
+      await connect(3600_000);
+      zoomSays("/users/me/meetings", 429, {}, 1);
+      expect(await book(17)).toMatchObject({ meetingUrl: "https://zoom.us/j/81234567890" });
+      expect(mailsToHost("Zoom-Link fehlt")).toHaveLength(0);
     });
   });
 });
