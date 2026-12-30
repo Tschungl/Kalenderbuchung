@@ -47,6 +47,8 @@ const DE = {
   linksHidden: "Links aus diesen Angaben sieht zum Schutz vor Missbrauch nur der Gastgeber, und zwar im Dashboard.",
   /** Der Gastgeber hat eine Zeit abgelehnt, die der KI-Assistent angefragt hat */
   timeDeclined: { subject: (when: string) => `Termin am ${when} leider nicht möglich`, title: "Diese Zeit geht leider nicht", again: "Andere Zeit finden" },
+  timesDeclined: { subject: "Vorgeschlagene Zeiten leider nicht möglich", title: "Diese Zeiten gehen leider nicht" },
+  requestedTimesDeclined: (title: string, times: string) => `die vorgeschlagenen Zeiten für „${title}“ sind leider nicht möglich: ${times}.`,
 };
 
 const SIE = {
@@ -155,6 +157,8 @@ const EN: MailTexts = {
   newInvitation: "A new calendar invitation replaces the previous one.",
   linksHidden: "To prevent misuse, only the host can see links in these details, in the dashboard.",
   timeDeclined: { subject: (when) => `Appointment on ${when} is unfortunately not possible`, title: "Unfortunately, this time is not possible", again: "Find another time" },
+  timesDeclined: { subject: "The suggested times are unfortunately not possible", title: "Unfortunately, these times are not possible" },
+  requestedTimesDeclined: (title, times) => `Unfortunately, the times suggested for “${title}” are not possible: ${times}.`,
 
   hello: (name) => (name ? `Hello ${name},` : "Hello,"),
   requestReceived: (title, host) => `Your request for “${title}” with ${host} has arrived. You will receive an email as soon as the appointment is confirmed.`,

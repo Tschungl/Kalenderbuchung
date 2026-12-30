@@ -260,11 +260,16 @@ function assistant({ messages, system, output_config: output }) {
   if (typeof content === "string") {
     const text = content.replace(/^\[.*?\]\n/, ""); // Zeile vom Buchungssystem
     if (text.includes("Stromausfall")) return null;
+    const several = text.match(/^Mir passen diese Zeiten: (.+)\.$/)?.[1].split("; ").map((time) => takenTime(`Ich nehme ${time}.`));
+    if (several) {
+      const days = results.flatMap((r) => r.days ?? []);
+      return use("request_host_approval", { starts: several.map(({ day, time }) => `${days.find((d) => d.date.endsWith(`-${day}`)).date} ${time}`), reason: "" });
+    }
     const taken = takenTime(text);
     const found = taken && results.flatMap((r) => r.days ?? []).find((d) => d.date.endsWith(`-${taken.day}`));
     if (found) {
       const start = `${found.date} ${taken.time}`;
-      return found.approval?.includes(taken.time) ? use("request_host_approval", { start, reason: "Geht nur früh" }) : use("book_time", { start });
+      return found.approval?.includes(taken.time) ? use("request_host_approval", { starts: [start], reason: "Geht nur früh" }) : use("book_time", { start });
     }
     if (questions.length) return text.startsWith("[") ? say(questions[0].text) : use("record_answer", { question_id: questions[answered].id, answer: text });
     return use("check_availability", { from_date: isoDate(7), to_date: isoDate(14) });

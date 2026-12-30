@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { Fact, Facts } from "@/components/Facts";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/mail";
-import { decideApproval, type ApprovalResult } from "@/lib/negotiation/approval";
+import { decideApproval, suggestedStarts, type ApprovalResult } from "@/lib/negotiation/approval";
 import { editorOf } from "@/lib/session";
 import { APP_VIEWPORT } from "@/lib/theme";
 
@@ -13,11 +13,12 @@ const RESULT: Record<ApprovalResult, { title: string; text: string }> = {
     title: "Diese Zeit ist inzwischen belegt",
     text: "Der Termin wurde nicht gebucht. Der Kunde ist informiert und kann eine andere Zeit wählen.",
   },
+  vergeben: { title: "Diese Zeit ist inzwischen belegt", text: "Sie wurde nicht gebucht. Nimm eine der anderen Zeiten oder lehne ab." },
   erledigt: { title: "Schon erledigt", text: "Diese Anfrage ist nicht mehr offen. Du musst nichts weiter tun." },
 };
 
 export const viewport = APP_VIEWPORT;
-export const metadata = { title: "Ausnahmezeit freigeben" };
+export const metadata = { title: "Zeit freigeben" };
 
 /**
  * Freigabe-Seite für den Gastgeber. Die Entscheidung läuft über Buttons (POST),
@@ -53,29 +54,45 @@ export default async function ApprovalPage({
   const [hostId, ...coHostIds] = hosts.map((h) => h.userId);
   const hostTz = hosts[0]?.user.timeZone ?? "Europe/Berlin";
 
-  async function decide(approve: boolean) {
+  const starts = suggestedStarts(neg);
+  const several = neg.pendingStarts.length > 1 || ergebnis === "vergeben";
+
+  async function decide(approve: boolean, start?: string) {
     "use server";
     const by = await editorOf({ organizationId, hostId, coHostIds });
-    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve, by ?? undefined)}`);
+    redirect(`/verhandlung/freigabe/${token}?ergebnis=${await decideApproval(token, approve, by ?? undefined, start ? new Date(start) : undefined)}`);
   }
 
   return (
     <main className="app mx-auto max-w-xl px-4 py-8 sm:py-16">
       <div className="card space-y-6">
         <div>
-          <h1 className="page-title">Ausnahmezeit freigeben?</h1>
-          <p className="mt-1 text-soft">{neg.customerName} möchte „{neg.eventType.title}“ außerhalb der üblichen Zeiten buchen.</p>
+          <h1 className="page-title">{several ? "Welche Zeit passt dir?" : "Ausnahmezeit freigeben?"}</h1>
+          <p className="mt-1 text-soft">{neg.customerName} möchte „{neg.eventType.title}“ {several ? "buchen. Such dir eine Zeit aus, der Termin steht dann sofort." : "außerhalb der üblichen Zeiten buchen."}</p>
         </div>
+        {ergebnis === "vergeben" && <p role="alert" className="rounded-lg bg-warn-wash p-3 text-sm text-warn">{RESULT.vergeben.title}. {RESULT.vergeben.text}</p>}
+        {several && (
+          <ul className="divide-y divide-line border-y border-line">
+            {starts.map((start) => (
+              <li key={start.getTime()} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="font-bold">{formatDateTime(start, hostTz)}</span>
+                <form action={decide.bind(null, true, start.toISOString())}>
+                  <button className="btn btn-sm" aria-label={`${formatDateTime(start, hostTz)} buchen`}>Diese Zeit buchen</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
         <Facts>
-          <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz)}</span></Fact>
+          {!several && <Fact label="Wann"><span className="text-base font-bold">{formatDateTime(neg.pendingStart, hostTz)}</span></Fact>}
           <Fact label="Dauer">{neg.durationMin ?? neg.eventType.durationMin} Minuten</Fact>
           <Fact label="Kunde">{neg.customerName}{neg.customerEmail && <>, <a className="link" href={`mailto:${neg.customerEmail}`}>{neg.customerEmail}</a></>}</Fact>
           {neg.customerCompany && <Fact label="Firma">{neg.customerCompany}</Fact>}
           {neg.pendingReason && <Fact label="Begründung">{neg.pendingReason}</Fact>}
         </Facts>
         <div className="flex flex-wrap gap-3">
-          <form action={decide.bind(null, true)}><button className="btn">Freigeben und buchen</button></form>
-          <form action={decide.bind(null, false)}><button className="btn-secondary">Ablehnen</button></form>
+          {!several && <form action={decide.bind(null, true, undefined)}><button className="btn">Freigeben und buchen</button></form>}
+          <form action={decide.bind(null, false, undefined)}><button className="btn-secondary">{several ? "Keine passt" : "Ablehnen"}</button></form>
         </div>
       </div>
     </main>
