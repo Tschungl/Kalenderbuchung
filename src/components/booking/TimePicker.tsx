@@ -48,7 +48,8 @@ export function TimePicker({
   /** Feste Zeitzone. Ohne sie gilt die des Browsers, und es steht eine Auswahl darunter. */
   zone?: string;
   reloadSignal: number;
-  onPick: (start: number, timeZone: string) => void;
+  /** `seats`: freie Plätze zu dieser Zeit, wenn Kunden sie sehen dürfen */
+  onPick: (start: number, timeZone: string, seats?: number) => void;
 }) {
   const tx = useTexts();
   const ownZone = useSyncExternalStore(noSubscription, browserZone, () => rendered.timeZone);
@@ -75,7 +76,8 @@ export function TimePicker({
   const lastMonth = monthOf(dayInZone(lastBookable(loadedAt), timeZone));
   // Alle Längen kommen auf einmal, damit die Auswahl ohne Warten wirkt
   const longer = durations.indexOf(duration);
-  const byDay = useMemo(() => groupByDay([...times].flatMap(([start, fits]) => (fits >= longer ? [start] : [])), timeZone), [times, longer, timeZone]);
+  const byDay = useMemo(() => groupByDay([...times].flatMap(([start, fit]) => (fit.longer >= longer ? [start] : [])), timeZone), [times, longer, timeZone]);
+  const seatsAt = (start: number) => times.get(start / 60_000)?.seats;
   const days = [...byDay.keys()];
   // Ohne eigene Auswahl zeigt der Kalender den ersten Monat mit freien Zeiten
   const shownMonth = month ?? (days.length ? monthOf(days[0]) : startMonth);
@@ -120,7 +122,7 @@ export function TimePicker({
             </div>
           ) : shownDay ? (
             // Beim Anklicken zählt die Zeitzone des Browsers, auch wenn noch die Anzeige des Servers steht
-            <TimeList day={shownDay} times={byDay.get(shownDay)!} timeZone={timeZone} onPick={(start) => onPick(start, zone ?? chosenZone ?? browserZone())} />
+            <TimeList day={shownDay} times={byDay.get(shownDay)!} seatsAt={seatsAt} timeZone={timeZone} onPick={(start) => onPick(start, zone ?? chosenZone ?? browserZone(), seatsAt(start))} />
           ) : monthLoaded ? (
             <div className="space-y-3 text-sm text-soft">
               <p>{period && period.until <= loadedAt ? tx.lastDayWas(formatDay(period.lastDay, tx.locale)) : durations.length > 1 ? tx.monthFullFor(duration) : tx.monthFull}</p>

@@ -3,26 +3,30 @@ import type { Language, Prisma } from "@prisma/client";
 import { collides, isFull, rankRoundRobin } from "@/lib/availability";
 import {
   BOOKING_DETAILS,
-  cleanupJobs,
   closeMoveRequests,
   complete,
-  giveBackTurn,
   hostsOf,
+  leaveJobs,
+  leaveTurn,
   mailJobs,
+  settle,
   type BookingDetails,
 } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
 import { db } from "@/lib/db";
 import { changeDeadline } from "@/lib/deadline";
+import { SHARED, calendarBusyUntil, newGroupId, othersIn, sessionsBetween, takenIn } from "@/lib/group";
 import { collectAnswers, intakeActive, parseIntake, phoneAnswer, readAnswers, storedAnswers, type AnswerInputs, type IntakeAnswer } from "@/lib/intake";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, runSoon, webhookJobs } from "@/lib/jobs";
+import { lock } from "@/lib/lock";
 import { formatDateTime } from "@/lib/mail";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 import { phoneKey } from "@/lib/phone";
 import { declineRequest, originalOf } from "@/lib/requests";
-import { atAnyTime, getSlotsForEventType, loadEventTypeOf, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { isGroup, seatsLeft } from "@/lib/seats";
+import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
 
@@ -90,7 +94,7 @@ export async function createBookingWithAnswers(et: LoadedEventType, req: Booking
 /**
  * Bucht einen Termin; mit `replaces` ersetzt er eine bestehende Buchung. Verlangt der Meeting-Typ eine Bestätigung,
  * entsteht nur eine Anfrage: Die Zeit ist reserviert, in die Kalender kommt der Termin erst mit der Zusage
- * (siehe src/lib/requests.ts).
+ * (siehe src/lib/requests.ts). Bei Gruppen kommt der Kunde möglichst zu einem Termin dazu, den es schon gibt.
  */
 async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOptions & { replaces?: BookingDetails }) {
   const { replaces } = opts;
@@ -101,23 +105,32 @@ async function book(et: LoadedEventType, req: BookingRequest, opts: CreateOption
   // Beim Verschieben bleiben die bisherigen Gäste, auch wenn das Limit inzwischen kleiner ist
   if (!replaces && guests.length > guestLimit) throw new CustomerError((tx) => tx.tooManyGuests(guestLimit));
   const end = new Date(req.start.getTime() + et.durationMin * 60_000);
+  const request: Request = { ...req, phone: req.phone ?? phoneAnswer(et.intake, opts.answers), guests, end };
+  const group = isGroup(et) && !asRequest;
+  const joined = group && (await join(et, request, opts));
+  if (joined && joined !== "full") return joined;
 
   // Slot serverseitig erneut prüfen (der Kalender kann sich seit dem Laden der Seite geändert haben)
   const { onlyHosts } = opts;
   const asked = onlyHosts ? { ...et, hosts: et.hosts.filter((h) => onlyHosts.includes(h.userId)) } : et;
-  const slots = await getSlotsForEventType(asked, req.start, end, { rules: opts.rules, moved: replaces && movedBooking(replaces) });
+  const tooMany = group && (1 + guests.length > et.seats || (joined === "full" && !mayRunTwice(et)));
+  const slots = tooMany ? [] : await getSlotsForEventType(asked, req.start, end, { rules: opts.rules, moved: replaces && (await movedBooking(replaces)) });
   const slot = slots.find((s) => s.start.getTime() === req.start.getTime());
   if (!slot) {
     // Die angezeigten Zeiten waren veraltet: beim nächsten Laden frisch abfragen
     for (const h of et.hosts) forgetBusy(h.userId);
-    throw new CustomerError((tx) => tx.taken, 409);
+    throw new CustomerError((tx) => (guests.length && (tooMany || joined === "full") ? tx.notEnoughSeats : tx.taken), 409);
   }
 
   // Ist jemand in genau diesem Moment vergeben worden, kommt bei Round Robin die nächste Person dran
   for (const team of possibleTeams(et, slot.hostIds, replaces?.hostId)) {
-    const phone = req.phone ?? phoneAnswer(et.intake, opts.answers);
-    const reserved = await reserve(et, { ...req, phone, guests, end }, team, { ...opts, asRequest });
-    if (!reserved) continue;
+    const reserved = await reserve(et, request, team, { ...opts, asRequest, group });
+    if (!reserved) {
+      // Vielleicht hat gerade jemand anderes die Gruppe eröffnet
+      const late = group && (await join(et, request, opts));
+      if (late && late !== "full") return late;
+      continue;
+    }
     const { booking, jobIds } = reserved;
     if (!asRequest) {
       return complete(booking, {
@@ -148,17 +161,81 @@ function possibleTeams(et: LoadedEventType, freeIds: string[], currentHostId?: s
 }
 
 type Request = Omit<BookingRequest, "guests"> & { guests: Guest[]; end: Date };
-type ReserveOptions = CreateOptions & { replaces?: BookingDetails; asRequest: boolean };
+type ReserveOptions = CreateOptions & { replaces?: BookingDetails; asRequest: boolean; /** Eröffnet einen Gruppentermin */ group: boolean };
+
+/** Was an einer neuen Buchung vom Kunden kommt, unabhängig von Zeit und Gastgeber */
+const contents = (et: LoadedEventType, req: Request, { replaces, answers, enteredBy }: Pick<ReserveOptions, "replaces" | "answers" | "enteredBy">) =>
+  ({
+    organizationId: et.organizationId,
+    eventTypeId: et.id,
+    notes: req.notes,
+    language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
+    rescheduledFromId: replaces?.id,
+    enteredById: enteredBy?.userId ?? replaces?.enteredById,
+    intakeAnswers: answers,
+    followUpAllowed: req.followUpAllowed,
+    attendees: {
+      create: [
+        { name: req.name, email: req.email, phone: req.phone, phoneKey: req.phone ? phoneKey(req.phone) || null : null, timeZone: req.timeZone },
+        ...req.guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
+      ],
+    },
+  }) satisfies Partial<Prisma.BookingUncheckedCreateInput>;
+
+/** Der vollste Gruppentermin zu dieser Zeit, in dem noch genug Plätze frei sind. „full“: Es gibt welche, aber keinen mit genug Platz. */
+async function sessionWithRoom(tx: Prisma.TransactionClient, et: LoadedEventType, req: Request, onlyHosts?: string[]) {
+  const sessions = await sessionsBetween(et.id, req.start, new Date(req.start.getTime() + 1), tx);
+  const allowed = sessions.filter((s) => !onlyHosts || onlyHosts.includes(s.hostId));
+  return allowed.find((s) => seatsLeft(et.seats, s.taken) > req.guests.length) ?? (allowed.length ? "full" : null);
+}
+
+/** So lange wird höchstens gewartet, bis der Kalendereintrag steht, den gerade jemand anderes anlegt */
+const JOIN_WAIT_MS = 12_000;
+const JOIN_RETRY_MS = 250;
+
+/**
+ * Kommt zu einem Gruppentermin dazu, den es zu dieser Zeit schon gibt. Der Kalender muss dafür nicht gefragt werden, dort
+ * steht er schon. null = Zu dieser Zeit kommt noch niemand, "full" = Es sind nicht mehr genug Plätze frei.
+ */
+async function join(et: LoadedEventType, req: Request, opts: CreateOptions & { replaces?: BookingDetails }): Promise<BookingDetails | "full" | null> {
+  const { replaces, onlyHosts, enteredBy, movedBy } = opts;
+  const giveUpAt = Date.now() + JOIN_WAIT_MS;
+  const { earliest, latest } = joinWindow(et);
+  if (req.start.getTime() < earliest || req.start.getTime() >= latest) return null;
+  for (;;) {
+    const result = await db.$transaction(async (tx) => {
+      await lock(tx, et.id);
+      const session = await sessionWithRoom(tx, et, req, onlyHosts);
+      if (!session || session === "full") return session;
+      if (session.busyUntil && session.busyUntil > new Date()) return "wait";
+      const shared = await tx.booking.findFirstOrThrow({ where: { groupId: session.id, status: "CONFIRMED" }, select: SHARED });
+      if (replaces) await makeWay(tx, replaces, shared, false, true);
+      const booking = await tx.booking.create({ data: { ...shared, ...contents(et, req, opts) }, include: BOOKING_DETAILS });
+      return { booking, jobIds: await settle(tx, booking, { replaces, by: enteredBy ?? movedBy }) };
+    });
+    if (!result || result === "full") return result;
+    if (result !== "wait") {
+      if (replaces) for (const id of [replaces.hostId, ...replaces.coHostIds]) forgetBusy(id);
+      await runSoon(result.jobIds);
+      return result.booking;
+    }
+    if (Date.now() > giveUpAt) throw new CustomerError((tx) => tx.calendarFailed, 502);
+    await new Promise((resolve) => setTimeout(resolve, JOIN_RETRY_MS));
+  }
+}
 
 /** Trägt die Buchung ein, wenn die Zeit bei allen Gastgebern noch frei ist. Liefert sonst null. */
-async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, { replaces, asRequest, answers, enteredBy }: ReserveOptions) {
+async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }: Team, opts: ReserveOptions) {
+  const { replaces, asRequest, group } = opts;
   const [hostId, ...coHostIds] = hostIds;
   const time = { startTime: req.start, endTime: req.end, hostId, coHostIds };
   return db.$transaction(async (tx): Promise<{ booking: BookingDetails; jobIds: number[] } | null> => {
-    // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit auch pro Meeting-Typ.
-    // Die feste Reihenfolge verhindert, dass sich zwei Buchungen gegenseitig blockieren.
-    const locks = [...(et.maxPerDay || et.maxPerWeek ? [et.id] : []), ...[...hostIds].sort()];
-    for (const id of locks) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    // Gleichzeitige Buchungen laufen nacheinander: Sperre pro Gastgeber, mit Limit und bei Gruppen auch pro Meeting-Typ
+    await lock(tx, et.maxPerDay || et.maxPerWeek || group || replaces?.groupId ? et.id : null, hostIds);
+    if (group) {
+      const session = await sessionWithRoom(tx, et, req, opts.onlyHosts);
+      if (session && (session !== "full" || !mayRunTwice(et))) return null;
+    }
     const taken = await occupancy(et, hostIds, req.start, req.end, { ignoreId: replaces?.id, client: tx });
     const slot = { start: req.start, end: req.end, bufferBeforeMin: et.bufferBeforeMin, bufferAfterMin: et.bufferAfterMin };
     if ([...taken.values()].some(({ busy, full }) => collides(slot, busy) || isFull(req.start, full))) return null;
@@ -171,21 +248,9 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
       : await tx.booking.create({
           data: {
             ...time,
-            organizationId: et.organizationId,
-            eventTypeId: et.id,
-            notes: req.notes,
-            language: req.language ?? chooseLanguage({ eventType: et, org: et.organization }),
-            rescheduledFromId: replaces?.id,
-            enteredById: enteredBy?.userId ?? replaces?.enteredById,
-            intakeAnswers: answers,
-            followUpAllowed: req.followUpAllowed,
+            ...contents(et, req, opts),
             ...(asRequest ? { status: "PENDING", approvalToken: randomBytes(24).toString("base64url") } : {}),
-            attendees: {
-              create: [
-                { name: req.name, email: req.email, phone: req.phone, phoneKey: req.phone ? phoneKey(req.phone) || null : null, timeZone: req.timeZone },
-                ...req.guests.map((g) => ({ name: g.name ?? g.email, email: g.email, timeZone: req.timeZone, isGuest: true })),
-              ],
-            },
+            ...(group ? { groupId: newGroupId(), calendarBusyUntil: calendarBusyUntil() } : {}),
           },
           include: BOOKING_DETAILS,
         });
@@ -201,12 +266,18 @@ async function reserve(et: LoadedEventType, req: Request, { hostIds, nextTurn }:
 
 /**
  * Löst ab, was bisher galt. Das gehört in dieselbe Transaktion wie der neue Eintrag: Wird zweimal gleichzeitig
- * verschoben, klappt es nur einmal.
+ * verschoben, klappt es nur einmal. `joins`: Den neuen Termin gibt es schon, für ihn kam niemand neu an die Reihe.
  */
-async function makeWay(tx: Prisma.TransactionClient, old: BookingDetails, time: { startTime: Date; endTime: Date; hostId: string; coHostIds: string[] }, asRequest: boolean) {
+async function makeWay(
+  tx: Prisma.TransactionClient,
+  old: BookingDetails,
+  { startTime, endTime, hostId, coHostIds }: { startTime: Date; endTime: Date; hostId: string; coHostIds: string[] },
+  asRequest: boolean,
+  joins = false,
+) {
   if (old.status === "PENDING") {
     // Eine offene Anfrage bekommt nur eine andere Zeit, der Link des Kunden bleibt gültig. Die Frist beginnt von vorn.
-    const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { ...time, createdAt: new Date(), requestRemindedAt: null } });
+    const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "PENDING" }, data: { startTime, endTime, hostId, coHostIds, createdAt: new Date(), requestRemindedAt: null } });
     if (!count) throw new CustomerError((tx) => tx.requestChanged, 409);
   } else if (asRequest) {
     // Der feste Termin gilt weiter, bis ein Gastgeber der neuen Zeit zustimmt
@@ -217,7 +288,7 @@ async function makeWay(tx: Prisma.TransactionClient, old: BookingDetails, time: 
     const { count } = await tx.booking.updateMany({ where: { id: old.id, status: "CONFIRMED" }, data: { status: "CANCELLED", cancelledAt: new Date() } });
     if (!count) throw new CustomerError((tx) => tx.bookingChanged, 409);
   }
-  if (old.hostId !== time.hostId) await giveBackTurn(tx, old);
+  if (joins || old.hostId !== hostId) await leaveTurn(tx, old);
 }
 
 function checkDeadline(booking: BookingDetails) {
@@ -245,14 +316,16 @@ export async function cancelBooking(manageToken: string, { by, reason }: { by?: 
   const hosts = await hostsOf(booking);
 
   const jobIds = await db.$transaction(async (tx) => {
+    if (booking.groupId) await lock(tx, booking.eventTypeId);
     // Nur eine Absage zählt, auch wenn Kunde und Gastgeber gleichzeitig absagen
-    const { count } = await tx.booking.updateMany({ where: { id: booking.id, status: "CONFIRMED" }, data: change });
-    if (!count) return [];
-    await giveBackTurn(tx, booking);
+    const [current] = await tx.booking.updateManyAndReturn({ where: { id: booking.id, status: "CONFIRMED" }, data: change });
+    if (!current) return [];
+    await leaveTurn(tx, booking);
     await closeMoveRequests(tx, booking, closedBy);
     return enqueue(tx, booking.organizationId, [
-      ...cleanupJobs(booking),
-      ...mailJobs(cancelled, hosts, { type: "cancelled", by, reason: cancelReason ?? undefined }),
+      // Aufgeräumt wird, wo der Termin jetzt steht. Vielleicht hat ihn eben jemand übernommen.
+      ...(await leaveJobs(tx, { ...booking, ...current })),
+      ...mailJobs(cancelled, hosts, { type: "cancelled", by, reason: cancelReason ?? undefined }, { taken: await takenIn(tx, booking) }),
       ...(await webhookJobs(tx, booking.organizationId, [{ event: "booking.cancelled", data: bookingPayload(cancelled) }])),
     ]);
   });
@@ -261,13 +334,15 @@ export async function cancelBooking(manageToken: string, { by, reason }: { by?: 
   return cancelled;
 }
 
-type Moved = Pick<BookingDetails, "id" | "status" | "hostId" | "coHostIds" | "startTime" | "endTime" | "googleEventId" | "calendarUid">;
+type Moved = Pick<BookingDetails, "id" | "groupId" | "status" | "hostId" | "coHostIds" | "startTime" | "endTime" | "googleEventId" | "calendarUid">;
 
 /** Eine Buchung als „wird gerade verschoben“: ihre Zeit zählt bei allen Beteiligten als frei. */
-export function movedBooking(b: Moved): MovedBooking {
-  // Eine Anfrage steht noch in keinem Kalender. Was dort zur selben Zeit steht, ist etwas anderes.
-  const hostIds = b.status === "PENDING" ? [] : [b.hostId, ...b.coHostIds];
-  return { id: b.id, hostIds, start: b.startTime, end: b.endTime, eventId: b.googleEventId, uid: b.calendarUid };
+export async function movedBooking(b: Moved): Promise<MovedBooking> {
+  const [people, others] = await Promise.all([db.attendee.count({ where: { bookingId: b.id } }), othersIn(db, b)]);
+  // Eine Anfrage steht noch in keinem Kalender. Was dort zur selben Zeit steht, ist etwas anderes. Und ein Gruppentermin
+  // findet weiter statt, wenn nur ein Kunde wechselt.
+  const hostIds = b.status === "PENDING" || others ? [] : [b.hostId, ...b.coHostIds];
+  return { id: b.id, people, hostIds, start: b.startTime, end: b.endTime, eventId: b.googleEventId, uid: b.calendarUid };
 }
 
 type MoveOptions = {

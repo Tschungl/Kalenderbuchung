@@ -8,8 +8,10 @@ import { UserError, formAction } from "@/lib/formAction";
 import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
 import { enterBooking, moveBooking } from "@/lib/entry";
-import { BOOKING_DETAILS } from "@/lib/bookingEffects";
+import { findAppointment } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
+import { groupPath } from "@/lib/group";
+import { cancelGroup } from "@/lib/groupActions";
 import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
 import { setNoShow } from "@/lib/noShow";
@@ -150,44 +152,51 @@ export const enterBookingFromDashboard = formAction(async (formData: FormData) =
   const { org, user, membership } = ctx;
   if (!take("entry", user.id).ok) throw new UserError("Das waren sehr viele Termine in kurzer Zeit. Bitte warte ein paar Minuten.");
   const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
-  const { id } = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
+  const booking = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
   revalidatePath("/dashboard", "layout");
-  redirect(`/dashboard/bookings?eingetragen=${id}`);
+  redirect(shown(booking, "eingetragen"));
 });
 
-/** Der Termin aus dem Formular, wenn die angemeldete Person ihn ändern darf */
+/** Die Liste, in der ein Termin danach steht: bei Gruppen die der Teilnehmer */
+const shown = ({ id, groupId }: { id: string; groupId: string | null }, change: "eingetragen" | "verschoben") => `${groupId ? groupPath(groupId) : "/dashboard/bookings"}?${change}=${id}`;
+
+/** Der Termin aus dem Formular, wenn die angemeldete Person ihn ändern darf. `whole`: ein ganzer Gruppentermin */
 async function editableBooking(formData: FormData) {
   const { org, user, membership } = await requireMember();
-  const booking = await db.booking.findFirst({ where: { id: String(formData.get("id")), organizationId: org.id }, include: BOOKING_DETAILS });
-  if (!booking) throw new UserError("Diesen Termin gibt es nicht mehr.");
-  if (!mayEdit(booking, user.id, membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
-  return { booking, by: { userId: user.id, name: user.name ?? user.email ?? org.name } };
+  const found = await findAppointment(org.id, String(formData.get("id")));
+  if (!found) throw new UserError("Diesen Termin gibt es nicht mehr.");
+  if (!mayEdit(found.booking, user.id, membership.role)) throw new UserError("Dafür fehlt dir die Berechtigung.");
+  return { ...found, by: { userId: user.id, name: user.name ?? user.email ?? org.name } };
 }
 
 export const cancelBookingFromDashboard = formAction(async (formData: FormData) => {
-  const { booking, by } = await editableBooking(formData);
-  await cancelBooking(booking.manageToken, { by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
+  const { booking, whole, by } = await editableBooking(formData);
+  const reason = String(formData.get("reason") ?? "").slice(0, 500);
+  await (whole ? cancelGroup(booking, { by, reason }) : cancelBooking(booking.manageToken, { by, reason }));
   revalidatePath("/dashboard", "layout");
   return "Termin abgesagt";
 });
 
 /** Verschiebt einen Termin auf eine beliebige freie Zeit */
 export const moveBookingFromDashboard = formAction(async (formData: FormData) => {
-  const { booking, by } = await editableBooking(formData);
-  const { id } = await moveBooking(booking, formData.get("start"), by);
+  const { by, ...appointment } = await editableBooking(formData);
+  const booking = await moveBooking(appointment, formData.get("start"), by);
   revalidatePath("/dashboard", "layout");
-  redirect(`/dashboard/bookings?verschoben=${id}`);
+  redirect(shown(appointment.whole ? { ...booking, id: booking.groupId! } : booking, "verschoben"));
 });
 
 /** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */
 export const markNoShow = formAction(async (formData: FormData) => {
-  await setNoShow((await editableBooking(formData)).booking, formData.get("missed") === "1");
+  const { booking, whole } = await editableBooking(formData);
+  if (whole) throw new UserError("Wähle aus, wer nicht gekommen ist.");
+  await setNoShow(booking, formData.get("missed") === "1");
   revalidatePath("/dashboard", "layout");
 });
 
 /** Übergibt einen Termin an jemand anderen aus dem Team */
 export const handOverBooking = formAction(async (formData: FormData) => {
-  const { booking, by } = await editableBooking(formData);
+  const { booking, whole, by } = await editableBooking(formData);
+  if (booking.groupId && !whole) throw new UserError("Ein Gruppentermin lässt sich nur mit allen Teilnehmern übergeben.");
   await handOver(booking, String(formData.get("to") ?? ""), by, String(formData.get("note") ?? "").trim().slice(0, 500) || undefined);
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/bookings?uebergeben=1");

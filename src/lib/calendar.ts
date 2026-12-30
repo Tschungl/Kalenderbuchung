@@ -1,12 +1,23 @@
-import type { Account } from "@prisma/client";
+import type { Account, Booking } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Interval } from "@/lib/availability";
 import { PRIMARY, byAge, countedCalendars, demoCalendar, mayReadCalendar, providerOf, targetOf, type CalendarProvider, type Target } from "@/lib/calendarAccounts";
 import { problemSolved, watch } from "@/lib/calendarHealth";
 import { CalendarProblem } from "@/lib/calendarProblems";
-import { cancelGoogleEvent, createGoogleEvent, findGoogleEvent, getGoogleBusy, listGoogleCalendars, type CalendarInfo, type EventTime, type NewEvent } from "@/lib/google";
+import {
+  cancelGoogleEvent,
+  createGoogleEvent,
+  findGoogleEvent,
+  getGoogleBusy,
+  listGoogleCalendars,
+  updateGoogleEvent,
+  type CalendarInfo,
+  type EventChange,
+  type EventTime,
+  type NewEvent,
+} from "@/lib/google";
 import type { IgnoredEvent } from "@/lib/ignoredEvent";
-import { cancelMicrosoftEvent, createMicrosoftEvent, findMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars } from "@/lib/microsoft";
+import { cancelMicrosoftEvent, createMicrosoftEvent, findMicrosoftEvent, getMicrosoftBusy, listMicrosoftCalendars, updateMicrosoftEvent } from "@/lib/microsoft";
 
 /**
  * Einheitliche Kalender-Schicht. Eine Person kann mehrere Konten verbinden, bei Google und bei Microsoft 365.
@@ -81,6 +92,10 @@ export async function createCalendarEvent(userId: string, event: NewEvent) {
 /** Wo ein Termin steht. Ohne Konto (Altbestand) ist es das zuerst verbundene des Anbieters. */
 export type EventPlace = { userId: string; eventId: string; provider: string; accountId?: string | null; calendarId?: string };
 
+/** Wo der Eintrag einer Buchung steht. null = sie hat keinen */
+export const placeOf = (b: Pick<Booking, "hostId" | "googleEventId" | "calendarProvider" | "calendarAccountId" | "calendarId">): EventPlace | null =>
+  b.googleEventId ? { userId: b.hostId, eventId: b.googleEventId, provider: b.calendarProvider, accountId: b.calendarAccountId, calendarId: b.calendarId } : null;
+
 async function accountWith({ userId, provider, accountId }: EventPlace) {
   const accounts = byAge(await db.account.findMany({ where: { userId } })).filter((a) => providerOf(a) === provider);
   return accountId ? accounts.find((a) => a.providerAccountId === accountId) : accounts[0];
@@ -92,6 +107,15 @@ export async function cancelCalendarEvent(place: EventPlace) {
   const account = await accountWith(place);
   if (!account) throw new Error("Das Konto mit diesem Kalender ist nicht mehr verbunden. Bitte den Termin dort von Hand löschen.");
   await (provider === "microsoft" ? cancelMicrosoftEvent : cancelGoogleEvent)(account, calendarId, eventId);
+}
+
+/** Ändert Titel oder Zeit eines Eintrags. false = Er wurde im Kalender gelöscht. */
+export async function updateCalendarEvent(place: EventPlace, change: EventChange): Promise<boolean> {
+  const { eventId, provider, calendarId = PRIMARY } = place;
+  if (demoCalendar() || eventId.startsWith("demo-")) return true;
+  const account = await accountWith(place);
+  if (!account) throw new CalendarProblem("access", "Das Konto mit diesem Kalender ist nicht mehr verbunden");
+  return (provider === "microsoft" ? updateMicrosoftEvent : updateGoogleEvent)(account, calendarId, eventId, change);
 }
 
 /** Sieht nach, wann ein Termin im Kalender steht. `null`: Er wurde dort gelöscht. */

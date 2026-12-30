@@ -6,10 +6,12 @@ import { appUrl } from "@/lib/appUrl";
 import { statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
+import { groupPath } from "@/lib/group";
 import { hasOneHost } from "@/lib/handover";
 import { answersBesides, readAnswers } from "@/lib/intake";
 import { formatDateTime } from "@/lib/mail";
 import { phoneLink } from "@/lib/phone";
+import { seatsText } from "@/lib/seats";
 import { LANGUAGES } from "@/lib/texts/voice";
 import { dayInZone, formatTime } from "@/lib/zone";
 import { BookingMenu } from "./BookingMenu";
@@ -18,9 +20,11 @@ import { GoneEntry } from "./GoneEntry";
 type RowBooking = Pick<
   Booking,
   | "id" | "hostId" | "manageToken" | "approvalToken" | "startTime" | "endTime" | "createdAt" | "status" | "closedBy" | "meetingUrl" | "notes" | "cancelReason"
-  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt"
+  | "intakeAnswers" | "anonymizedAt" | "language" | "calendarGoneAt" | "coHostIds" | "noShowAt" | "groupId"
 > & {
-  eventType: { title: string; mode: SchedulingMode };
+  /** Siehe Appointment: Die Zeile steht für einen ganzen Gruppentermin mit so vielen belegten Plätzen */
+  taken?: number;
+  eventType: { title: string; mode: SchedulingMode; seats: number };
   host: { name: string | null; email: string | null };
   enteredBy: { name: string | null; email: string | null } | null;
   attendees: { id: string; name: string; email: string | null; phone: string | null; isGuest: boolean }[];
@@ -55,12 +59,83 @@ type RowOptions = {
   editable?: boolean;
   /** Alle Termine gehören derselben Person, deren Name schon oben auf der Seite steht */
   oneCustomer?: boolean;
+  /** Alle Zeilen gehören zum selben Gruppentermin, dessen Titel und Zeit schon oben auf der Seite stehen */
+  oneGroup?: boolean;
   /** Diese Person ist allein im Team. Ihre Termine kann niemand übernehmen. */
   loneHost?: string;
 };
 
+type RowProps = { booking: RowBooking; timeZone: string } & RowOptions;
+
 /** Ein Termin in einer Liste */
-export function BookingRow({ booking: b, timeZone, details, editable, oneCustomer, loneHost }: { booking: RowBooking; timeZone: string } & RowOptions) {
+export const BookingRow = (props: RowProps) => (props.booking.taken === undefined ? <SingleRow {...props} /> : <GroupRow {...props} taken={props.booking.taken} />);
+
+/** Ein Gruppentermin mit allen, die kommen. Ihre Namen stehen auf seiner eigenen Seite. */
+function GroupRow({ booking: b, taken, timeZone, details, editable, loneHost }: RowProps & { taken: number }) {
+  const { title, seats } = b.eventType;
+  const id = b.groupId!;
+  const over = taken === 0;
+  const now = nowMs();
+  const upcoming = !over && b.endTime.getTime() > now;
+  const changeable = editable && b.startTime.getTime() > now;
+  const label = `${title} am ${formatDateTime(b.startTime, timeZone)}`;
+  const gone = upcoming && b.calendarGoneAt !== null;
+  return (
+    <div className="flex items-start gap-3 px-5 py-4">
+      <div className="min-w-0 flex-1 gap-x-5 sm:flex">
+        <Times booking={b} timeZone={timeZone} over={over} />
+        <div className="min-w-0 flex-1">
+          <p className={`font-semibold [overflow-wrap:anywhere] ${over ? "text-muted" : ""}`}>
+            <WarmLink href={groupPath(id)} className="hover:underline">{title}</WarmLink>
+            <span className="badge ml-2 bg-accent-wash text-accent-text">Gruppe</span>
+            {over && <span className="badge ml-2 bg-bad-wash text-bad">abgesagt</span>}
+            {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
+          </p>
+          <p className="text-sm text-muted">
+            {[!over && `${seatsText(seats, taken)} Plätzen belegt`, details && `bei ${b.host.name ?? b.host.email}`].filter(Boolean).join(" · ")}
+          </p>
+          {details && <WarmLink href={groupPath(id)} className="link mt-1 inline-block text-sm">Alle Teilnehmer</WarmLink>}
+          {gone && details && changeable && <div className="mt-3"><GoneEntry id={id} label={label} who="Die Teilnehmer" scope="group" /></div>}
+        </div>
+      </div>
+      {upcoming && (
+        <div className="flex items-center gap-1">
+          <JoinVideo booking={b} now={now} />
+          <BookingMenu id={id} label={label} scope="group" {...groupLinks(b, { changeable, loneHost })} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Was sich mit einem Gruppentermin als Ganzem tun lässt */
+export function groupLinks(b: Pick<RowBooking, "groupId" | "hostId" | "coHostIds" | "eventType" | "meetingUrl">, { changeable, loneHost }: { changeable?: boolean; loneHost?: string }) {
+  const path = `/dashboard/bookings/${b.groupId}`;
+  return {
+    meetingUrl: b.meetingUrl,
+    moveUrl: changeable ? `${path}/verschieben` : undefined,
+    handoverUrl: changeable && b.hostId !== loneHost && hasOneHost(b) ? `${path}/uebergeben` : undefined,
+  };
+}
+
+const Times = ({ booking: { startTime, endTime }, timeZone, over }: { booking: { startTime: Date; endTime: Date }; timeZone: string; over: boolean }) => (
+  <p className={`w-28 shrink-0 tabular-nums ${over ? "text-muted line-through" : ""}`}>
+    <span className="font-bold">{formatTime(startTime.getTime(), timeZone)}</span>
+    <span className="text-muted"> – {formatTime(endTime.getTime(), timeZone)}</span>
+  </p>
+);
+
+/** Kurz vor dem Beginn und währenddessen steht der Weg zur Videokonferenz gleich in der Zeile */
+const JoinVideo = ({ booking: { startTime, meetingUrl }, now }: { booking: { startTime: Date; meetingUrl: string | null }; now: number }) =>
+  meetingUrl && startTime.getTime() - now < SOON_MS ? (
+    <a href={meetingUrl} target="_blank" rel="noreferrer" className="btn btn-sm">
+      <Icon name="video" className="h-4 w-4" />
+      Beitreten
+    </a>
+  ) : null;
+
+/** Die Buchung eines Kunden, auch wenn sie zu einem Gruppentermin gehört */
+function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGroup, loneHost }: RowProps) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
   const guests = b.attendees.filter((a) => a.isGuest);
   const answers = answersBesides(customer?.phone, readAnswers(b.intakeAnswers));
@@ -72,70 +147,78 @@ export function BookingRow({ booking: b, timeZone, details, editable, oneCustome
   const begun = b.startTime.getTime() <= now;
   const changeable = editable && !begun;
   const missable = editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt;
-  const soon = upcoming && b.startTime.getTime() - now < SOON_MS;
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
   const label = `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`;
   const gone = upcoming && b.calendarGoneAt !== null;
+  const customerPath = customer && `/dashboard/kunden/${customer.id}`;
+  // In der Teilnehmerliste steht das Wichtigste schon in der Zeile
+  const told = !!(b.notes || answers.length || b.language !== "DE" || b.enteredBy || (over && b.cancelReason));
   return (
     <div className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1 gap-x-5 sm:flex">
-        <p className={`w-28 shrink-0 tabular-nums ${over ? "text-muted line-through" : ""}`}>
-          <span className="font-bold">{formatTime(b.startTime.getTime(), timeZone)}</span>
-          <span className="text-muted"> – {formatTime(b.endTime.getTime(), timeZone)}</span>
-        </p>
+        {!oneGroup && <Times booking={b} timeZone={timeZone} over={over} />}
         <div className="min-w-0 flex-1">
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
-            {oneCustomer ? b.eventType.title : name}
+            {oneCustomer ? b.eventType.title : oneGroup && customerPath ? <WarmLink href={customerPath} className="hover:underline">{name}</WarmLink> : name}
             {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
             {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
           </p>
-          <p className="text-sm text-muted">
-            {[
-              !oneCustomer && b.eventType.title,
-              details && `bei ${b.host.name ?? b.host.email}`,
-              guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
-            ].filter(Boolean).join(" · ")}
-          </p>
-          {details && customer && (
+          {oneGroup ? (
+            <p className="flex flex-wrap gap-x-4 text-sm text-muted [overflow-wrap:anywhere]">
+              {customer?.email && <a className="link py-0.5" href={`mailto:${customer.email}`}>{customer.email}</a>}
+              {customer?.phone && <a className="link py-0.5" href={phoneLink(customer.phone)}>{customer.phone}</a>}
+              {guests.length > 0 && <span className="py-0.5">mit {guests.map((g) => g.name).join(", ")}</span>}
+            </p>
+          ) : (
+            <p className="text-sm text-muted">
+              {[
+                !oneCustomer && b.eventType.title,
+                details && `bei ${b.host.name ?? b.host.email}`,
+                guests.length > 0 && `${guests.length} ${guests.length === 1 ? "Gast" : "Gäste"}`,
+              ].filter(Boolean).join(" · ")}
+            </p>
+          )}
+          {details && customer && (told || !oneGroup) && (
             <details className="mt-1 text-sm">
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
                 {oneCustomer && <Detail label="Termin für">{customer.name}</Detail>}
-                {customer.email && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
-                {customer.phone && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
+                {customer.email && !oneGroup && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
+                {customer.phone && !oneGroup && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
                 {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
                 {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
                 {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
                 {b.language !== "DE" && <Detail label="Sprache">{LANGUAGES[b.language]}</Detail>}
                 {b.enteredBy && <Detail label="Eingetragen von">{b.enteredBy.name ?? b.enteredBy.email}</Detail>}
                 {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
-                {!oneCustomer && <div><WarmLink href={`/dashboard/kunden/${customer.id}`} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
+                {b.groupId && !oneGroup && <div><WarmLink href={groupPath(b.groupId)} className="link">Alle Teilnehmer dieses Gruppentermins</WarmLink></div>}
+                {!oneCustomer && !oneGroup && <div><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
             </details>
           )}
           {pending && changeable && <div className="mt-3"><RequestAnswer request={b} customer={name} timeZone={timeZone} /></div>}
-          {gone && details && changeable && <div className="mt-3"><GoneEntry id={b.id} label={label} customer={name} /></div>}
+          {gone && details && changeable && !oneGroup && (
+            <div className="mt-3">
+              {b.groupId ? <GoneEntry id={b.groupId} label={`${b.eventType.title} am ${formatDateTime(b.startTime, timeZone)}`} who="Die Teilnehmer" scope="group" /> : <GoneEntry id={b.id} label={label} who={name} />}
+            </div>
+          )}
         </div>
       </div>
       {(upcoming || missable) && (
         <div className="flex items-center gap-1">
-          {soon && b.meetingUrl && (
-            <a href={b.meetingUrl} target="_blank" rel="noreferrer" className="btn btn-sm">
-              <Icon name="video" className="h-4 w-4" />
-              Beitreten
-            </a>
-          )}
+          {upcoming && !oneGroup && <JoinVideo booking={b} now={now} />}
           <BookingMenu
             id={b.id}
             label={label}
             email={customer?.email}
             phone={customer?.phone}
+            scope={b.groupId ? "seat" : undefined}
             nextUrl={editable && customer ? `/dashboard/bookings/neu?kunde=${customer.id}` : undefined}
-            meetingUrl={upcoming ? b.meetingUrl : undefined}
+            meetingUrl={upcoming && !oneGroup ? b.meetingUrl : undefined}
             moveUrl={changeable && !pending ? `/dashboard/bookings/${b.id}/verschieben` : undefined}
             // Mit E-Mail-Adresse hat der Kunde den Link schon bekommen
             manageUrl={changeable && customer && !customer.email ? `${appUrl()}/booking/${b.manageToken}` : undefined}
-            handoverUrl={b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
+            handoverUrl={!b.groupId && b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
             missed={missable ? b.noShowAt !== null : undefined}
           />
         </div>

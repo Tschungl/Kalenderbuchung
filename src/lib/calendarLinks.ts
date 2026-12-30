@@ -7,6 +7,7 @@ import { voiceOf } from "@/lib/texts/voice";
 
 type BookedEntry = {
   id: string;
+  groupId: string | null;
   manageToken: string;
   startTime: Date;
   endTime: Date;
@@ -24,27 +25,36 @@ const voiceFor = (b: BookedEntry) => voiceOf(b.language, b.organization.salutati
 const HINTS_IN_LINK = 500;
 const shortened = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text);
 
-const entryOf = (b: BookedEntry, maxHints = Infinity): Entry => ({
+/** Mitgebrachte Gäste bekommen den geheimen Link zum Absagen nicht. */
+type For = { forGuest?: boolean };
+
+const entryOf = (b: BookedEntry, { maxHints = Infinity, forGuest = false }: For & { maxHints?: number } = {}): Entry => ({
   title: `${b.eventType.title} (${b.organization.name})`,
   start: b.startTime,
   end: b.endTime,
   place: b.meetingUrl ?? b.eventType.locationValue ?? "",
-  details: [shortened(b.eventType.customerNote ?? "", maxHints), `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`].filter(Boolean).join("\n\n"),
-  // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht
-  uid: b.calendarUid ?? `${b.id}@${new URL(appUrl()).hostname}`,
+  details: [shortened(b.eventType.customerNote ?? "", maxHints), forGuest ? "" : `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`].filter(Boolean).join("\n\n"),
+  // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht. Bei Gruppen gibt es keine Einladung, dort
+  // bleibt es bei der eigenen Kennung, auch wenn der ganze Termin umzieht.
+  uid: (b.groupId ? null : b.calendarUid) ?? `${b.id}@${new URL(appUrl()).hostname}`,
 });
 
 export type CalendarLink = { label: string; href: string };
 
-export function calendarLinks(booking: BookedEntry): CalendarLink[] {
-  const entry = entryOf(booking, HINTS_IN_LINK);
+/** Für Mails: ohne die Datei, denn sie hängt dort an */
+export function mailCalendarLinks(booking: BookedEntry, options: For = {}): CalendarLink[] {
+  const entry = entryOf(booking, { ...options, maxHints: HINTS_IN_LINK });
   return [
     { label: "Google", href: googleLink(entry) },
     { label: "Outlook.com", href: outlookLink("live", entry) },
     { label: "Microsoft 365", href: outlookLink("office", entry) },
-    { label: pageTexts(voiceFor(booking)).otherCalendars, href: `/api/bookings/${booking.manageToken}/termin.ics` },
   ];
 }
+
+export const calendarLinks = (booking: BookedEntry): CalendarLink[] => [
+  ...mailCalendarLinks(booking),
+  { label: pageTexts(voiceFor(booking)).otherCalendars, href: `/api/bookings/${booking.manageToken}/termin.ics` },
+];
 
 /** Zeitpunkt in Weltzeit, z.B. "20270113T100000Z" */
 const stamp = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, "");
@@ -95,8 +105,8 @@ function fold(line: string) {
 }
 
 /** Kalenderdatei nach RFC 5545 */
-export function calendarFile(booking: BookedEntry, now = new Date()) {
-  const { title, start, end, place, details, uid } = entryOf(booking);
+export function calendarFile(booking: BookedEntry, { now = new Date(), ...options }: For & { now?: Date } = {}) {
+  const { title, start, end, place, details, uid } = entryOf(booking, options);
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",

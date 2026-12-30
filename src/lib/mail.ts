@@ -27,15 +27,18 @@ const transporter = process.env.SMTP_HOST
 /** Baut eine Verbindung auf und meldet sich an, ohne etwas zu verschicken. Wirft den Fehler des Mailservers. */
 export const testMailServer = () => transporter!.verify();
 
-/** Liefert false, wenn kein Mailserver eingerichtet ist. Fehler beim Versand kommen als Ausnahme. Antworten gehen an `replyTo`. */
-export async function sendMail(to: string, subject: string, text: string, html?: string, replyTo?: string) {
+type Extras = { /** Dorthin gehen Antworten */ replyTo?: string; /** Kalenderdatei für den Anhang */ calendarFile?: string };
+
+/** Liefert false, wenn kein Mailserver eingerichtet ist. Fehler beim Versand kommen als Ausnahme. */
+export async function sendMail(to: string, subject: string, text: string, html?: string, { replyTo, calendarFile }: Extras = {}) {
   if (!transporter) {
     // Der Text enthält geheime Links und gehört im Betrieb nicht ins Protokoll
     const body = process.env.NODE_ENV === "production" ? "" : `\n${text}`;
     console.info(`[mail] (kein SMTP konfiguriert) an ${to}: ${subject}${body}`);
     return false;
   }
-  await transporter.sendMail({ from: process.env.MAIL_FROM || "termine@example.com", to, replyTo, subject, text, html });
+  const attachments = calendarFile ? [{ filename: "termin.ics", content: calendarFile, contentType: "text/calendar; charset=utf-8; method=PUBLISH" }] : undefined;
+  await transporter.sendMail({ from: process.env.MAIL_FROM || "termine@example.com", to, replyTo, subject, text, html, attachments });
   return true;
 }
 

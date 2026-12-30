@@ -1,14 +1,16 @@
 import type { Booking, Prisma } from "@prisma/client";
 import { appUrl } from "@/lib/appUrl";
-import { BOOKING_DETAILS, cleanupJobs, complete, hostsOf, mailJobs, rescheduledEvent, type BookingDetails } from "@/lib/bookingEffects";
+import { bookingsSharing, cleanupJobs, complete, movedJobs, type BookingDetails } from "@/lib/bookingEffects";
 import { forgetBusy } from "@/lib/busyCache";
-import { findCalendarEvent } from "@/lib/calendar";
+import { findCalendarEvent, placeOf } from "@/lib/calendar";
 import { demoCalendar } from "@/lib/calendarAccounts";
 import { CalendarProblem } from "@/lib/calendarProblems";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
 import type { EventTime } from "@/lib/google";
-import { enqueue, enqueueAndRun, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
+import { OLDEST_FIRST, calendarBusyUntil, sharing } from "@/lib/group";
+import { enqueue, enqueueAndRun, runSoon, type NewJob } from "@/lib/jobs";
+import { lock } from "@/lib/lock";
 import { formatDateTime } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
 import { inParallel } from "@/lib/parallel";
@@ -19,6 +21,8 @@ import { inParallel } from "@/lib/parallel";
  * - Verschoben: Die neue Zeit gilt, und alle Beteiligten bekommen sie per Mail.
  * - Gelöscht: Ob der Termin ausfällt, entscheidet der Gastgeber. Von selbst abgesagt wird nie, denn vielleicht war
  *   es ein Versehen. Bis zur Entscheidung gehen keine Erinnerungen raus.
+ *
+ * Bei Gruppenterminen teilen sich alle Buchungen einen Eintrag. Nachgesehen wird einmal, und was sich ändert, gilt für alle.
  */
 
 const MIN = 60_000;
@@ -41,8 +45,15 @@ const HOSTS_AT_ONCE = 5;
 const PER_HOST_AT_ONCE = 4;
 const MAX_PER_HOST = 100;
 
-/** Kommende Termine, die in einem echten Kalender stehen */
-const upcoming = (now: Date) => ({ status: "CONFIRMED", startTime: { gt: now }, googleEventId: { not: null }, NOT: { googleEventId: { startsWith: "demo-" } } }) satisfies Prisma.BookingWhereInput;
+/** Kommende Termine, die in einem echten Kalender stehen. Was die App dort gerade selbst ändert, bleibt außen vor. */
+const upcoming = (now: Date) =>
+  ({
+    status: "CONFIRMED",
+    startTime: { gt: now },
+    googleEventId: { not: null },
+    NOT: { googleEventId: { startsWith: "demo-" } },
+    AND: { OR: [{ calendarBusyUntil: null }, { calendarBusyUntil: { lt: now } }] },
+  }) satisfies Prisma.BookingWhereInput;
 
 /** Termine, bei denen der letzte Blick in den Kalender lange genug her ist. `share`: schon nach diesem Teil der Zeit */
 const due = (now: Date, share = 1): Prisma.BookingWhereInput => ({
@@ -101,19 +112,21 @@ async function forEachHost(where: Prisma.BookingWhereInput, work: (hostId: strin
 }
 
 const ENTRY = {
-  id: true, hostId: true, startTime: true, endTime: true, googleEventId: true, calendarProvider: true, calendarAccountId: true, calendarId: true, calendarGoneAt: true,
+  id: true, groupId: true, eventTypeId: true, hostId: true, startTime: true, endTime: true,
+  googleEventId: true, calendarProvider: true, calendarAccountId: true, calendarId: true, calendarGoneAt: true,
 } satisfies Prisma.BookingSelect;
 type Entry = Pick<Booking, keyof typeof ENTRY>;
 
 /** Vergleicht Termine eines Gastgebers mit seinem Kalender */
 async function compare(where: Prisma.BookingWhereInput, now: Date, until: number) {
-  const entries = await db.booking.findMany({ where, select: ENTRY, orderBy: { startTime: "asc" }, take: MAX_PER_HOST });
-  const ids: Record<Outcome, string[]> = { same: [], changed: [], waiting: [] };
-  await inParallel(entries, PER_HOST_AT_ONCE, async (b) => void ids[await check(b, now)].push(b.id), until);
-  await db.booking.updateMany({ where: { id: { in: [...ids.same, ...ids.changed] } }, data: { calendarCheckedAt: now } });
+  const entries = await db.booking.findMany({ where, select: ENTRY, orderBy: { startTime: "asc" }, distinct: ["googleEventId"], take: MAX_PER_HOST });
+  const found: Record<Outcome, Entry[]> = { same: [], changed: [], waiting: [] };
+  await inParallel(entries, PER_HOST_AT_ONCE, async (b) => void found[await check(b, now)].push(b), until);
+  const checked = (list: Entry[], calendarCheckedAt: Date | null) => db.booking.updateManyAndReturn({ where: { OR: list.map(sharing) }, data: { calendarCheckedAt }, select: { id: true } });
+  await checked([...found.same, ...found.changed], now);
   // Gleich in der nächsten Minute noch einmal
-  if (ids.waiting.length) await db.booking.updateMany({ where: { id: { in: ids.waiting } }, data: { calendarCheckedAt: null } });
-  return { changed: ids.changed.length, waiting: ids.waiting };
+  const waiting = found.waiting.length ? await checked(found.waiting, null) : [];
+  return { changed: found.changed.length, waiting: waiting.map((b) => b.id) };
 }
 
 /** `waiting`: Im Kalender steht seit eben eine andere Zeit, vielleicht wird noch geschoben */
@@ -122,14 +135,14 @@ type Outcome = "same" | "changed" | "waiting";
 async function check(b: Entry, now: Date): Promise<Outcome> {
   let found: EventTime | null;
   try {
-    found = await findCalendarEvent({ userId: b.hostId, eventId: b.googleEventId!, provider: b.calendarProvider, accountId: b.calendarAccountId, calendarId: b.calendarId });
+    found = await findCalendarEvent(placeOf(b)!);
   } catch (err) {
     // Eine Störung ist beim nächsten Blick meist vorbei. Auf getrennte Konten weist calendarCheck.ts hin.
     if (!(err instanceof CalendarProblem)) console.warn(`[abgleich] Termin ${b.id} nicht verglichen:`, err instanceof Error ? err.message : err);
     return "same";
   }
   // Geändert wird nur, was noch so ist wie eben gelesen
-  const current = { id: b.id, status: "CONFIRMED", googleEventId: b.googleEventId } satisfies Prisma.BookingWhereInput;
+  const current: Prisma.BookingWhereInput = { ...sharing(b), status: "CONFIRMED", googleEventId: b.googleEventId };
   if (!found) {
     const { count } = await db.booking.updateMany({ where: { ...current, calendarGoneAt: null }, data: { calendarGoneAt: now } });
     return count ? "changed" : "same";
@@ -145,32 +158,22 @@ async function check(b: Entry, now: Date): Promise<Outcome> {
 
 /** Übernimmt die Zeit aus dem Kalender und sagt allen Beteiligten Bescheid. */
 async function adopt(old: Entry, startTime: Date, endTime: Date, now: Date) {
-  const before = await db.booking.findUniqueOrThrow({ where: { id: old.id }, include: BOOKING_DETAILS });
-  const hosts = await hostsOf(before);
-  const moved = startTime.getTime() !== old.startTime.getTime();
-  // Eine andere Dauer oder ein Eintrag im Nachhinein geht nur den Kalender des Gastgebers etwas an
-  const tell = moved && startTime > now;
-  const jobIds = await db.$transaction(async (tx) => {
+  const done = await db.$transaction(async (tx) => {
+    if (old.groupId) await lock(tx, old.eventTypeId);
     const { count } = await tx.booking.updateMany({
-      where: { id: old.id, status: "CONFIRMED", googleEventId: old.googleEventId, startTime: old.startTime, endTime: old.endTime },
+      where: { ...sharing(old), status: "CONFIRMED", googleEventId: old.googleEventId, startTime: old.startTime, endTime: old.endTime },
       data: { startTime, endTime },
     });
     if (!count) return null;
-    if (!moved) return [];
-    // Erinnert wird an die neue Zeit. Was dafür schon fällig wäre, erledigt die Mail zur Änderung.
-    const passed = before.organization.reminderOffsetsMin.filter((offsetMin) => startTime.getTime() - offsetMin * MIN <= now.getTime());
-    await tx.reminderLog.deleteMany({ where: { bookingId: old.id } });
-    await tx.reminderLog.createMany({ data: passed.map((offsetMin) => ({ bookingId: old.id, offsetMin })) });
-    if (!tell) return [];
-    const after = { ...before, startTime, endTime };
-    return enqueue(tx, before.organizationId, [
-      ...mailJobs(after, hosts, { type: "rescheduled", previousStart: old.startTime, inCalendar: true }),
-      ...(await webhookJobs(tx, before.organizationId, [rescheduledEvent(before, after)])),
-    ]);
+    const bookings = await bookingsSharing(old, tx);
+    // Eine andere Dauer oder ein Eintrag im Nachhinein geht nur den Kalender des Gastgebers etwas an
+    const moved = startTime.getTime() !== old.startTime.getTime();
+    const jobs = moved ? await movedJobs(tx, bookings, old.startTime, { inCalendar: true, now, tell: startTime > now }) : [];
+    return { bookings, jobIds: await enqueue(tx, bookings[0].organizationId, jobs) };
   });
-  if (!jobIds) return false;
-  for (const { id } of hosts) forgetBusy(id);
-  await runSoon(jobIds);
+  if (!done) return false;
+  for (const id of [done.bookings[0].hostId, ...done.bookings[0].coHostIds]) forgetBusy(id);
+  await runSoon(done.jobIds);
   return true;
 }
 
@@ -184,7 +187,9 @@ export async function askAboutGone({ organizationId: only, now = new Date() }: R
   for (const { organizationId, hostId } of groups) {
     const jobIds = await db.$transaction(async (tx) => {
       const gone = await tx.booking.updateManyAndReturn({ where: { ...open, organizationId, hostId }, data: { calendarGoneMailedAt: now }, select: { id: true } });
-      const bookings = await tx.booking.findMany({ where: { id: { in: gone.map((b) => b.id) } }, include: { eventType: true, attendees: true, host: true }, orderBy: { startTime: "asc" } });
+      const all = await tx.booking.findMany({ where: { id: { in: gone.map((b) => b.id) } }, include: { eventType: true, attendees: true, host: true }, orderBy: [{ startTime: "asc" }, ...OLDEST_FIRST] });
+      // Zu einem Gruppentermin wird nur einmal gefragt
+      const bookings = [...new Map(all.reverse().map((b) => [b.groupId ?? b.id, b])).values()].reverse();
       asked += bookings.length;
       return enqueue(tx, organizationId, question(bookings));
     });
@@ -198,16 +203,19 @@ function question(bookings: Gone[]): NewJob[] {
   const host = first?.host;
   if (!host?.email) return [];
   const customer = (b: Gone) => (b.attendees.find((a) => !a.isGuest) ?? b.attendees[0])?.name ?? "Unbekannt";
+  const what = (b: Gone) => (b.groupId ? b.eventType.title : `${b.eventType.title} mit ${customer(b)}`);
   const when = (b: Gone) => formatDateTime(b.startTime, host.timeZone);
   const one = bookings.length === 1;
   const mail = renderMail({
-    subject: one ? `Im Kalender gelöscht: ${first.eventType.title} mit ${customer(first)} am ${when(first)}` : `${bookings.length} Termine sind im Kalender gelöscht`,
+    subject: one ? `Im Kalender gelöscht: ${what(first)} am ${when(first)}` : `${bookings.length} Termine sind im Kalender gelöscht`,
     title: one ? "Fällt dieser Termin aus?" : "Fallen diese Termine aus?",
     greeting: host.name ? `Hallo ${host.name},` : "Hallo,",
-    paragraphs: one
-      ? [`der Termin „${first.eventType.title}“ mit ${customer(first)} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${customer(first)} rechnet weiter damit.`]
-      : ["diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit."],
-    facts: bookings.map((b) => ({ label: when(b), value: `${b.eventType.title} mit ${customer(b)}` })),
+    paragraphs: !one
+      ? ["diese Termine stehen nicht mehr in deinem Kalender. Gebucht sind sie aber noch, und die Kunden rechnen weiter damit."]
+      : first.groupId
+        ? [`der Gruppentermin „${first.eventType.title}“ steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und die Teilnehmer rechnen weiter damit.`]
+        : [`der Termin „${first.eventType.title}“ mit ${customer(first)} steht nicht mehr in deinem Kalender. Gebucht ist er aber noch, und ${customer(first)} rechnet weiter damit.`],
+    facts: bookings.map((b) => ({ label: when(b), value: what(b) })),
     action: { label: "Jetzt entscheiden", href: `${appUrl()}/dashboard` },
     note: "Dort kannst du absagen, wieder eintragen oder angeben, dass es dabei bleibt. Bis dahin gehen keine Erinnerungen raus.",
   });
@@ -221,23 +229,21 @@ export async function putBack(booking: BookingDetails) {
   if (booking.startTime <= new Date()) throw new UserError("Dieser Termin hat schon begonnen.");
   const { calendarGoneAt, googleEventId } = booking;
   const { count } = await db.booking.updateMany({
-    where: { id: booking.id, status: "CONFIRMED", googleEventId, calendarGoneAt: { not: null } },
-    data: { googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null },
+    where: { ...sharing(booking), status: "CONFIRMED", googleEventId, calendarGoneAt: { not: null } },
+    data: { googleEventId: null, calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: booking.groupId ? calendarBusyUntil() : null },
   });
   if (!count) throw settled();
-  const restored = await complete({ ...booking }, {
-    again: true,
-    undo: () => db.booking.updateMany({ where: { id: booking.id, status: "CONFIRMED" }, data: { googleEventId, calendarGoneAt, calendarGoneMailedAt: booking.calendarGoneMailedAt } }),
-  });
+  const before = { googleEventId, calendarGoneAt, calendarGoneMailedAt: booking.calendarGoneMailedAt, calendarBusyUntil: null };
+  const restored = await complete({ ...booking }, { again: true, undo: () => db.booking.updateMany({ where: { ...sharing(booking), status: "CONFIRMED" }, data: before }) });
   // Der Meeting-Typ findet inzwischen woanders statt als bei Zoom
   if (booking.zoomMeetingId && restored.zoomMeetingId !== booking.zoomMeetingId) await enqueueAndRun(booking.organizationId, cleanupJobs({ ...booking, googleEventId: null }));
   return restored;
 }
 
 /** Der Termin findet auch ohne Eintrag im Kalender statt. */
-export async function keepWithoutEntry(booking: Pick<Booking, "id">) {
+export async function keepWithoutEntry(booking: Pick<Booking, "id" | "groupId">) {
   const { count } = await db.booking.updateMany({
-    where: { id: booking.id, status: "CONFIRMED", calendarGoneAt: { not: null } },
+    where: { ...sharing(booking), status: "CONFIRMED", calendarGoneAt: { not: null } },
     data: { googleEventId: null, calendarUid: null, calendarGoneAt: null, calendarGoneMailedAt: null },
   });
   if (!count) throw settled();

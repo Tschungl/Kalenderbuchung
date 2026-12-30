@@ -6,6 +6,7 @@ import { asksFollowUp } from "@/lib/followUp";
 import { intakePlace, parseIntake } from "@/lib/intake";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
+import { isGroup } from "@/lib/seats";
 import { eventTimeZone, initialStartTimes, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 
 /** Inhalt einer Meeting-Typ-Seite; genutzt von Buchungsseite, Einbettung und Verschieben. */
@@ -38,6 +39,7 @@ export function EventBookingView({
         durationMin: et.durationMin,
         durations: durationsOf(et),
         maxGuests: et.maxGuests,
+        group: isGroup(et) ? { seats: et.showSeats ? et.seats : null } : null,
         period: period && { ...period, lastDay: et.bookableUntil! },
         maxDaysAhead: et.maxDaysAhead,
         locationType: et.locationType,

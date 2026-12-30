@@ -55,6 +55,14 @@ function addEvent(token, calendar, event) {
   return saved;
 }
 
+/** Die App ändert einen Eintrag. null = Es gibt ihn nicht mehr. */
+function updateEvent(token, id, { start, end, ...change }) {
+  const event = eventsOf(token).get(id);
+  if (!event) return null;
+  const at = ({ dateTime }) => Date.parse(/Z|[+-]\d\d:\d\d$/.test(dateTime) ? dateTime : `${dateTime}Z`);
+  return Object.assign(event, change, start && { start, end, startsAt: at(start), endsAt: at(end) }, { changedAt: Date.now() });
+}
+
 /** Was die Person selbst in ihrem Kalender tut. Verschoben hat sie schon vor einer Stunde. */
 function changeEvent(token, id, start) {
   const event = eventsOf(token).get(id);
@@ -93,6 +101,10 @@ async function googleApi({ url, method, token, body }) {
     // Gelöschte Termine liegen bei Google im Papierkorb
     return json(event ? { status: "confirmed", start: { dateTime: iso(event.startsAt) }, end: { dateTime: iso(event.endsAt) }, updated: iso(event.changedAt) } : { status: "cancelled" });
   }
+  if (eventId && method === "PATCH") {
+    const event = updateEvent(token, eventId, body);
+    return event ? json({ status: "confirmed", id: eventId }) : json({ error: { message: "Not Found" } }, 404);
+  }
   if (eventId && method === "DELETE") {
     eventsOf(token).delete(eventId);
     return json({}, 204);
@@ -117,6 +129,10 @@ async function outlookApi(url, init) {
   if (path.endsWith("/events") && method === "POST") {
     const event = JSON.parse(init.body);
     return json({ ...addEvent(token, calendar, event), onlineMeeting: event.isOnlineMeeting ? { joinUrl: "https://teams.microsoft.com/l/meetup-join/test" } : null });
+  }
+  if (/\/events\/[^/]+$/.test(path) && method === "PATCH") {
+    const event = updateEvent(token, path.split("/").pop(), JSON.parse(init.body));
+    return event ? json(event) : json({ error: { code: "ErrorItemNotFound" } }, 404);
   }
   if (/\/events\/[^/]+$/.test(path) && method === "GET") {
     const event = eventsOf(token).get(path.split("/").pop());

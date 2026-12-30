@@ -54,6 +54,7 @@ type BookingForPayload = {
   cancelReason: string | null;
   closedBy: ClosedBy | null;
   rescheduledFromId: string | null;
+  groupId: string | null;
   followUpAllowed: boolean;
   noShowAt: Date | null;
 };
@@ -74,6 +75,8 @@ export function bookingPayload(b: BookingForPayload) {
     /** `email` ist nur leer, wenn das Team den Termin für jemanden ohne Adresse eingetragen hat */
     attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, phone: a.phone, isGuest: a.isGuest })),
     rescheduledFromId: b.rescheduledFromId,
+    /** Bei allen gleich, die zum selben Gruppentermin kommen. null = eigener Termin */
+    groupId: b.groupId,
     cancelReason: b.cancelReason,
     closedBy: b.closedBy,
     /** Der Kunde ist mit einer Nachricht nach dem Termin einverstanden */

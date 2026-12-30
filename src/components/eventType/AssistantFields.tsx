@@ -6,7 +6,7 @@ import { Switch } from "@/components/ui/Switch";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
 
 /** Regeln, nach denen der KI-Assistent andere Zeiten aushandelt. Ausgeschaltet bleiben sie im Formular, damit sie nicht verloren gehen. */
-export function AssistantFields({ rules }: { rules: NegotiationRules }) {
+export function AssistantFields({ rules, unused }: { rules: NegotiationRules; /** Der ganze Abschnitt ist gerade ausgeblendet */ unused: boolean }) {
   const [negotiates, setNegotiates] = useState(rules.enabled);
   const [autoBook, setAutoBook] = useState(rules.autoBookExtended);
   return (
@@ -23,9 +23,9 @@ export function AssistantFields({ rules }: { rules: NegotiationRules }) {
           <fieldset>
             <legend className="label">Mögliche Uhrzeiten, Montag bis Freitag</legend>
             <div className="flex items-center gap-2 text-sm">
-              <input className="input w-28" type="time" name="neg_extendedStart" aria-label="Frühester Beginn" defaultValue={rules.extendedStart} required={negotiates} />
+              <input className="input w-28" type="time" name="neg_extendedStart" aria-label="Frühester Beginn" defaultValue={rules.extendedStart} required={negotiates && !unused} />
               bis
-              <input className="input w-28" type="time" name="neg_extendedEnd" aria-label="Spätestes Ende" defaultValue={rules.extendedEnd} required={negotiates} />
+              <input className="input w-28" type="time" name="neg_extendedEnd" aria-label="Spätestes Ende" defaultValue={rules.extendedEnd} required={negotiates && !unused} />
             </div>
           </fieldset>
           <DurationField name="neg_minNoticeMin" label="Kürzester Vorlauf" value={rules.minNoticeMin} max={60 * 24 * 30} suffix="vorher" />

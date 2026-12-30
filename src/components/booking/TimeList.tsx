@@ -8,8 +8,17 @@ const PARTS = [
   { name: "evening", from: 17, to: 24 },
 ] as const;
 
+type Props = {
+  day: string;
+  times: number[];
+  /** Freie Plätze zu einer Zeit, nur bei Gruppen */
+  seatsAt: (start: number) => number | undefined;
+  timeZone: string;
+  onPick: (start: number) => void;
+};
+
 /** Freie Zeiten eines Tages, nach Tageszeit gegliedert. */
-export function TimeList({ day, times, timeZone, onPick }: { day: string; times: number[]; timeZone: string; onPick: (start: number) => void }) {
+export function TimeList({ day, times, seatsAt, timeZone, onPick }: Props) {
   const tx = useTexts();
   return (
     <div>
@@ -25,11 +34,15 @@ export function TimeList({ day, times, timeZone, onPick }: { day: string; times:
             <div key={part.name}>
               <p className="mb-2 text-xs font-medium text-muted">{tx[part.name]}</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-1">
-                {list.map((ms) => (
-                  <button key={ms} type="button" className="slot-btn" onClick={() => onPick(ms)}>
-                    {formatTime(ms, timeZone)}
-                  </button>
-                ))}
+                {list.map((ms) => {
+                  const seats = seatsAt(ms);
+                  return (
+                    <button key={ms} type="button" className="slot-btn" onClick={() => onPick(ms)}>
+                      {formatTime(ms, timeZone)}
+                      {seats !== undefined && <span className="slot-seats"> {tx.freePlaces(seats)}</span>}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

@@ -166,6 +166,23 @@ export async function createGoogleEvent(account: Account, calendarId: string, ev
   return { eventId: created.id ?? null, meetUrl, uid: created.iCalUID };
 }
 
+/** Was sich an einem Eintrag ändern soll. Eine neue Zeit erfahren die anderen Gastgeber vom Kalender, einen neuen Titel nicht. */
+export type EventChange = { summary?: string; time?: { start: Date; end: Date; timeZone: string } };
+
+/** Ändert einen Eintrag. false = Er wurde im Kalender gelöscht. */
+export async function updateGoogleEvent(account: Account, calendarId: string, eventId: string, { summary, time }: EventChange): Promise<boolean> {
+  const client = clientFor(account);
+  const at = (date: Date) => ({ dateTime: date.toISOString(), timeZone: time!.timeZone });
+  const requestBody = { summary, ...(time ? { start: at(time.start), end: at(time.end) } : {}) };
+  try {
+    const { status } = await request(() => client.events.patch({ calendarId, eventId, sendUpdates: time ? "all" : "none", requestBody }, TIMEOUT));
+    return status !== "cancelled";
+  } catch (err) {
+    if ([404, 410].includes(statusOf(err) ?? 0)) return false;
+    throw err;
+  }
+}
+
 /** Wann ein Termin gerade im Kalender steht. Ganztägige haben keine Uhrzeit. */
 export type EventTime = { start: Date | null; end: Date | null; changedAt: Date | null };
 

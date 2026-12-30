@@ -4,6 +4,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { durationRange } from "@/lib/bookable";
 import type { Branding } from "@/lib/branding";
+import { isGroup } from "@/lib/seats";
 import { warmUpOrganization } from "@/lib/slots";
 import { pageTexts } from "@/lib/texts/page";
 import type { Visitor } from "@/lib/visitor";
@@ -14,7 +15,7 @@ type Org = Branding & {
   slug: string;
   imprintUrl: string | null;
   privacyUrl: string | null;
-  eventTypes: { id: string; slug: string; title: string; durationMin: number; moreDurations: number[]; description: string | null }[];
+  eventTypes: { id: string; slug: string; title: string; durationMin: number; moreDurations: number[]; description: string | null; seats: number; showSeats: boolean }[];
 };
 
 /** Startseite einer Organisation mit allen buchbaren Meeting-Typen. basePath "" bei eigener Domain. */
@@ -41,6 +42,12 @@ export function OrgLanding({ org, basePath, visitor: { voice, otherLanguage, que
                 </span>
                 <span className="min-w-0 flex-1 px-5 py-4">
                   <span className="block text-lg font-bold">{et.title}</span>
+                  {isGroup(et) && (
+                    <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium text-soft">
+                      <Icon name="people" className="h-4 w-4" />
+                      {tx.groupOf(et.showSeats ? et.seats : null)}
+                    </span>
+                  )}
                   {et.description && <span className="mt-1 line-clamp-2 block text-sm text-soft">{et.description}</span>}
                 </span>
                 <span className="grid place-content-center pr-4 text-muted transition-transform group-hover:translate-x-0.5">

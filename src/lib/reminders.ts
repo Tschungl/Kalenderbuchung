@@ -1,10 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import { MAX_DURATION_MIN } from "@/lib/availability";
-import { BOOKING_DETAILS, hostsOf, mailJobs } from "@/lib/bookingEffects";
+import { BOOKING_DETAILS, hostsOf, mailJobs, type BookingDetails } from "@/lib/bookingEffects";
+import type { BookingEvent } from "@/lib/bookingMails";
 import { recheck } from "@/lib/calendarSync";
 import { db } from "@/lib/db";
 import { readFollowUp, type FollowUp } from "@/lib/followUp";
-import { enqueue, runSoon } from "@/lib/jobs";
+import { OLDEST_FIRST, takenIn } from "@/lib/group";
+import { enqueue, runSoon, type NewJob } from "@/lib/jobs";
 
 const MIN = 60_000;
 /** Wie weit zurück eine verpasste Erinnerung noch nachgeholt wird (z.B. nach Neustart). */
@@ -15,6 +17,21 @@ const FOLLOW_UP_GRACE_MIN = 6 * 60;
 const MIN_AGE_MIN = 10;
 
 type Options = { organizationId?: string; now?: Date };
+
+/** Je Gruppentermin eine Buchung, an deren Erinnerung die der Gastgeber hängt. Sonst bekämen sie eine je Kunde. */
+async function firstOfGroups(bookings: { groupId: string | null }[]) {
+  const groupIds = [...new Set(bookings.flatMap((b) => b.groupId ?? []))];
+  if (!groupIds.length) return new Set<string>();
+  const first = await db.booking.findMany({ where: { groupId: { in: groupIds }, status: "CONFIRMED" }, select: { id: true }, distinct: ["groupId"], orderBy: OLDEST_FIRST });
+  return new Set(first.map((b) => b.id));
+}
+
+async function reminderJobs(booking: BookingDetails, event: BookingEvent, first: Set<string>): Promise<NewJob[]> {
+  const hosts = await hostsOf(booking);
+  if (!booking.groupId) return mailJobs(booking, hosts, event);
+  const forHosts = first.has(booking.id) ? mailJobs(booking, hosts, event, { only: "hosts", taken: await takenIn(db, booking) }) : [];
+  return [...mailJobs(booking, hosts, event, { only: "customers" }), ...forHosts];
+}
 
 /**
  * Verschickt alle fälligen Erinnerungen, ohne Angabe für alle Organisationen. Fällig ist eine Erinnerung, wenn
@@ -43,10 +60,11 @@ export async function sendDueReminders({ organizationId, now = new Date() }: Opt
     // Vielleicht wurde er im Kalender gerade verschoben oder gelöscht. Was dann noch fällig ist, zeigt der zweite Blick.
     const waiting = await recheck(ids, now);
     const bookings = await db.booking.findMany({ where: { ...due, id: { in: ids, notIn: waiting } }, include: BOOKING_DETAILS });
+    const first = await firstOfGroups(bookings);
     for (const booking of bookings) {
       const dueAt = booking.startTime.getTime() - offsetMin * MIN;
       if (booking.createdAt.getTime() + MIN_AGE_MIN * MIN > dueAt) continue;
-      const mails = mailJobs(booking, await hostsOf(booking), { type: "reminder", offsetMin });
+      const mails = await reminderJobs(booking, { type: "reminder", offsetMin }, first);
       const jobIds = await db.$transaction(async (tx) => {
         // Schlägt der Eintrag fehl, hat eine andere App-Instanz die Erinnerung schon übernommen
         const { count } = await tx.reminderLog.createMany({ data: { bookingId: booking.id, offsetMin }, skipDuplicates: true });

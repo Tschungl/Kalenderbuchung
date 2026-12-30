@@ -4,6 +4,9 @@ import { renderMail } from "./mailLayout";
 import { mailTexts } from "./texts/mail";
 
 const booking: MailBooking = {
+  id: "b1",
+  groupId: null,
+  calendarUid: null,
   approvalToken: null,
   createdAt: new Date("2026-12-01T09:00:00Z"),
   manageToken: "geheimer-link",
@@ -13,7 +16,7 @@ const booking: MailBooking = {
   notes: "Bitte <b>pünktlich</b>",
   language: "DE",
   intakeAnswers: null,
-  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0, customerNote: null },
+  eventType: { title: "Beratung & Angebot", slug: "beratung", durationMin: 30, language: null, active: true, locationValue: null, changeNoticeMin: 0, customerNote: null, seats: 1 },
   organization: { name: "Muster GmbH", slug: "muster", language: null, salutation: "SIE", brandColor: "#f5d90a", logoUrl: null, customDomain: null, domainVerifiedAt: null },
   hosts: [
     { id: "h1", name: "Hanna Host", email: "hanna@example.com", timeZone: "Europe/Berlin", notifyBookings: true },

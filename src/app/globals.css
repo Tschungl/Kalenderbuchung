@@ -546,6 +546,20 @@
   border-color: var(--color-accent);
   color: var(--color-on-accent);
 }
+/* Freie Plätze bei Gruppen, unter der Uhrzeit */
+.slot-btn:has(.slot-seats) {
+  padding-block: 0.375rem;
+  line-height: 1.25;
+}
+.slot-seats {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+.slot-btn:hover .slot-seats {
+  color: inherit;
+}
 
 /* Diagramme in der Statistik */
 .chart-column {

@@ -4,6 +4,7 @@ import { calendarFile, calendarLinks } from "./calendarLinks";
 
 const booking = {
   id: "buchung1",
+  groupId: null as string | null,
   manageToken: "geheim",
   startTime: new Date("2030-01-14T09:00:00Z"),
   endTime: new Date("2030-01-14T09:45:00Z"),
@@ -37,7 +38,7 @@ describe("Termin in den eigenen Kalender eintragen", () => {
   });
 
   it("schreibt eine gültige Kalenderdatei", () => {
-    const file = calendarFile(booking, new Date("2030-01-01T00:00:00Z"));
+    const file = calendarFile(booking, { now: new Date("2030-01-01T00:00:00Z") });
     const lines = file.split("\r\n");
     expect(file).not.toMatch(/[^\r]\n/);
     expect(lines.every((l) => Buffer.byteLength(l) <= 75)).toBe(true);

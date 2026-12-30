@@ -1,7 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { fitsSchedule, type Interval } from "@/lib/availability";
-import { movedBooking } from "@/lib/booking";
-import { cleanupJobs, enterInCalendar, giveBackTurn, mailJobs, reassignedEvent, takeTurn, type BookingDetails } from "@/lib/bookingEffects";
+import { bookingsSharing, cleanupJobs, enterInCalendar, giveBackTurn, mailJobsForAll, reassignedEvent, seatsJob, takeTurn, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
 import { forgetBusy } from "@/lib/busyCache";
 import { getBusy } from "@/lib/calendar";
@@ -9,13 +8,16 @@ import { connectionOf, providerOf, targetOf } from "@/lib/calendarAccounts";
 import { missingForVideo } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
+import { calendarBusyUntil, sharing, takenIn } from "@/lib/group";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs } from "@/lib/jobs";
+import { lock } from "@/lib/lock";
 import { inParallel } from "@/lib/parallel";
 import { bookingsByHost, occupancy, standIn, workingHours } from "@/lib/slots";
 
 /**
  * Einen Termin an jemand anderen aus dem Team übergeben, zum Beispiel bei Krankheit. Zeit, Buchungsnummer und der Link
- * des Kunden bleiben gleich. Kalender-Eintrag und Videokonferenz gehören danach der Person, die übernimmt.
+ * des Kunden bleiben gleich. Kalender-Eintrag und Videokonferenz gehören danach der Person, die übernimmt. Ein
+ * Gruppentermin wechselt immer als Ganzes, mit allen Buchungen.
  */
 
 /** So viele Kalender werden gleichzeitig abgefragt */
@@ -50,7 +52,7 @@ async function fits(booking: BookingDetails, people: Colleague[]): Promise<Map<s
   const { startTime: start, endTime: end, eventType } = booking;
   const time = { start, end };
   const team = { ...eventType, organization: booking.organization, hosts: people.map((p) => standIn(p, eventType.id)) };
-  const own = await occupancy(team, people.map((p) => p.id), start, end, { ignoreId: booking.id });
+  const own = await occupancy(team, people.map((p) => p.id), start, end, { ignoreId: booking.id, ignoreGroup: booking.groupId ?? undefined });
   const [from, to] = [new Date(start.getTime() - eventType.bufferBeforeMin * MIN_MS), new Date(end.getTime() + eventType.bufferAfterMin * MIN_MS)];
   const fit = async (person: Colleague): Promise<Fit> => {
     if (connectionOf(person).state === "missing") return unable("Kein Kalender verbunden");
@@ -61,7 +63,7 @@ async function fits(booking: BookingDetails, people: Colleague[]): Promise<Map<s
     if (busy.some(overlaps(time))) return BUSY;
     let calendar: Interval[];
     try {
-      calendar = await getBusy(person.id, from, to, movedBooking(booking));
+      calendar = await getBusy(person.id, from, to, { ...time, eventId: booking.googleEventId, uid: booking.calendarUid });
     } catch (err) {
       console.error(`[übergabe] Kalender-Abfrage für ${person.id} fehlgeschlagen`, err);
       return unable("Der Kalender ist gerade nicht lesbar");
@@ -102,7 +104,8 @@ export async function obstacleFor(booking: BookingDetails): Promise<string | nul
   if (booking.startTime <= new Date()) return "Dieser Termin hat schon begonnen.";
   if (!hasOneHost(booking)) return "Bei diesem Termin sind mehrere Gastgeber dabei. Er lässt sich nur verschieben oder absagen.";
   // Sonst fiele der Termin mit der Zusage an die bisherige Person zurück
-  const open = await db.booking.count({ where: { rescheduledFromId: booking.id, status: "PENDING" } });
+  const sameEntry = await db.booking.findMany({ where: sharing(booking), select: { id: true } });
+  const open = await db.booking.count({ where: { rescheduledFromId: { in: sameEntry.map((b) => b.id) }, status: "PENDING" } });
   return open ? "Der Kunde hat für diesen Termin eine andere Zeit angefragt. Beantworte zuerst die Anfrage." : null;
 }
 
@@ -119,15 +122,15 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   if (!fit.able) throw refuse(fit);
 
   // Nur was noch so ist, wie es auf der Seite stand
-  const { id, hostId, startTime, endTime, googleEventId } = booking;
-  const current = { id, status: "CONFIRMED", hostId, startTime, endTime, googleEventId } satisfies Prisma.BookingWhereInput;
+  const { id, groupId, hostId, startTime, endTime, googleEventId } = booking;
+  const current: Prisma.BookingWhereInput = { ...sharing(booking), status: "CONFIRMED", hostId, startTime, endTime, googleEventId };
   const reserved = { ...current, coHostIds: { equals: [person.id] } };
   // Bis der neue Eintrag steht, gehört der Termin beiden: Niemand bucht die Zeit, und geht etwas schief, gilt der alte weiter
   await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${person.id}, 0))`;
-    const booked = (await bookingsByHost([person.id], startTime, endTime, { ignoreId: id, client: tx })).get(person.id)!;
+    await lock(tx, groupId && booking.eventTypeId, [person.id]);
+    const booked = (await bookingsByHost([person.id], startTime, endTime, { ignoreId: id, ignoreGroup: groupId ?? undefined, client: tx })).get(person.id)!;
     if (booked.some(overlaps({ start: startTime, end: endTime }))) throw refuse(BUSY);
-    const { count } = await tx.booking.updateMany({ where: { ...current, coHostIds: { isEmpty: true } }, data: { coHostIds: [person.id] } });
+    const { count } = await tx.booking.updateMany({ where: { ...current, coHostIds: { isEmpty: true } }, data: { coHostIds: [person.id], calendarBusyUntil: groupId ? calendarBusyUntil() : null } });
     if (!count) throw changed();
   });
 
@@ -135,23 +138,28 @@ export async function handOver(booking: BookingDetails, toId: string, by: Actor,
   let entry: Awaited<ReturnType<typeof enterInCalendar>> | undefined;
   let jobIds: number[];
   try {
+    const before = await takenIn(db, booking);
     entry = await enterInCalendar(taken);
-    const change = { ...entry, hostId: person.id, coHostIds: [], calendarGoneAt: null, calendarGoneMailedAt: null };
+    const change = { ...entry, hostId: person.id, coHostIds: [], calendarGoneAt: null, calendarGoneMailedAt: null, calendarBusyUntil: null };
     Object.assign(taken, change);
     const newVideoLink = !!taken.meetingUrl && taken.meetingUrl !== booking.meetingUrl;
     jobIds = await db.$transaction(async (tx) => {
+      if (groupId) await lock(tx, booking.eventTypeId);
       const { count } = await tx.booking.updateMany({ where: reserved, data: change });
       if (!count) throw changed();
       await giveBackTurn(tx, booking);
       await takeTurn(tx, taken);
+      const bookings = await bookingsSharing(booking, tx);
       return enqueue(tx, booking.organizationId, [
-        ...mailJobs(taken, [person], { type: "handedOver", from: booking.host, by, note, newVideoLink }),
-        ...(await webhookJobs(tx, booking.organizationId, [reassignedEvent(taken, hostId)])),
+        ...mailJobsForAll(bookings, [person], { type: "handedOver", from: booking.host, by, note, newVideoLink }),
+        ...(await webhookJobs(tx, booking.organizationId, bookings.map((b) => reassignedEvent(b, hostId)))),
         ...cleanupJobs(booking),
+        // Während der neue Eintrag entstand, hat jemand abgesagt
+        ...(groupId && (await takenIn(tx, booking)) !== before ? [seatsJob(groupId, booking)] : []),
       ]);
     });
   } catch (err) {
-    await db.booking.updateMany({ where: { id, hostId, coHostIds: { equals: [person.id] } }, data: { coHostIds: [] } });
+    await db.booking.updateMany({ where: { ...sharing(booking), hostId, coHostIds: { equals: [person.id] } }, data: { coHostIds: [], calendarBusyUntil: null } });
     if (entry) await enqueueAndRun(booking.organizationId, cleanupJobs(taken));
     throw err;
   }

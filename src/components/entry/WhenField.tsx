@@ -22,17 +22,20 @@ export function WhenField({
   durations,
   durationMin,
   initial,
+  picked,
   rendered,
 }: {
   query: TimesQuery;
   durations: number[];
   durationMin: number;
   initial: Promise<StartTimes | null>;
+  /** Mit dieser Zeit beginnt die Auswahl */
+  picked?: number;
   /** In der Zeitzone der angemeldeten Person, wie überall im Dashboard */
   rendered: RenderedWith;
 }) {
   const [duration, setDuration] = useState(durationMin);
-  const [start, setStart] = useState<number | null>(null);
+  const [start, setStart] = useState(picked ?? null);
   const { timeZone } = rendered;
   const choice = durations.length > 1;
   return (

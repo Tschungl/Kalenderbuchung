@@ -63,11 +63,22 @@ async function fill(world: World) {
       attendees: { create: { name: "Paul Muster", email: world.address("paul") } },
     },
   });
-  return { type, booking, request };
+  const course = await world.eventType({ title: "Yogakurs", seats: 10 });
+  const groupId = `kurs-${world.org.slug}`;
+  for (const [i, name] of ["Miriam", "Jonas", "Nele"].entries()) {
+    await db.booking.create({
+      data: {
+        organizationId: world.org.id, eventTypeId: course.id, hostId: world.hosts[0].id, groupId, startTime: inDays(5, "10:00"), endTime: inDays(5, "10:30"),
+        status: i === 2 ? "CANCELLED" : "CONFIRMED", notes: "Zum ersten Mal dabei", meetingUrl: "https://meet.google.com/abc-defg-hij",
+        attendees: { create: { name, email: world.address(name.toLowerCase()), phone: "030 5550123" } },
+      },
+    });
+  }
+  return { type, booking, request, course, groupId };
 }
 
 test("Kundenseiten", async ({ page, world }) => {
-  const { type, booking, request } = await fill(world);
+  const { type, booking, request, course } = await fill(world);
   for (const path of ["/", "/login", `/${world.org.slug}`, `/booking/${booking.manageToken}`, `/booking/${request.manageToken}`, `/booking/anfrage/${request.approvalToken}`]) {
     await page.goto(path);
     await check(page, path);
@@ -78,6 +89,10 @@ test("Kundenseiten", async ({ page, world }) => {
   await chooseTime(page);
   await page.getByRole("button", { name: "Kollegen einladen" }).click();
   await check(page, "Kontaktdaten");
+  await page.goto(`/${world.org.slug}/${course.slug}`);
+  await chooseDay(page);
+  await expect(page.getByText("10 Plätze frei").first()).toBeVisible();
+  await check(page, "Freie Plätze");
 });
 
 test("Bestätigung", async ({ page, world }) => {
@@ -116,7 +131,7 @@ test.describe("Adresse ohne Seite", () => {
   });
 });
 
-const DASHBOARD = ["", "/bookings", "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…"];
+const DASHBOARD = ["", "/bookings", "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -126,11 +141,12 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     for (const path of DASHBOARD) {
       test(`/dashboard${path}`, async ({ page, world }) => {
-        const { type, booking } = await fill(world);
+        const { type, booking, course, groupId } = await fill(world);
         await world.signIn(page);
         const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika") } });
-        const id = path.startsWith("/kunden") ? customer.id : path.startsWith("/bookings") ? booking.id : type.id;
+        const id = path.startsWith("/kunden") ? customer.id : path.includes("/gruppe/") ? groupId : path.startsWith("/bookings") ? booking.id : path.endsWith("?gruppe") ? course.id : type.id;
         await page.goto(`/dashboard${path.replace("…", id)}`);
+        if (path.includes("/gruppe/")) await page.getByText("Eine Absage").click();
         if (path.endsWith("/uebergeben")) await expect(page.getByRole("radio").first()).toBeVisible();
         if (path.endsWith("/neu") || path.endsWith("/verschieben")) await page.locator(".slot-btn").first().waitFor();
         await check(page, path, dark);

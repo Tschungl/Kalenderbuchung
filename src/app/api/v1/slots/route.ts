@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withDuration } from "@/lib/bookable";
-import { getSlotsForEventType, loadEventTypeById } from "@/lib/slots";
+import { getOffers, loadEventTypeById } from "@/lib/slots";
 import { noSuchDuration, withApiKey } from "@/lib/integrations/api";
+import { isGroup } from "@/lib/seats";
 import { dayOrInstantSchema, durationSchema } from "@/lib/validation";
 
 const Query = z.object({ eventTypeId: z.string().min(1), from: dayOrInstantSchema, to: dayOrInstantSchema, durationMin: z.coerce.number().pipe(durationSchema).optional() });
@@ -21,6 +22,7 @@ export const GET = withApiKey(async (req, org) => {
   }
   const et = withDuration(found, durationMin);
   if (!et) return noSuchDuration(found);
-  const slots = await getSlotsForEventType(et, from, to);
-  return NextResponse.json({ data: slots.map((s) => ({ start: s.start.toISOString(), end: s.end.toISOString() })) });
+  const slots = await getOffers(et, from, to);
+  // Freie Plätze gibt es nur bei Gruppenterminen
+  return NextResponse.json({ data: slots.map((s) => ({ start: s.start.toISOString(), end: s.end.toISOString(), seatsLeft: isGroup(et) ? s.seats : undefined })) });
 });

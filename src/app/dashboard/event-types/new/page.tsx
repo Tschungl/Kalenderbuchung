@@ -34,6 +34,8 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   locationValue: null,
   language: null,
   maxGuests: 3,
+  seats: 1,
+  showSeats: true,
   active: true,
   listed: true,
   intake: DEFAULT_INTAKE,

@@ -15,6 +15,8 @@ const DE = {
   change: "Verschieben oder absagen",
   changeUntil: (when: string) => `Verschieben oder absagen ist bis ${when} möglich.`,
   joinVideo: "An der Videokonferenz teilnehmen",
+  addToCalendar: "In den eigenen Kalender eintragen",
+  calendarFile: "Für Apple und andere Kalender liegt eine Datei bei.",
 
   requested: { subject: "Anfrage erhalten", title: "Die Anfrage ist da", newTime: "Neue Zeit angefragt", change: "Anfrage ändern oder zurückziehen" },
   declined: { subject: "Leider nicht möglich", title: "Der Termin kommt leider nicht zustande", again: "Andere Zeit wählen" },
@@ -99,6 +101,8 @@ const EN: MailTexts = {
   change: "Reschedule or cancel",
   changeUntil: (when) => `You can reschedule or cancel until ${when}.`,
   joinVideo: "Join the video call",
+  addToCalendar: "Add to your calendar",
+  calendarFile: "A file for Apple and other calendars is attached.",
 
   requested: { subject: "Request received", title: "We have received your request", newTime: "New time requested", change: "Change or withdraw the request" },
   declined: { subject: "Unfortunately not possible", title: "Unfortunately, this appointment can’t take place", again: "Choose another time" },

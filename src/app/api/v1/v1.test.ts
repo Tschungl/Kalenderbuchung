@@ -71,6 +71,37 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect(texts[f.hosts[0].email!]).toContain(`${f.org.name} hat den Termin`);
   });
 
+  it("nennt bei Gruppen Plätze und wer zusammengehört", async () => {
+    const [group, single] = [await f.eventType({ seats: 3, showSeats: false }), await f.eventType()];
+    const { data: all } = await (await types.GET(req("event-types"), undefined)).json();
+    const seatsOf = (id: string) => all.find((t: { id: string }) => t.id === id).seats;
+    expect([seatsOf(group.id), seatsOf(single.id)]).toEqual([3, 1]);
+
+    const start = inDays(25, "09:00").toISOString();
+    const book = async (eventTypeId: string, name: string) => {
+      const res = await list.POST(req("bookings", { method: "POST", body: JSON.stringify({ eventTypeId, start, name, email: `${name}@example.com` }) }), undefined);
+      return { status: res.status, booking: (await res.json()).data };
+    };
+    const offered = async (eventTypeId: string) => {
+      const res = await slots.GET(req(`slots?eventTypeId=${eventTypeId}&from=${start}&to=${inDays(25, "09:30").toISOString()}`), undefined);
+      return (await res.json()).data;
+    };
+    const end = inDays(25, "09:30").toISOString();
+    expect(await offered(single.id)).toEqual([{ start, end }]);
+    const [kim, alex] = [await book(group.id, "kim"), await book(group.id, "alex")];
+    expect(kim.booking.groupId).toBeTruthy();
+    expect(alex.booking.groupId).toBe(kim.booking.groupId);
+    // Wie viel frei ist, erfährt die Schnittstelle immer, auch wenn die Buchungsseite es nicht zeigt
+    expect(await offered(group.id)).toEqual([{ start, end, seatsLeft: 1 }]);
+    expect((await book(group.id, "toni")).status).toBe(201);
+    expect(await offered(group.id)).toEqual([]);
+    expect((await book(group.id, "sascha")).status).toBe(409);
+    // Der Kurs belegt den Gastgeber auch für andere Meeting-Typen
+    expect(await offered(single.id)).toEqual([]);
+    await db.booking.deleteMany({ where: { organizationId: f.org.id, groupId: { not: null } } });
+    expect((await book(single.id, "kim")).booking.groupId).toBeNull();
+  });
+
   it("beantwortet Anfragen", async () => {
     const et = await f.eventType({ requiresConfirmation: true });
     const { data: types_ } = await (await types.GET(req("event-types"), undefined)).json();

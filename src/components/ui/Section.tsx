@@ -6,7 +6,7 @@ export function Section({ title, text, children, id }: { title: string; text?: R
         <h2 className="section-title">{title}</h2>
         {text && <p className="mt-1 text-sm text-muted">{text}</p>}
       </div>
-      <div className="card min-w-0 space-y-5">{children}</div>
+      <div className="card min-w-0 space-y-5 self-start">{children}</div>
     </section>
   );
 }
