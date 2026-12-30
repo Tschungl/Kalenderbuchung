@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { answersFrom } from "@/lib/answersFrom";
 import type { Booked } from "@/lib/bookedResult";
@@ -10,6 +10,7 @@ import { FollowUpConsent } from "./FollowUpConsent";
 import { PrivacyNote } from "./PrivacyNote";
 import { QuestionFields } from "./QuestionFields";
 import { fromLink, newRequestKey, usePostJson } from "./request";
+import { useEmailQuestion } from "./useEmailQuestion";
 import { useTexts } from "./VoiceProvider";
 
 type Guest = { id: number; name: string; email: string };
@@ -54,6 +55,8 @@ export function BookingForm({
   const [key] = useState(newRequestKey);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [busy, setBusy] = useState(false);
+  const email = useRef<HTMLInputElement>(null);
+  const emailQuestion = useEmailQuestion((value) => void (email.current!.value = value));
   const [failed, setFailed] = useState<{ start: number; duration: number; host?: string; text: string; taken: boolean } | null>(null);
   // Das Formular bleibt erhalten, wenn jemand eine andere Zeit wählt. Der Fehler gehört zur alten.
   const error = failed?.start === start && failed.duration === duration && failed.host === host ? failed : null;
@@ -68,6 +71,7 @@ export function BookingForm({
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
+    if (emailQuestion.asks(email.current!.value)) return;
     const form = new FormData(e.currentTarget);
     const invited = guests.map((g) => ({ email: g.email.trim(), name: g.name.trim() || undefined })).filter((g) => g.email);
     setBusy(true);
@@ -109,7 +113,7 @@ export function BookingForm({
         </div>
         <div>
           <label className="label" htmlFor="email">{tx.email}</label>
-          <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={fromLink("email")} />
+          <input className="input" id="email" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={fromLink("email")} ref={email} onChange={emailQuestion.drop} />
         </div>
         <QuestionFields questions={questions} />
         <div>
@@ -166,9 +170,11 @@ export function BookingForm({
           </div>
         )}
         {asRequest && <p className="text-sm text-soft">{tx.waitForConfirmation}</p>}
-        <button className="btn min-h-12 w-full text-base" disabled={busy || error?.taken}>
-          {asRequest ? (busy ? tx.sending : tx.request) : busy ? tx.booking : tx.book}
-        </button>
+        {emailQuestion.question || (
+          <button className="btn min-h-12 w-full text-base" disabled={busy || error?.taken}>
+            {asRequest ? (busy ? tx.sending : tx.request) : busy ? tx.booking : tx.book}
+          </button>
+        )}
         <PrivacyNote url={privacyUrl} />
       </div>
     </form>

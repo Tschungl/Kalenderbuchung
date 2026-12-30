@@ -74,6 +74,9 @@ const DE = {
 
   // Formular
   contact: "Kontaktdaten",
+  didYouMean: "Meinten Sie diese E-Mail-Adresse?",
+  takeEmail: "Ja, ändern und absenden",
+  keepEmail: "Nein, so absenden",
   whatAbout: "Worum geht es?",
   furtherNotes: "Weitere Hinweise",
   inviteColleagues: "Kollegen einladen",
@@ -206,6 +209,7 @@ const DU: PageTexts = {
   negotiationIntro: "Schreib kurz, wann es dir passt. Unser KI-Assistent sucht Alternativen und fragt bei Bedarf beim Gastgeber nach.",
   aiNotice: "Hier antwortet eine KI, kein Mensch. Bitte schreib nichts Vertrauliches.",
   privacyNote: "Wie wir mit deinen Daten umgehen, steht in der",
+  didYouMean: "Meintest du diese E-Mail-Adresse?",
   yourAnswer: "Deine Antwort",
   whenSuitsYou: "Wann passt es dir?",
   waitingForHost: "Wir fragen beim Gastgeber nach. Du bekommst eine E-Mail.",
@@ -283,6 +287,9 @@ const EN: PageTexts = {
   nothingSuits: "No suitable time?",
 
   contact: "Your details",
+  didYouMean: "Did you mean this email address?",
+  takeEmail: "Yes, change it and send",
+  keepEmail: "No, send it as it is",
   whatAbout: "What is it about?",
   furtherNotes: "Anything else we should know?",
   inviteColleagues: "Invite colleagues",

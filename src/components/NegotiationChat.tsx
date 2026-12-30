@@ -5,6 +5,7 @@ import { BackButton } from "@/components/booking/BackButton";
 import { FollowUpConsent } from "@/components/booking/FollowUpConsent";
 import { PrivacyNote } from "@/components/booking/PrivacyNote";
 import { fromLink, usePostJson } from "@/components/booking/request";
+import { useEmailQuestion } from "@/components/booking/useEmailQuestion";
 import { useTexts } from "@/components/booking/VoiceProvider";
 import { useEarlyInput } from "@/components/ui/useEarlyInput";
 import type { Booked } from "@/lib/bookedResult";
@@ -38,6 +39,7 @@ export function NegotiationChat(props: Props) {
   const [status, setStatus] = useState<Status>(mode === "resume" ? props.initialStatus : "OPEN");
   const [booking, setBooking] = useState(mode === "resume" ? props.booking : undefined);
   const [contact, setContact] = useState(() => ({ ...(mode === "resume" ? { name: "", email: "" } : { name: fromLink("name"), email: fromLink("email") }), followUpAllowed: false }));
+  const emailQuestion = useEmailQuestion((email) => setContact({ ...contact, email }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +91,7 @@ export function NegotiationChat(props: Props) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode !== "resume" && !token && emailQuestion.asks(contact.email)) return;
     if (input.trim() || (mode === "intake" && !token)) void send(input.trim());
   };
   const problem = error && <p role="alert" className="rounded-lg bg-bad-wash p-3 text-sm text-bad">{error}</p>;
@@ -117,7 +120,12 @@ export function NegotiationChat(props: Props) {
           </div>
           <div>
             <label className="label" htmlFor={`${id}email`}>{tx.email}</label>
-            <input className="input" id={`${id}email`} type="email" autoComplete="email" inputMode="email" required value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
+            <input className="input" id={`${id}email`} type="email" autoComplete="email" inputMode="email" required value={contact.email}
+              onChange={(e) => {
+                setContact({ ...contact, email: e.target.value });
+                emailQuestion.drop();
+              }}
+            />
           </div>
           {asking && (
             <div>
@@ -132,7 +140,7 @@ export function NegotiationChat(props: Props) {
             <FollowUpConsent org={props.followUpFrom} checked={contact.followUpAllowed} onChange={(e) => setContact({ ...contact, followUpAllowed: e.target.checked })} />
           )}
           {problem}
-          <button className="btn min-h-12 w-full text-base">{asking ? tx.sendMessage : tx.toQuestions}</button>
+          {emailQuestion.question || <button className="btn min-h-12 w-full text-base">{asking ? tx.sendMessage : tx.toQuestions}</button>}
           {notes}
         </div>
       </form>
