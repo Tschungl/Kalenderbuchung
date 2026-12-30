@@ -187,8 +187,8 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
       cancelBookingFromDashboard: "cancelled", cancelSeriesFromDashboard: "series", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept", keepDeclinedBooking: "declined",
       markNoShow: "past", enterBookingFromDashboard: "entered", settleJob: "job", saveAbsence: "absence", endAbsence: "absence",
     };
-    /** Hinterlassen nichts in den Daten der Organisation, es zählt die Rückmeldung */
-    const traceless = ["testWebhook", "signOutElsewhere", "switchOrganization", "disconnectZoomAction", "createOrganization"];
+    /** Hinterlassen nichts oder nur, was schon so war, es zählt die Rückmeldung */
+    const traceless = ["testWebhook", "saveLanguage", "signOutElsewhere", "switchOrganization", "disconnectZoomAction", "createOrganization"];
     /** Die Anmeldung läuft über Google und Microsoft, Anfragen beantwortet auch ohne Anmeldung, wer den geheimen Link hat, zum Löschen des Kontos braucht es die eigene Adresse, und die Test-Mail gibt es nur für den Betreiber des Servers. */
     const elsewhere = ["connectCalendar", "acceptRequest", "refuseRequest", "deleteOwnAccount", "sendTestMail"];
     // Was etwas löscht, kommt zuletzt, sonst fehlt es den anderen

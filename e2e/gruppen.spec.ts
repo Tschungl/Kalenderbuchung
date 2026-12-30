@@ -140,7 +140,7 @@ test("Kunde verlegt den eigenen Platz in einen anderen Kurs und sagt dort ab", a
 
   await page.goto(`/booking/${erika.booking.manageToken}/verschieben`);
   await times(page).first().waitFor();
-  const day = dayButton(page, formatDay(second.toISOString().slice(0, 10)));
+  const day = dayButton(page, formatDay(second.toISOString().slice(0, 10), "de-DE"));
   if (!(await day.count())) await page.getByRole("button", { name: "Nächster Monat" }).click();
   await day.click();
   await chooseTime(page, inBerlin(second));

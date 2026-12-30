@@ -1,6 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays } from "./calendarGrid";
+import { teamTexts } from "@/lib/texts/team";
+
+const t = teamTexts("DE");
 
 const hasDb = !!process.env.DATABASE_URL;
 type Account = { userId: string };
@@ -72,7 +75,7 @@ describe.skipIf(!hasDb)("Urlaub und Krankheit", async () => {
       // Dieselbe Person in einer anderen Organisation: Das regelt sie dort.
       book(inDays(5, "16:00"), "Woanders", { organizationId: other.org.id }),
     ]);
-    const { cases, total } = await casesDuring(f.org.id, await personOf(anna), days(5));
+    const { cases, total } = await casesDuring(f.org.id, await personOf(anna), days(5), t);
     expect(names(cases)).toEqual(["Reicht hinein", "Drin", "Mit dabei", "Angefragt", "3 von 5 Plätzen belegt", "Reicht hinaus"]);
     expect(total).toBe(6);
     const [, , shared, request, group] = cases;
@@ -81,14 +84,14 @@ describe.skipIf(!hasDb)("Urlaub und Krankheit", async () => {
     expect(group).toMatchObject({ key: "gruppe-abwesend", title: "Yoga", href: "/dashboard/bookings/gruppe/gruppe-abwesend" });
 
     // Dieselbe Woche im Kalender des Dashboards
-    const week = await appointmentsBetween({ organizationId: f.org.id }, anna.id, inDays(5, "00:00"), inDays(6, "00:00"));
+    const week = await appointmentsBetween({ organizationId: f.org.id }, anna.id, inDays(5, "00:00"), inDays(6, "00:00"), t);
     expect(week.map((a) => [a.name, a.state])).toEqual([["Reicht hinein", "fest"], ["Drin", "fest"], ["Mit dabei", "fest"], ["Angefragt", "angefragt"], ["Yoga", "fest"], ["Reicht hinaus", "fest"]]);
   });
 
   it("rechnet die Tage dort, wo die Person arbeitet", async () => {
     await db.schedule.update({ where: { userId: anna.id }, data: { timeZone: "Pacific/Auckland" } });
     await book(inDays(4, "12:30"), "Am Morgen danach");
-    const at = async (n: number) => names((await casesDuring(f.org.id, await personOf(anna), days(n))).cases);
+    const at = async (n: number) => names((await casesDuring(f.org.id, await personOf(anna), days(n), t)).cases);
     expect([await at(4), await at(5)]).toEqual([[], ["Am Morgen danach"]]);
   });
 
@@ -101,11 +104,11 @@ describe.skipIf(!hasDb)("Urlaub und Krankheit", async () => {
     calendars.set(ben.id, [half(at("10:15"))]);
     calendars.set(dana.id, [half(at("11:00"))]);
     await Promise.all([book(at("10:00"), "Eins"), book(at("11:00"), "Zwei"), book(at("12:00"), "Drei")]);
-    const { cases } = await casesDuring(f.org.id, await personOf(anna), { from: first, to: first });
+    const { cases } = await casesDuring(f.org.id, await personOf(anna), { from: first, to: first }, t);
     const nameOf = (id: string) => f.hosts.map((h, i) => [h.id, ["Anna", "Ben", "Cem", "Dana"][i]]).find(([own]) => own === id)?.[1];
     expect(cases.map((c) => nameOf(c.proposal))).toEqual(["Dana", "Ben", "Dana"]);
     expect(cases[0].options.map((o) => [o.name, o.able, o.free, o.usual])).toEqual([["Dana", true, true, true], ["Cem", true, false, false], ["Ben", false, false, false]]);
-    expect(cases[0].options[1].note).toBe("Hat Zeit, aber außerhalb der eigenen Verfügbarkeit, macht solche Termine sonst nicht");
+    expect(cases[0].options[1].note.de).toBe("Hat Zeit, aber außerhalb der eigenen Verfügbarkeit, macht solche Termine sonst nicht");
     // Nur wo die ganze Zeit belegt ist, wird nachgesehen, ob es der Termin selbst ist
     expect(google.getGoogleBusy.mock.calls.filter(([, , , , ignore]) => !ignore)).toHaveLength(3);
     expect(google.getGoogleBusy.mock.calls.filter(([, , , , ignore]) => ignore).map(([account]) => account.userId)).toEqual([dana.id]);
@@ -122,8 +125,8 @@ describe.skipIf(!hasDb)("Urlaub und Krankheit", async () => {
     });
     expect(outcome).toMatchObject({ handed: 1, cancelled: 1 });
     const gone = "Ein Termin wurde inzwischen geändert.";
-    expect(outcome.failed.filter((text) => text === gone)).toHaveLength(2);
-    expect(outcome.failed.filter((text) => text !== gone)).toEqual([expect.stringMatching(/11:00.*: Ben kann diesen Termin nicht übernehmen: Hat zu dieser Zeit schon etwas vor\./)]);
+    expect(outcome.failed.filter((text) => text.de === gone)).toHaveLength(2);
+    expect(outcome.failed.filter((text) => text.de !== gone)).toEqual([{ de: expect.stringMatching(/11:00.*: Ben kann diesen Termin nicht übernehmen: Hat zu dieser Zeit schon etwas vor\./), en: expect.stringMatching(/11:00.*: Ben can’t take over this appointment: /) }]);
     const now = new Map((await db.booking.findMany({ where: { organizationId: f.org.id } })).map((b) => [b.id, b]));
     expect([toBen, taken, off, foreign].map((b) => [now.get(b.id)!.status, now.get(b.id)!.hostId])).toEqual([["CONFIRMED", ben.id], ["CONFIRMED", anna.id], ["CANCELLED", anna.id], ["CONFIRMED", cem.id]]);
     expect(mailsTo(ben.email)[0]).toContain("Akte liegt bereit");
@@ -161,7 +164,7 @@ describe.skipIf(!hasDb)("Urlaub und Krankheit", async () => {
     expect(await list()).toEqual([["Ben", day(7), day(7), 0], ["Anna", day(8), day(9), 4], ["Anna", day(12), day(12), 0]]);
     expect(await list(ben.id)).toEqual([["Ben", day(7), day(7), 0]]);
     // Dieselbe Zahl wie auf der Seite selbst
-    expect((await casesDuring(f.org.id, await personOf(anna), days(8, 9))).total).toBe(4);
+    expect((await casesDuring(f.org.id, await personOf(anna), days(8, 9), t)).total).toBe(4);
   });
 
   it("lässt nur regeln, wer darf", async () => {

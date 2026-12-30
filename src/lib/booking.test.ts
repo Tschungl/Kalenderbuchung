@@ -81,6 +81,7 @@ describe.skipIf(!hasDb)("Buchen, absagen, verschieben", async () => {
     const et = await load((await f.eventType({})).id);
     const booked = await createBooking(et, { ...customer, company: "Muster GmbH", start: inDays(20, "09:00") });
     expect(google.createGoogleEvent.mock.calls[0][2].description).toContain("Firma: Muster GmbH");
+    expect(google.createGoogleEvent.mock.calls[0][2].summary).toBe(`Beratung: ${f.org.name} und Muster GmbH (Kundin) (DE)`);
     expect(mailTo(f.hosts[0].email)[0][2]).toContain("Firma: Muster GmbH");
     const moved = await rescheduleBooking(booked.manageToken, inDays(20, "11:00"));
     expect(moved.attendees[0].company).toBe("Muster GmbH");

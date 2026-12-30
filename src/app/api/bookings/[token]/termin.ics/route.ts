@@ -7,7 +7,7 @@ import { CustomerError } from "@/lib/texts/errors";
 export const GET = customerRoute("manage", async (_req, { params }: { params: Promise<{ token: string }> }) => {
   const booking = await db.booking.findUnique({
     where: { manageToken: (await params).token },
-    include: { eventType: true, organization: { select: { name: true, salutation: true } } },
+    include: { eventType: true, attendees: true, organization: { select: { name: true, companyName: true, salutation: true } } },
   });
   if (booking?.status !== "CONFIRMED") throw new CustomerError((tx) => tx.bookingNotFound, 404);
   return new Response(calendarFile(booking), {

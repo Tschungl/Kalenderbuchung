@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Prisma } from "@prisma/client";
 import { withoutAddress } from "./customerData";
+import { teamTexts } from "@/lib/texts/team";
 
 describe("withoutAddress", () => {
   it("entfernt Adresse und Namen davor, auch in verschachtelten Werten", () => {
@@ -221,7 +222,7 @@ describe.skipIf(!hasDb)("Kundenverzeichnis", async () => {
     await book(-2, { name: "Konrad", email: konrad }, [{ name: "Erika", email: erika }], { notes: "Geheimes von Konrad" });
     await chat(erika);
     await db.webhook.create({ data: { organizationId: f.org.id, url: "https://crm.example.com/haken", secret: "enc1:x" } });
-    const report = await customerReport({ ...f.org, retentionMonths: 6, privacyUrl: "https://example.com/datenschutz" }, person(erika), "Europe/Berlin");
+    const report = await customerReport({ ...f.org, retentionMonths: 6, privacyUrl: "https://example.com/datenschutz" }, person(erika), "Europe/Berlin", teamTexts("DE"));
     for (const part of [
       "Gespeicherte Daten zu erika@example.com",
       "Name: Erika Muster, Erika",

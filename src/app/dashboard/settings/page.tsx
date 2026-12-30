@@ -11,6 +11,7 @@ import { countUpcoming } from "@/lib/closing";
 import { RETENTION_MONTHS } from "@/lib/retention";
 import { canManage, requireMember } from "@/lib/session";
 import { maySignUp } from "@/lib/signup";
+import { ownCompany } from "@/lib/subject";
 import { getT, pageTitle } from "@/lib/teamLanguage";
 import { both } from "@/lib/texts/team";
 import { createOrganization, updateOrganization } from "../team/actions";
@@ -47,6 +48,16 @@ export default async function SettingsPage() {
             <div>
               <label className="label" htmlFor="name">{t("Name", "Name")}</label>
               <input className="input" id="name" name="name" defaultValue={org.name} maxLength={120} required />
+            </div>
+            <div>
+              <label className="label" htmlFor="companyName">{t("Firma im Betreff von Terminen", "Company in the subject of appointments")} <span className="font-normal text-muted">(optional)</span></label>
+              <input className="input" id="companyName" name="companyName" defaultValue={org.companyName ?? ""} placeholder={org.name} maxLength={120} aria-describedby="companyName-hint" />
+              <p className="hint" id="companyName-hint">
+                {t(
+                  `So steht sie im Kalender, zum Beispiel „Beratung: ${ownCompany(org)} und Musterfirma (Kim Muster) (DE)“. Am Ende steht die Sprache, in der gebucht wurde. Ohne Angabe gilt der Name oben.`,
+                  `This is how it appears in the calendar, for example “Consultation: ${ownCompany(org)} and Example Company (Kim Example) (EN)”. The language used for booking is at the end. If left empty, the name above is used.`,
+                )}
+              </p>
             </div>
             <div>
               <label className="label" htmlFor="slug">{t("Adresse der Buchungsseite", "Address of the booking page")}</label>

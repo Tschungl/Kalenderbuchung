@@ -4,16 +4,15 @@ import { bookingTable } from "@/lib/bookingExport";
 import { bookingsWhere, readBookingFilter, type View } from "@/lib/bookingFilter";
 import { downloadBlocked, fileResponse } from "@/lib/download";
 import { requireManagerPage } from "@/lib/session";
-import { getT } from "@/lib/teamLanguage";
-import { both, type Both } from "@/lib/texts/team";
+import { both, teamTexts, type Both } from "@/lib/texts/team";
 import { dayInZone } from "@/lib/zone";
 
 const FILE_NAME: Record<View, Both> = { kommend: both("kommend", "upcoming"), vergangen: both("vergangen", "past"), anfragen: both("anfragen", "requests") };
 
 /** Buchungen als Tabelle herunterladen, mit denselben Filtern wie die Liste. Nur für Inhaber und Admins. */
 export async function GET(req: NextRequest) {
-  const t = await getT();
   const { org, user } = await requireManagerPage();
+  const t = teamTexts(user.language);
   const blocked = downloadBlocked(user.id, t);
   if (blocked) return blocked;
 

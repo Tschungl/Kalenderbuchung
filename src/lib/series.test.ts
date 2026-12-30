@@ -234,8 +234,8 @@ describe.skipIf(!hasDb)("Serientermine", async () => {
       const { dates } = await check(slug, starts);
       expect(dates).toHaveLength(MAX_SERIES);
       expect(dates!.map((d) => d.free)).toEqual(starts.map((_, i) => i !== 2));
-      expect(dates!.map((d) => d.note).filter(Boolean)).toEqual(["Nicht da"]);
-      expect(dates![4]).toEqual({ free: true, note: "Nicht da" });
+      expect(dates!.map((d) => d.note?.de).filter(Boolean)).toEqual(["Nicht da"]);
+      expect(dates![4]).toEqual({ free: true, note: { de: "Nicht da", en: "Away" } });
       expect(google.getGoogleBusy.mock.calls.length).toBeLessThanOrEqual(6);
     });
 
@@ -243,7 +243,7 @@ describe.skipIf(!hasDb)("Serientermine", async () => {
       const { slug } = await f.eventType({ mode: "COLLECTIVE" });
       const [start] = weekly(1);
       await db.schedule.update({ where: { userId: ben.id }, data: { overrides: [{ date: start.toISOString().slice(0, 10), intervals: [] }] } });
-      expect((await check(slug, [start])).dates).toEqual([{ free: true, note: "Nicht da (Ben)" }]);
+      expect((await check(slug, [start])).dates).toEqual([{ free: true, note: { de: "Nicht da (Ben)", en: "Away (Ben)" } }]);
       busy.set(ben.id, [{ start, end: new Date(start.getTime() + 60_000) }]);
       forgetBusy(ben.id);
       expect((await check(slug, [start])).dates![0].free).toBe(false);

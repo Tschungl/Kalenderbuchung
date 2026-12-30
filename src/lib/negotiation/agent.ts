@@ -31,6 +31,7 @@ import { formatDateTime } from "@/lib/mail";
 import { forTeam, renderMail } from "@/lib/mailLayout";
 import { hasOptions } from "@/lib/questionKinds";
 import { eventTimeZone, getSlotsForEventType, loadEventTypeById, onlyAt, type LoadedEventType } from "@/lib/slots";
+import { withCompany } from "@/lib/subject";
 import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
@@ -341,7 +342,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             ...renderMail(
               {
                 lang: t.lang,
-                subject: t(`Freigabe nötig: ${ctx.et.title} mit ${ctx.customer.name}`, `Approval needed: ${ctx.et.title} with ${ctx.customer.name}`),
+                subject: t(`Freigabe nötig: ${ctx.et.title} mit ${withCompany(ctx.customer)}`, `Approval needed: ${ctx.et.title} with ${withCompany(ctx.customer)}`),
                 title: t("Eine Zeit wartet auf deine Freigabe", "A time is waiting for your approval"),
                 greeting: mailTexts(voiceOf(user.language, "DU")).hello(user.name ?? undefined),
                 paragraphs: [t(`${ctx.customer.name} möchte „${ctx.et.title}“ außerhalb der normalen Zeiten buchen.`, `${ctx.customer.name} would like to book “${ctx.et.title}” outside the usual times.`)],

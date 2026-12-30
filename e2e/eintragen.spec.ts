@@ -39,7 +39,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   await expect(status(page)).toContainText(`${time} UTC`);
   await expect(status(page)).toContainText("Ohne E-Mail-Adresse geht keine Nachricht raus.");
   const [entry] = await world.calendar(anna);
-  expect(entry).toMatchObject({ summary: "Beratung: Karla Kunde" });
+  expect(entry).toMatchObject({ summary: `Beratung: ${world.org.name} und Kunde & Co. (Karla Kunde) (DE)` });
   expect(entry.attendees ?? []).toEqual([]);
 
   const row = page.getByRole("button", { name: /Weitere Aktionen: Beratung mit Karla Kunde/ });
@@ -53,7 +53,7 @@ test("ein Anruf ohne E-Mail-Adresse, danach der Folgetermin am Abend", async ({ 
   await expect(page.getByLabel("Firma (optional)")).toHaveValue("Kunde & Co.");
   const evening = inDays(50, "21:35");
   await ownTime(page, evening);
-  await expect(page.getByText(`${formatDay(isoDay(evening))} ${evening.getUTCFullYear()}`)).toBeVisible();
+  await expect(page.getByText(`${formatDay(isoDay(evening), "de-DE")} ${evening.getUTCFullYear()}`)).toBeVisible();
   await enter(page);
   await expect(status(page)).toContainText("21:35 UTC");
 

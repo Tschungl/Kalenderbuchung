@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { teamTexts } from "@/lib/texts/team";
 
 const hasDb = !!process.env.DATABASE_URL;
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._args: string[]) => true) }));
@@ -95,7 +96,7 @@ describe.skipIf(!hasDb)("REST-API", async () => {
       const samples = { eventTypeId: et.id, hostId: f.hosts[1].id, day: inDays(9, "00:00").toISOString().slice(0, 10) };
       for (const { id, method, path, query, body, sample } of Object.values(OPERATIONS).flat()) {
         const route = await import(/* @vite-ignore */ `${process.cwd()}/src/app/api/v1${path.replace("{id}", "[id]")}/route.ts`);
-        const values = sample?.(samples) as Record<string, string> | undefined;
+        const values = sample?.(samples, teamTexts("DE")) as Record<string, string> | undefined;
         const url = query && values ? `x?${new URLSearchParams(values)}` : "x";
         const answer: Response = await route[method](req(url, { method, body: body && JSON.stringify(values) }), { params: Promise.resolve({ id: booking.id }) });
         expect(`${id} ${answer.status}`).toBe(`${id} ${method === "GET" ? 200 : 403}`);

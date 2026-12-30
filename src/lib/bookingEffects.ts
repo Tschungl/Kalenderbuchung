@@ -15,6 +15,7 @@ import { withoutLinks } from "@/lib/links";
 import { lock } from "@/lib/lock";
 import { seatsOf } from "@/lib/seats";
 import { CustomerError } from "@/lib/texts/errors";
+import { appointmentSubject } from "@/lib/subject";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { teamTexts } from "@/lib/texts/team";
@@ -247,7 +248,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
   let conference: ConferencePlan | undefined;
   try {
     conference = await planConference(et, organizer.id, {
-      topic: groupId ? et.title : `${et.title}: ${customer.name}`,
+      topic: groupId ? et.title : appointmentSubject(booking),
       start,
       durationMin: (end.getTime() - start.getTime()) / 60_000,
       timeZone: organizer.timeZone,
@@ -260,7 +261,7 @@ export async function enterInCalendar(booking: BookingDetails, { zoom, quiet, li
     const content = groupId
       ? { summary: groupTitle(et, (await takenIn(db, booking)) ?? 0, organizer.language), details: [`${teamTexts(organizer.language)("Teilnehmer", "Participants")}: ${groupUrl(groupId)}`], people: coHosts }
       : {
-          summary: `${et.title}: ${customer.name}`,
+          summary: appointmentSubject(booking),
           // Absagen soll nur können, wer gebucht hat
           details: [et.customerNote, shown, guests.length ? null : `${mailTexts(voice).change}: ${appUrl()}/booking/${booking.manageToken}`],
           people: [customer, ...guests, ...coHosts],

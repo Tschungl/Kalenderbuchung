@@ -11,7 +11,7 @@ import { useZoneOptions } from "@/components/ui/ZoneOptions";
 import type { WeeklyHours } from "@/lib/availability";
 import type { ActionState } from "@/lib/formAction";
 import { dateFormat } from "@/lib/format";
-import { HOLIDAY_REGIONS, nextHolidays } from "@/lib/holidays";
+import { HOLIDAY_REGIONS, holidayNote, nextHolidays } from "@/lib/holidays";
 import type { Exception } from "@/lib/schedule";
 import type { T } from "@/lib/texts/team";
 import { DEFAULT_RANGE, Ranges, WeekEditor } from "./WeekEditor";
@@ -83,9 +83,10 @@ export function ScheduleEditor({
         </div>
         <div>
           <label className="label" htmlFor="holidays">{t("Gesetzliche Feiertage", "Public holidays")}</label>
-          <Select className="max-w-72" id="holidays" name="holidays" value={holidays} onChange={(e) => setHolidays(e.target.value)}>
+          <Select className="max-w-96" id="holidays" name="holidays" value={holidays} onChange={(e) => setHolidays(e.target.value)}>
             <option value="">{t("Nicht berücksichtigen", "Don’t take into account")}</option>
-            {Object.entries(HOLIDAY_REGIONS).map(([code, name]) => <option key={code} value={code}>{t(name)}</option>)}
+            <RegionGroup label={t("Deutschland", "Germany")} codes={REGIONS.filter((code) => code.startsWith("DE"))} />
+            <RegionGroup label={t("Weitere Länder", "Other countries")} codes={REGIONS.filter((code) => !code.startsWith("DE"))} />
           </Select>
           {holidays && <NextHolidays region={holidays} today={today} />}
         </div>
@@ -146,14 +147,25 @@ function Remaining({ open, href }: { open?: number; href?: string }) {
   );
 }
 
+const REGIONS = Object.keys(HOLIDAY_REGIONS);
+
+function RegionGroup({ label, codes }: { label: string; codes: string[] }) {
+  const t = useT();
+  return <optgroup label={label}>{codes.map((code) => <option key={code} value={code}>{t(HOLIDAY_REGIONS[code])}</option>)}</optgroup>;
+}
+
 const dayText = (day: string, t: T) => dateFormat(t.locale, { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 
 function NextHolidays({ region, today }: { region: string; today: string }) {
   const t = useT();
   const days = nextHolidays(region, today, 3).map((h) => `${dayText(h.date, t)} (${t(h.name)})`);
+  const note = holidayNote(region);
   return (
-    <p className="hint">
-      {t("An diesen Tagen kann dich niemand buchen, als nächstes am ", "No one can book you on these days, the next one being ")}{days.join(", ")}{t(". Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.", ". If you do work, add the day below with different times.")}
-    </p>
+    <>
+      <p className="hint">
+        {t("An diesen Tagen kann dich niemand buchen, als nächstes am ", "No one can book you on these days, the next one being ")}{days.join(", ")}{t(". Arbeitest du doch, trage den Tag unten mit anderen Zeiten ein.", ". If you do work, add the day below with different times.")}
+      </p>
+      {note && <p className="hint">{t(note)} {t("Trage solche Tage unten als Ausnahme ein.", "Add such days below as an exception.")}</p>}
+    </>
   );
 }

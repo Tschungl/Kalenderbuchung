@@ -4,14 +4,13 @@ import { customerReport } from "@/lib/customerReport";
 import { findCustomer } from "@/lib/customers";
 import { downloadBlocked, fileResponse } from "@/lib/download";
 import { accessOf, requireManagerPage } from "@/lib/session";
-import { getT } from "@/lib/teamLanguage";
-import { both } from "@/lib/texts/team";
+import { both, teamTexts } from "@/lib/texts/team";
 import { dayInZone } from "@/lib/zone";
 
 /** Auskunft über alle gespeicherten Daten einer Person als Textdatei. Nur für Inhaber und Admins. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const t = await getT();
   const ctx = await requireManagerPage();
+  const t = teamTexts(ctx.user.language);
   const blocked = downloadBlocked(ctx.user.id, t);
   if (blocked) return blocked;
   const customer = await findCustomer(accessOf(ctx), (await params).id);

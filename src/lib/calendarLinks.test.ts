@@ -12,7 +12,8 @@ const booking = {
   calendarUid: "abc@google.com",
   language: "DE" as Language,
   eventType: { title: "Beratung, Teil 1; Überblick", locationValue: "Hauptstr. 1\nBerlin", customerNote: null as string | null },
-  organization: { name: "Müller & Söhne GmbH", salutation: "SIE" },
+  organization: { name: "Müller & Söhne GmbH", companyName: null, salutation: "SIE" },
+  attendees: [{ name: "Kim", company: "Muster AG", isGuest: false }],
 };
 
 describe("Termin in den eigenen Kalender eintragen", () => {
@@ -20,7 +21,7 @@ describe("Termin in den eigenen Kalender eintragen", () => {
     const links = Object.fromEntries(calendarLinks(booking).map((l) => [l.label, l.href]));
     const google = new URL(links.Google).searchParams;
     expect(google.get("dates")).toBe("20300114T090000Z/20300114T094500Z");
-    expect(google.get("text")).toBe("Beratung, Teil 1; Überblick (Müller & Söhne GmbH)");
+    expect(google.get("text")).toBe("Beratung, Teil 1; Überblick: Müller & Söhne GmbH und Muster AG (Kim) (DE)");
     // Outlook zeigt ein „+“ statt eines Leerzeichens an
     for (const label of ["Outlook.com", "Microsoft 365"]) {
       expect(links[label]).not.toContain("+");
@@ -48,7 +49,7 @@ describe("Termin in den eigenen Kalender eintragen", () => {
       UID: "abc@google.com",
       DTSTART: "20300114T090000Z",
       DTEND: "20300114T094500Z",
-      SUMMARY: "Beratung\\, Teil 1\\; Überblick (Müller & Söhne GmbH)",
+      SUMMARY: "Beratung\\, Teil 1\\; Überblick: Müller & Söhne GmbH und Muster AG (Kim) (DE)",
       LOCATION: "Hauptstr. 1\\nBerlin",
     });
     expect(entry.DESCRIPTION).toContain("/booking/geheim");

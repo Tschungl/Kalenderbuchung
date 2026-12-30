@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { teamTexts } from "@/lib/texts/team";
+
+const t = teamTexts("DE");
 
 const hasDb = !!process.env.DATABASE_URL;
 const session = vi.hoisted(() => ({ requireMember: vi.fn(), requireManager: vi.fn(), editorOf: vi.fn(async () => null) }));
@@ -50,7 +53,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
   };
   /** Was seit dem letzten Aufruf dazukam, das Älteste zuerst, als „Wer Text“ */
   async function news() {
-    const entries = await readActivity({ organizationId: f.org.id, id: { gt: seen } }, 100, "UTC");
+    const entries = await readActivity({ organizationId: f.org.id, id: { gt: seen } }, 100, "UTC", t);
     seen = entries[0]?.id ?? seen;
     return entries.reverse().map((e) => `${e.who} ${e.text}`);
   }
@@ -141,7 +144,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
         await settings.saveLegalLinks(null, form(legal)),
         await settings.saveDataPolicy(null, form({ retention: "12", ownOnly: "on" })),
         await branding.updateBranding(null, form({ ...look, fontStyle, buttonStyle, pageTheme })),
-        await team.updateOrganization(null, form({ name: "Neue Firma", slug: f.org.slug })),
+        await team.updateOrganization(null, form({ name: "Neue Firma", companyName: "Firma AG", slug: f.org.slug })),
       ];
       expect(results.map((r) => r?.ok)).toEqual(results.map(() => true));
     };
@@ -153,6 +156,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
       "Gastgeber 1 hat eingestellt, dass Mitglieder nur ihre eigenen Termine und Kunden sehen",
       "Gastgeber 1 hat die Gestaltung geändert: Farbe, Begrüßung",
       `Gastgeber 1 hat die Organisation umbenannt: „Neue Firma“ statt „${f.org.name}“`,
+      "Gastgeber 1 hat den Firmennamen im Betreff von Terminen geändert: „Firma AG“",
     ]);
     await everything();
     expect(await news()).toEqual([]);
@@ -218,7 +222,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
       `Gastgeber 1 hat den Termin am ${when(tuesday)} abgesagt`,
     ]);
     // Am Termin selbst steht, was ihn betrifft, auch aus der Zeit vor dem Verschieben
-    const ends = async (id: string) => (await historyOf(id, "UTC")).map((e) => e.text.split(" ").at(-1));
+    const ends = async (id: string) => (await historyOf(id, "UTC", t)).map((e) => e.text.split(" ").at(-1));
     expect(await ends(current.id)).toEqual(["abgesagt", "verschoben", "übergeben"]);
     expect(await ends(booking.id)).toEqual(["übergeben"]);
     expect(await ends("gibt-es-nicht")).toEqual([]);
@@ -257,7 +261,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
       `hat den Termin am ${when(later)} für alle abgesagt`,
     ];
     expect(await news()).toEqual(expected.map((text) => `Gastgeber 1 ${text}`));
-    expect((await readActivity({ bookingId: second.groupId! }, 10, "UTC")).map((e) => e.text).reverse()).toEqual(expected);
+    expect((await readActivity({ bookingId: second.groupId! }, 10, "UTC", t)).map((e) => e.text).reverse()).toEqual(expected);
 
     const single = await book(et.id, later);
     await actions.moveBookingFromDashboard(null, form({ id: single.id, start: other.toISOString() }));
@@ -294,7 +298,7 @@ describe.skipIf(!hasDb)("Protokoll", async () => {
     expect(await actions.saveAbsence(null, form({ ...days, person: f.hosts[1].id, note: "Grippe" }))).toMatchObject({ ok: true });
     expect(await actions.endAbsence(null, form({ ...days, person: f.hosts[1].id }))).toMatchObject({ ok: true });
     const { periodText } = await import("@/lib/absencePlan");
-    const day = periodText({ from: days.von, to: days.bis });
+    const day = periodText({ from: days.von, to: days.bis }).de;
     expect(await news()).toEqual([`Gastgeber 1 hat Buchungen bei Gastgeber 2 ${day} gesperrt`, `Gastgeber 1 hat Buchungen bei Gastgeber 2 ${day} wieder freigegeben`]);
   });
 });

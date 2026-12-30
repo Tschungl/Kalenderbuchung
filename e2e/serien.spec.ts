@@ -33,7 +33,7 @@ test("jede Woche zur selben Zeit eintragen und den Rest wieder absagen", async (
   await page.getByLabel("Wiederholen").selectOption("Jede Woche");
   await page.getByLabel("Anzahl").selectOption("4 Termine");
 
-  await expect(summary(page)).toHaveText(`2 Termine, der letzte am ${formatDay(isoDay(evening(3)))} ${evening(3).getUTCFullYear()}. 2 Tage fallen aus.`);
+  await expect(summary(page)).toHaveText(`2 Termine, der letzte am ${formatDay(isoDay(evening(3)), "de-DE")} ${evening(3).getUTCFullYear()}. 2 Tage fallen aus.`);
   await expect(box(page, evening(1))).toBeDisabled();
   await expect(box(page, evening(2))).not.toBeChecked();
   await expect(page.getByText("Nicht da", { exact: true })).toBeVisible();

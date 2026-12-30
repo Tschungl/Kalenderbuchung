@@ -7,8 +7,7 @@ import { at, note } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { UserError, formAction } from "@/lib/formAction";
 import { requireManager, requireMember } from "@/lib/session";
-import { getT } from "@/lib/teamLanguage";
-import { both } from "@/lib/texts/team";
+import { both, teamTexts } from "@/lib/texts/team";
 import { disconnectZoom } from "@/lib/zoom";
 import { KEY_LIFETIMES, generateApiKey } from "@/lib/integrations/apiKeys";
 import { WEBHOOK_EVENTS, deliverWebhook, newWebhookSecret } from "@/lib/integrations/webhooks";
@@ -55,11 +54,11 @@ export const deleteWebhook = formAction(async (id: string, _formData: FormData) 
 
 /** Schickt ein Testereignis an genau diesen Webhook. */
 export const testWebhook = formAction(async (id: string, _formData: FormData) => {
-  const { org } = await requireManager();
+  const { org, user } = await requireManager();
   if (!take("webhookTest", org.id).ok) throw new UserError("Das waren viele Tests. Bitte in ein paar Minuten noch einmal versuchen.", "That was a lot of tests. Please try again in a few minutes.");
   const hook = await db.webhook.findFirst({ where: { id, organizationId: org.id } });
   if (!hook) throw new UserError("Diesen Webhook gibt es nicht mehr.", "This webhook no longer exists.");
-  const error = await deliverWebhook(hook, "test", { message: (await getT())("Testaufruf aus dem Dashboard", "Test call from the dashboard"), organization: org.slug });
+  const error = await deliverWebhook(hook, "test", { message: teamTexts(user.language)("Testaufruf aus dem Dashboard", "Test call from the dashboard"), organization: org.slug });
   revalidatePath(PATH);
   if (error) throw new UserError(`Der Testaufruf kam nicht an: ${error}`, `The test call did not arrive: ${error}`);
   return both("Testaufruf ist angekommen", "The test call has arrived");
@@ -68,8 +67,8 @@ export const testWebhook = formAction(async (id: string, _formData: FormData) =>
 export type NewKeyState = { key?: string; error?: string };
 
 export async function createApiKey(_prev: NewKeyState, formData: FormData): Promise<NewKeyState> {
-  const t = await getT();
   const { org, user } = await requireManager();
+  const t = teamTexts(user.language);
   const name = z.string().trim().min(1).max(80).safeParse(formData.get("name"));
   if (!name.success) return { error: t("Bitte einen Namen angeben.", "Please enter a name.") };
   const readOnly = formData.get("readOnly") === "on";

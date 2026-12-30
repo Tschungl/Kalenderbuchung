@@ -59,7 +59,7 @@ describe.skipIf(!hasDb)("Nacharbeiten", async () => {
     await enqueueAndRun(f.org.id, [letter("vertippt@example.com")]);
     const [job] = await jobs();
     expect(job.failedAt).not.toBeNull();
-    expect(await failedJobs(f.org.id)).toEqual([{ id: job.id, text: "E-Mail an vertippt@example.com: Betreff", error: "550 Unknown user" }]);
+    expect(await failedJobs(f.org.id)).toEqual([{ id: job.id, text: { de: "E-Mail an vertippt@example.com: Betreff", en: "Email to vertippt@example.com: Betreff" }, error: "550 Unknown user" }]);
     await makeDue();
     await runDueJobs(f.org.id);
     expect(calls()).toHaveLength(1);
