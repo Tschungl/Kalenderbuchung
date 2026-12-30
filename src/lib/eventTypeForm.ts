@@ -10,6 +10,7 @@ import { MAX_QUESTIONS, hasOptions } from "@/lib/questionKinds";
 import { ScheduleError, checkWeekly } from "@/lib/schedule";
 import { MAX_SEATS } from "@/lib/seats";
 import { slugify } from "@/lib/slug";
+import { customerTexts, onlyFor, readTranslation, type Translation } from "@/lib/translation";
 import { webLinkSchema } from "@/lib/validation";
 
 const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
@@ -152,6 +153,24 @@ function parseSeats(formData: FormData) {
   return { seats: seats.data, showSeats: formData.get("showSeats") === "on" };
 }
 
+const TranslationForm = z.object({ language: z.enum(["DE", "EN"]), texts: z.record(z.string(), z.string().trim().max(6000)) });
+
+/** Übersetzungen aus dem Formular. Ein leerer Text heißt: Die bisherige soll weg. */
+function parseTranslation(formData: FormData): Translation {
+  const sent = parseJson(formData.get("translation"));
+  const parsed = TranslationForm.safeParse(sent ?? { language: "EN", texts: {} });
+  if (!parsed.success) throw new UserError("Eine deiner Übersetzungen ist zu lang.");
+  return { ...parsed.data, auto: formData.get("translation_auto") === "on" };
+}
+
+/** Behält nur, was zu den heutigen Texten gehört. Was das Formular nicht kannte, bleibt stehen, z.B. aus einem anderen Tab. */
+export function mergeTranslation(data: Parameters<typeof customerTexts>[0] & { translation: Translation }, stored?: unknown): Translation {
+  const before = readTranslation(stored);
+  const { language, texts, auto } = data.translation;
+  const known = before.language === language ? before.texts : {};
+  return { auto, language, texts: onlyFor(customerTexts(data, { all: true }), { ...known, ...texts }) };
+}
+
 /** Prüft das Formular eines Meeting-Typs. Alles darin kommt vom Browser. */
 export function parseEventTypeForm(formData: FormData) {
   const { visibility, chooseDuration, ...fields } = EventTypeForm.parse(Object.fromEntries(formData));
@@ -200,5 +219,5 @@ export function parseEventTypeForm(formData: FormData) {
     questions: parseQuestions(formData.get("intake_questions")),
   });
   if (intake.enabled && !intake.questions.length) throw new UserError("Trage im Buchungsformular mindestens eine Frage ein oder schalte die eigenen Fragen aus.");
-  return { data: { ...data, negotiation, intake, slug: slugify(data.slug || data.title) }, hosts };
+  return { data: { ...data, negotiation, intake, translation: parseTranslation(formData), slug: slugify(data.slug || data.title) }, hosts };
 }

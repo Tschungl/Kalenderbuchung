@@ -34,6 +34,7 @@ import { isGroup, seatsLeft } from "@/lib/seats";
 import { atAnyTime, getSlotsForEventType, joinWindow, loadEventTypeOf, mayRunTwice, occupancy, onlyAt, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 import { chooseLanguage } from "@/lib/texts/voice";
+import { translator } from "@/lib/translation";
 import { finishNow } from "@/lib/unfinished";
 import { wishAfterMove, type Wish } from "@/lib/wish";
 
@@ -101,7 +102,7 @@ export async function createBooking(et: LoadedEventType, req: BookingRequest, op
 export async function createBookingWithAnswers(et: LoadedEventType, req: BookingRequest, input: AnswerInputs, opts: Wish & Pick<CreateOptions, "requestKey"> = {}) {
   const intake = parseIntake(et.intake);
   if (!intakeActive(intake)) return book(et, req, opts);
-  const { answers, participants } = collectAnswers(intake, input);
+  const { answers, participants } = collectAnswers(intake, input, translator(et, req.language ?? "DE"));
   // Wer auf eine Frage hin genannt wird, zählt nicht zu den Gästen, die Kunden von sich aus mitbringen dürfen
   return book(et, { ...req, guests: [...req.guests, ...participants] }, { ...opts, answers: storedAnswers(intake, answers, participants), maxGuests: et.maxGuests + participants.length });
 }

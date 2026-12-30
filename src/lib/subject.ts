@@ -2,13 +2,14 @@ import type { Language } from "@prisma/client";
 import { mentionsLink } from "@/lib/links";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 
 type Titled = {
   groupId: string | null;
   language: Language;
   /** Gesetzt, wenn das Team den Termin eingetragen hat */
   enteredById?: string | null;
-  eventType: { title: string };
+  eventType: { title: string; translation?: unknown };
   organization: { name: string; companyName: string | null; salutation: string };
   attendees: { name: string; company: string | null; isGuest: boolean }[];
 };
@@ -24,9 +25,10 @@ export const withCompany = ({ name, company }: { name: string; company: string |
 
 /**
  * Betreff eines Termins im Kalender und bei Zoom, mit beiden Firmen: „Beratung: Asimily und Muster GmbH (Kim Muster)“.
- * Hat der Kunde keine angegeben, steht dort sein Name. Bei Gruppen erfährt niemand, wer sonst noch kommt.
+ * Der Titel steht dort in der Sprache des Kunden. Hat er keine Firma angegeben, steht dort sein Name. Bei Gruppen erfährt niemand, wer sonst noch kommt.
  */
-export function appointmentSubject({ groupId, language, enteredById, eventType: { title }, organization, attendees }: Titled) {
+export function appointmentSubject({ groupId, language, enteredById, eventType, organization, attendees }: Titled) {
+  const { title } = inLanguage(eventType, language);
   const own = ownCompany(organization);
   const customer = attendees.find((a) => !a.isGuest) ?? attendees[0];
   if (groupId || !customer) return `${title} (${own})`;

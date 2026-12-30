@@ -13,6 +13,7 @@ import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { langOf, voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 import { wishFor } from "@/lib/wish";
 import type { TranscriptEntry } from "./agent";
 import { parseRules } from "./rules";
@@ -104,7 +105,7 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
       subject: tx.timeDeclined.subject(when),
       title: tx.timeDeclined.title,
       greeting: tx.hello(neg.customerName),
-      paragraphs: [tx.requestedTimeDeclined(et.title, when)],
+      paragraphs: [tx.requestedTimeDeclined(inLanguage(et, voice).title, when)],
       action: { label: tx.timeDeclined.again, href: `${appUrl()}/verhandlung/${neg.token}` },
     },
     et.organization,

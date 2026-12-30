@@ -232,11 +232,23 @@ function takenTime(text) {
   return english ? { day: `${String(MONTHS.indexOf(english[2]) + 1).padStart(2, "0")}-${english[1].padStart(2, "0")}`, time: english[3] } : null;
 }
 
+const ENGLISH = {
+  Erstgespräch: "Introductory call",
+  "Wir lernen uns kennen.": "We get to know each other.",
+  "Worum geht es?": "What is it about?",
+  Neubau: "New build",
+  Umbau: "Conversion",
+  "Bitte bringen Sie Pläne mit.": "Please bring your plans.",
+};
+/** Übersetzt die Texte eines Meeting-Typs */
+const translate = (texts) => ({ target: "EN", translations: texts.map(({ id, text }) => ({ id, text: ENGLISH[text] ?? `Translated ${id}` })) });
+
 /**
  * Ein einfacher Gesprächspartner. Er schlägt für die nächsten zwei Wochen je eine normale und eine freizugebende
  * Zeit vor und bucht, was der Kunde nimmt. Fragen des Gastgebers stellt er vorher der Reihe nach.
  */
-function assistant({ messages, system }) {
+function assistant({ messages, system, output_config: output }) {
+  if (output?.format) return say(JSON.stringify(translate(JSON.parse(messages[0].content))));
   if (!system) return say("Hallo"); // Einrichtungsprüfung
   const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
   const results = blocks.filter((b) => b.type === "tool_result").map((b) => JSON.parse(b.content));

@@ -7,6 +7,7 @@ import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { DEFAULT_INTAKE } from "@/lib/intake";
 import { DEFAULT_RULES } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
+import { NO_TRANSLATION } from "@/lib/translation";
 import { createEventType } from "../../actions";
 
 export const metadata = { title: "Neuer Meeting-Typ" };
@@ -44,6 +45,7 @@ const BLANK: Omit<EventTypeValues, "hosts"> = {
   customerNote: null,
   redirectUrl: null,
   followUp: NO_FOLLOW_UP,
+  translation: NO_TRANSLATION,
 };
 
 export default async function NewEventTypePage() {

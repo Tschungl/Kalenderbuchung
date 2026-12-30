@@ -32,6 +32,8 @@ export const RULES = {
   organization: { limit: 5, windowMs: 24 * HOUR },
   webhookTest: { limit: 20, windowMs: 10 * MINUTE },
   /** Buchungen als Tabelle, pro Person */
+  /** Übersetzungen durch die KI, pro Organisation */
+  translate: { limit: 60, windowMs: HOUR },
   export: { limit: 20, windowMs: 10 * MINUTE },
 } satisfies Record<string, Rule>;
 

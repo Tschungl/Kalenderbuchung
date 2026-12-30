@@ -37,6 +37,7 @@ import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { translator } from "@/lib/translation";
 import { emailSchema } from "@/lib/validation";
 import { wishFor, type Wish } from "@/lib/wish";
 import { assistantAsksFirst, classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
@@ -50,7 +51,7 @@ export function negotiationAvailable() {
 }
 
 let client: Anthropic | null = null;
-function anthropic() {
+export function anthropic() {
   client ??= new Anthropic();
   return client;
 }
@@ -416,7 +417,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
 const listOf = (items: number[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} oder ${items[items.length - 1]}` : String(items[0]));
 
 /** Wie der Assistent eine Frage behandeln soll */
-function questionLine(q: IntakeQuestion) {
+function questionLine(q: IntakeQuestion, t: (text: string) => string) {
   const how = {
     participant: "Person mit Name und E-Mail über add_participant erfassen",
     checkbox: "ausdrückliche Zustimmung, über record_answer mit „Ja“ speichern",
@@ -426,8 +427,9 @@ function questionLine(q: IntakeQuestion) {
     text: "Antwort über record_answer speichern",
     long: "Antwort über record_answer speichern",
   }[q.kind];
-  const options = hasOptions(q.kind) ? ` Möglichkeiten: ${q.options.map((o) => `„${o}“`).join(", ")}.` : "";
-  return `- [${q.id}] ${q.text} (${q.required ? "Pflicht" : "optional"}, ${how})${options}`;
+  const options = hasOptions(q.kind) ? ` Möglichkeiten: ${q.options.map((o) => `„${o}“${t(o) === o ? "" : ` (beim Kunden „${t(o)}“, gespeichert wird „${o}“)`}`).join(", ")}.` : "";
+  const worded = t(q.text) === q.text ? "" : ` Beim Kunden heißt sie: „${t(q.text)}“.`;
+  return `- [${q.id}] ${q.text} (${q.required ? "Pflicht" : "optional"}, ${how})${worded}${options}`;
 }
 
 /**
@@ -438,13 +440,14 @@ function questionLine(q: IntakeQuestion) {
 function systemPrompt(ctx: Ctx) {
   const { et, rules } = ctx;
   const { timeZone } = ctx.customer;
+  const t = translator(et, ctx.customer.language);
   const hosts = asked(ctx).hosts.map((h) => h.user.name).filter(Boolean).join(", ");
   const intake = intakeActive(ctx.intake);
   const intakeBlock = intake
     ? [
         ``,
         `Vorabfragen des Gastgebers (vor jeder Buchung zu klären):`,
-        ...ctx.intake.questions.map(questionLine),
+        ...ctx.intake.questions.map((q) => questionLine(q, t)),
         `So gehst du mit den Vorabfragen um:`,
         `- Stelle sie zuerst, natürlich formuliert, eine oder zwei auf einmal. Speichere jede Antwort sofort mit dem passenden Werkzeug.`,
         `- Buchen geht erst, wenn alle Pflichtfragen geklärt sind. Der Server prüft das.`,
@@ -458,8 +461,8 @@ function systemPrompt(ctx: Ctx) {
   const durations = durationsOf(et);
   const details = `(${listOf(durations)} Minuten${hosts ? `, mit ${hosts}` : ""})`;
   const purpose = intake
-    ? `einen Termin für "${et.title}" ${details} zu buchen. Vorher klärst du die Vorabfragen des Gastgebers.`
-    : `einen Termin für "${et.title}" ${details} zu finden, nachdem die angebotenen Zeiten nicht gepasst haben.`;
+    ? `einen Termin für "${t(et.title)}" ${details} zu buchen. Vorher klärst du die Vorabfragen des Gastgebers.`
+    : `einen Termin für "${t(et.title)}" ${details} zu finden, nachdem die angebotenen Zeiten nicht gepasst haben.`;
   return [
     `Du bist der Terminassistent von "${et.organization.name}". Du hilfst einem Kunden, ${purpose}`,
     ``,

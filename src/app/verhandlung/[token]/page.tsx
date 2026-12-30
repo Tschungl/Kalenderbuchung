@@ -9,6 +9,7 @@ import { assistantAsksFirst, parseRules } from "@/lib/negotiation/rules";
 import { privateMetadata } from "@/lib/orgPage";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 
 type Props = { params: Promise<{ token: string }> };
 
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function NegotiationPage({ params }: Props) {
   const neg = await loadNegotiation((await params).token);
-  const { organization: org, title, negotiation } = neg.eventType;
+  const { organization: org, title, negotiation } = inLanguage(neg.eventType, neg.voice);
   const booking = neg.bookingId ? await db.booking.findUnique({ where: { id: neg.bookingId }, select: { manageToken: true, status: true } }) : null;
   return (
     <BrandedPage org={org} voice={neg.voice}>

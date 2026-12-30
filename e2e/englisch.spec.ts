@@ -189,3 +189,53 @@ test.describe("Adresse ohne Seite", () => {
     await expect(page).toHaveTitle("Page not found");
   });
 });
+
+test("Fragen und Texte eines deutschen Meeting-Typs übersetzt die KI beim Speichern", async ({ page, world, browser }) => {
+  await byBrowser(world);
+  const questions = [{ id: "thema", text: "Worum geht es?", kind: "select", required: true, options: ["Neubau", "Umbau"] }];
+  const type = await world.eventType({ title: "Erstgespräch", description: "Wir lernen uns kennen.", customerNote: "Bitte bringen Sie Pläne mit.", intake: { enabled: true, mode: "form", questions } });
+  await world.signIn(page);
+  await page.goto(`/dashboard/event-types/${type.id}`);
+  await expect(page.getByRole("switch", { name: /Automatisch mit KI übersetzen/ })).toBeChecked();
+  await page.getByText("Englische Fassung ansehen und ändern").click();
+  await expect(page.getByText("(6 von 6 fehlen noch)")).toBeVisible();
+  await page.getByRole("button", { name: "Änderungen speichern" }).click();
+  await expect(page.getByText("Gespeichert und übersetzt")).toBeVisible();
+  await expect(page.getByText("(vollständig)")).toBeVisible();
+  // Eine eigene Fassung bleibt stehen
+  await expect(page.getByLabel("Umbau", { exact: true })).toHaveValue("Conversion");
+  await page.getByLabel("Umbau", { exact: true }).fill("Refurbishment");
+  await page.getByRole("button", { name: "Änderungen speichern" }).click();
+  await expect(page.getByText("Gespeichert", { exact: true })).toBeVisible();
+
+  // Ein Kunde mit deutschem Browser schaltet auf Englisch um
+  const context = await browser.newContext({ locale: "de-DE", extraHTTPHeaders: { "x-forwarded-for": "46.1.2.3" } });
+  const visitor = await context.newPage();
+  await visitor.goto(`/${world.org.slug}/${type.slug}`);
+  await expect(visitor.getByRole("heading", { name: "Erstgespräch" })).toBeVisible();
+  await visitor.getByRole("link", { name: "English" }).click();
+  await expect(visitor.getByRole("heading", { name: "Introductory call" })).toBeVisible();
+  await chooseDay(visitor);
+  await chooseTime(visitor);
+  await checkEnglish(visitor, "Formular");
+  const customer = world.address("alex");
+  await fillContact(visitor, "Alex Example", customer);
+  await expect(visitor.getByRole("group", { name: "What is it about?" })).toBeVisible();
+  await visitor.getByLabel("Refurbishment").check();
+  await visitor.getByRole("button", { name: "Book appointment" }).click();
+  await expect(visitor.getByRole("heading", { name: "Your appointment is booked" })).toBeVisible();
+  await expect(visitor.getByText("Please bring your plans.")).toBeVisible();
+  await checkEnglish(visitor, "Bestätigung");
+
+  const [confirmation] = await world.mails(customer);
+  expect(confirmation).toContain("Subject: Confirmed: Introductory call");
+  expect(confirmation).toContain("Please bring your plans.");
+  await visitor.goto(confirmation.match(/http:\/\/localhost:\d+\/booking\/[\w-]+/)![0]);
+  await expect(visitor.getByText("Refurbishment")).toBeVisible();
+  await checkEnglish(visitor, "Termin verwalten");
+  await context.close();
+
+  // Der Gastgeber liest seine eigenen Fragen
+  const [forHost] = await world.mails(world.hosts[0].email!);
+  expect(forHost).toContain("Worum geht es?: Umbau");
+});
