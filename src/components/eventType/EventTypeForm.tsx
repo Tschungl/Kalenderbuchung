@@ -21,7 +21,7 @@ import { AfterBookingFields, FollowUpFields } from "./AfterBookingFields";
 import { AssistantFields } from "./AssistantFields";
 import { DurationFields } from "./DurationFields";
 import { GroupFields } from "./GroupFields";
-import { HostPicker, type Host, type Member } from "./HostPicker";
+import { HostPicker, type Host, type Member, type PersonalLink } from "./HostPicker";
 import { newQuestion } from "./IntakeEditor";
 import { IntakeFields } from "./IntakeFields";
 import { LocationField } from "./LocationField";
@@ -31,7 +31,7 @@ export type EventTypeValues = Pick<
   EventType,
   | "title" | "slug" | "description" | "durationMin" | "bufferBeforeMin" | "bufferAfterMin" | "minNoticeMin" | "maxDaysAhead"
   | "slotStepMin" | "mode" | "locationType" | "locationValue" | "maxGuests" | "active" | "listed" | "maxPerDay" | "maxPerWeek" | "changeNoticeMin"
-  | "requiresConfirmation" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl" | "seats" | "showSeats"
+  | "requiresConfirmation" | "hostChoice" | "language" | "moreDurations" | "bookableFrom" | "bookableUntil" | "customerNote" | "redirectUrl" | "seats" | "showSeats"
 > & { hosts: Host[]; hours: OwnHours; intake: IntakeConfig; negotiation: NegotiationRules; followUp: FollowUp };
 
 const BREAKS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -50,6 +50,7 @@ export function EventTypeForm({
   action,
   values: et,
   members,
+  personalLinks = [],
   linkPrefix,
   orgName,
   usualLanguage,
@@ -58,6 +59,7 @@ export function EventTypeForm({
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   values: EventTypeValues;
   members: Member[];
+  personalLinks?: PersonalLink[];
   /** Adresse der Buchungsseite, z.B. „cal.firma.de/muster/“ */
   linkPrefix: string;
   orgName: string;
@@ -134,7 +136,7 @@ export function EventTypeForm({
       </Section>
 
       <Section title="Gastgeber" text="Wer die Termine annimmt. Freie Zeiten kommen aus den Kalendern dieser Personen.">
-        <HostPicker members={members} mode={et.mode} hosts={et.hosts} />
+        <HostPicker members={members} mode={et.mode} hosts={et.hosts} hostChoice={et.hostChoice} links={personalLinks} group={group} />
         <div hidden={group} className="border-t border-line pt-5">
           <Switch
             name="requiresConfirmation"

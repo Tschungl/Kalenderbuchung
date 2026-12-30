@@ -9,6 +9,7 @@ import { useTexts } from "./VoiceProvider";
 export function RescheduleConfirm({
   token,
   start,
+  host,
   pending,
   asRequest,
   group,
@@ -17,6 +18,8 @@ export function RescheduleConfirm({
 }: {
   token: string;
   start: number;
+  /** Ausgesuchte Person, leer = egal. Fehlt, wenn es nichts zu wählen gibt */
+  host?: string;
   /** Geändert wird eine offene Anfrage */
   pending: boolean;
   /** Ein Gastgeber muss der neuen Zeit zustimmen */
@@ -39,7 +42,7 @@ export function RescheduleConfirm({
   async function submit() {
     setBusy(true);
     setError(null);
-    const res = await postJson<Booked>(`/api/bookings/${token}/reschedule`, { start: new Date(start).toISOString() }, tx.movingFailed);
+    const res = await postJson<Booked>(`/api/bookings/${token}/reschedule`, { start: new Date(start).toISOString(), host }, tx.movingFailed);
     setBusy(false);
     if (res.ok) onDone(res.data);
     else setError({ text: res.error, taken: res.status === 409 });

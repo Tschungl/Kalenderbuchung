@@ -18,7 +18,7 @@ type Entry = {
 type Status = "OPEN" | "AWAITING_APPROVAL" | "BOOKED" | "DECLINED" | "CLOSED";
 type Turn = { token?: string; transcript: Entry[]; status: Status; booked?: Booked };
 
-type Start = { org: string; event: string; duration: number; followUpFrom?: string; onBack: () => void; onBooked: (result: Booked) => void };
+type Start = { org: string; event: string; duration: number; /** Ausgesuchte Person, leer = egal */ host?: string; followUpFrom?: string; onBack: () => void; onBooked: (result: Booked) => void };
 type Props = { privacyUrl?: string | null } & (
   /** Keine freie Zeit passt */
   | ({ mode: "new" } & Start)
@@ -64,6 +64,7 @@ export function NegotiationChat(props: Props) {
             org: props.org,
             event: props.event,
             duration: props.duration,
+            host: props.host,
             ...contact,
             timeZone,
             message: text || undefined,

@@ -33,6 +33,10 @@ export function withApiKey<C>(handler: (req: Request, org: Org, ctx: C) => Promi
 
 export const noSuchBooking = () => NextResponse.json({ error: "Buchung nicht gefunden" }, { status: 404 });
 
+/** Antwort, wenn der Termin nicht bei dieser Person sein kann */
+export const noSuchHost = () =>
+  NextResponse.json({ error: "Diese Person lässt sich hier nicht wählen. `hostId` gibt es nur bei Meeting-Typen mit `mode` ROUND_ROBIN und einem Platz, und zwar für alle, die dort unter `hosts` stehen" }, { status: 400 });
+
 /** Antwort, wenn ein Meeting-Typ die gewünschte Länge nicht anbietet */
 export const noSuchDuration = (et: Parameters<typeof durationsOf>[0]) =>
   NextResponse.json({ error: `Diese Länge gibt es bei diesem Meeting-Typ nicht. Möglich sind: ${durationsOf(et).join(", ")}` }, { status: 400 });

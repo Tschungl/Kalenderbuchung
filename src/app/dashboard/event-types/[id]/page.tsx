@@ -12,6 +12,8 @@ import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseIntake } from "@/lib/intake";
 import { parseRules } from "@/lib/negotiation/rules";
 import { requireManagerPage } from "@/lib/session";
+import { loadEventTypeForTeam } from "@/lib/slots";
+import { hostOptions, hostParam } from "@/lib/wish";
 import { updateEventType } from "../../actions";
 
 export const metadata = { title: "Meeting-Typ bearbeiten" };
@@ -28,6 +30,9 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
   ]);
   if (!found) notFound();
   const { title, slug, active } = found;
+  const type = found.hostChoice ? await loadEventTypeForTeam(org.id, slug) : null;
+  const options = type ? hostOptions(type) : [];
+  const url = bookingPageUrl(org, slug);
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -35,7 +40,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         <div className="flex items-center gap-2">
           {active && (
             <>
-              <CopyButton value={bookingPageUrl(org, slug)} label="Link kopieren" className="btn-secondary" />
+              <CopyButton value={url} label="Link kopieren" className="btn-secondary" />
               <a href={`/${org.slug}/${slug}`} target="_blank" className="btn-secondary">
                 Ansehen
                 <Icon name="external" className="h-4 w-4" />
@@ -49,6 +54,7 @@ export default async function EditEventTypePage({ params }: { params: Promise<{ 
         action={updateEventType.bind(null, id)}
         values={{ ...found, hours: readHours(found.hours), intake: parseIntake(found.intake), negotiation: parseRules(found.negotiation), followUp: readFollowUp(found.followUp) }}
         members={members}
+        personalLinks={options.map((host) => ({ name: host.name, url: `${url}?${new URLSearchParams({ host: hostParam(options, host) })}` }))}
         linkPrefix={`${bookingPageUrl(org).replace(/^https?:\/\//, "")}/`}
         orgName={org.name}
         usualLanguage={org.language}

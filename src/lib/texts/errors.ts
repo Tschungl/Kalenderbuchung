@@ -29,6 +29,7 @@ const DE = {
   // Buchen
   eventTypeGone: "Dieser Meeting-Typ ist nicht mehr buchbar.",
   durationGone: "Diese Dauer gibt es nicht mehr. Bitte die Seite neu laden.",
+  hostGone: "Diese Person steht nicht mehr zur Wahl. Bitte die Seite neu laden.",
   questionsInChat: "Für diesen Termin bitte zuerst die Fragen im Chat beantworten.",
   taken: "Dieser Termin ist leider nicht mehr frei.",
   justTaken: "Dieser Termin wurde gerade vergeben.",
@@ -87,6 +88,7 @@ const EN: ErrorTexts = {
 
   eventTypeGone: "This appointment can no longer be booked.",
   durationGone: "This duration is no longer available. Please reload the page.",
+  hostGone: "This person can no longer be chosen. Please reload the page.",
   questionsInChat: "Please answer the questions in the chat first.",
   taken: "Unfortunately, this time is no longer available.",
   justTaken: "This time has just been taken.",

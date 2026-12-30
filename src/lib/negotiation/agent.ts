@@ -30,13 +30,14 @@ import { enqueue, runSoon, webhookJobs, type NewJob } from "@/lib/jobs";
 import { formatDateTime } from "@/lib/mail";
 import { forTeam, renderMail } from "@/lib/mailLayout";
 import { hasOptions } from "@/lib/questionKinds";
-import { eventTimeZone, getSlotsForEventType, loadEventTypeById, type LoadedEventType } from "@/lib/slots";
+import { eventTimeZone, getSlotsForEventType, loadEventTypeById, onlyAt, type LoadedEventType } from "@/lib/slots";
 import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
 import { emailSchema } from "@/lib/validation";
+import { wishFor, type Wish } from "@/lib/wish";
 import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import { readRange, readStart, timesByDay, writeStart } from "./times";
 
@@ -65,6 +66,8 @@ type Ctx = {
   negotiationId: string;
   /** `durationMin` ist die Länge, die der Kunde gewählt hat */
   et: LoadedEventType;
+  /** Hat der Kunde sich eine Person ausgesucht, geht es nur um sie */
+  wish: Wish;
   rules: NegotiationRules;
   customer: { name: string; email: string; timeZone: string; language: Language; followUpAllowed: boolean };
   proposals: { start: string; label: string }[];
@@ -209,6 +212,9 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/** Der Meeting-Typ mit den Gastgebern, um die es in diesem Gespräch geht */
+const asked = ({ et, wish }: Ctx) => onlyAt(et, wish.onlyHosts);
+
 /**
  * Alle Startzeiten, die der Assistent anbieten darf, mit ihrer Art. Welche Regeln gelten, entscheidet damit immer
  * der Server und zwar im Moment der Abfrage. Der Assistent kann keine Zeit erfinden oder als regulär ausgeben.
@@ -217,9 +223,9 @@ async function openSlots(ctx: Ctx, from: Date, to: Date, { cached }: { cached: b
   // Ein Termin darf nach dem Ende des Zeitraums aufhören, aber nicht erst dann anfangen
   const until = new Date(to.getTime() + (ctx.et.durationMin - 1) * 60_000);
   const [regular, extended] = await Promise.all([
-    getSlotsForEventType(ctx.et, from, until, { cached }),
+    getSlotsForEventType(asked(ctx), from, until, { cached }),
     // Ohne aktivierte Verhandlung gibt es nur die regulären Zeiten
-    ctx.rules.enabled ? getSlotsForEventType(ctx.et, from, until, { cached, rules: ctx.rules }) : null,
+    ctx.rules.enabled ? getSlotsForEventType(asked(ctx), from, until, { cached, rules: ctx.rules }) : null,
   ]);
   return classifySlots(regular, extended ?? regular, ctx.rules, eventTimeZone(ctx.et));
 }
@@ -279,6 +285,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
             notes: "Per KI-Assistent vereinbart.",
           },
           {
+            ...ctx.wish,
             rules: ctx.rules.enabled ? ctx.rules : undefined,
             maxGuests: maxParticipants(ctx),
             answers: intakeActive(ctx.intake) ? storedAnswers(ctx.intake, ctx.answers, ctx.participants) : undefined,
@@ -319,7 +326,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const approvalToken = randomUUID();
       const { organization } = ctx.et;
       const answers = answerLines(storedAnswers(ctx.intake, ctx.answers, ctx.participants));
-      const mails = ctx.et.hosts
+      const mails = asked(ctx).hosts
         .filter((h) => h.user.email)
         .map(({ user }): NewJob => ({
           kind: "mail",
@@ -427,7 +434,7 @@ function questionLine(q: IntakeQuestion) {
 function systemPrompt(ctx: Ctx) {
   const { et, rules } = ctx;
   const { timeZone } = ctx.customer;
-  const hosts = et.hosts.map((h) => h.user.name).filter(Boolean).join(", ");
+  const hosts = asked(ctx).hosts.map((h) => h.user.name).filter(Boolean).join(", ");
   const intake = intakeActive(ctx.intake);
   const intakeBlock = intake
     ? [
@@ -541,6 +548,7 @@ async function runTurn(negotiationId: string, customerText: string, opts: { hidd
   const ctx: Ctx = {
     negotiationId,
     et,
+    wish: wishFor(et, neg.wishedHostId),
     rules,
     customer: { name: neg.customerName, email: neg.customerEmail, timeZone: neg.timeZone, language: neg.language, followUpAllowed: neg.followUpAllowed },
     proposals: [],

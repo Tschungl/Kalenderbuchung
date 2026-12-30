@@ -47,6 +47,7 @@ const EventTypeForm = z.object({
   maxPerWeek: optionalInt(1, 500),
   changeNoticeMin: int(0, 60 * 24 * 30),
   requiresConfirmation: checkbox,
+  hostChoice: checkbox,
   mode: z.enum(["SINGLE", "COLLECTIVE", "ROUND_ROBIN"]),
   locationType: z.enum(["GOOGLE_MEET", "MS_TEAMS", "ZOOM", "PHONE", "IN_PERSON", "CUSTOM_LINK"]),
   locationValue: z.string().trim().max(500).optional().transform((value) => value || null),
@@ -148,6 +149,8 @@ export function parseEventTypeForm(formData: FormData) {
     ...fields,
     ...places,
     requiresConfirmation: fields.requiresConfirmation && !group,
+    // Aussuchen lässt sich nur jemand, wenn sonst reihum eine Person dran ist
+    hostChoice: fields.hostChoice && !group && fields.mode === "ROUND_ROBIN",
     maxGuests: group ? Math.min(fields.maxGuests, places.seats - 1) : fields.maxGuests,
     moreDurations: chooseDuration && !group ? parseDurations(formData, fields.durationMin) : [],
     hours: parseHours(formData),

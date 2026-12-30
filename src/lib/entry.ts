@@ -17,7 +17,7 @@ import { isGroup } from "@/lib/seats";
 import { enterSeries } from "@/lib/series";
 import { MAX_SERIES } from "@/lib/seriesDates";
 import { canManage, mayEdit } from "@/lib/session";
-import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
+import { atAnyTime, loadEventTypeForTeam, loadEventTypeOf, onlyAt, withoutCustomerRules, type LoadedEventType } from "@/lib/slots";
 import { CustomerError, errorTexts } from "@/lib/texts/errors";
 import { chooseLanguage, readLanguage } from "@/lib/texts/voice";
 import { answersSchema, emailSchema, instantSchema, nameSchema } from "@/lib/validation";
@@ -74,7 +74,7 @@ function forHosts(et: LoadedEventType, allowed: string[], hostId?: string): Load
   if (!chosen.length) return null;
   // Ohne Einschränkung kommen auch Gruppentermine in Frage, die gerade jemand vertritt
   const sessionsOf = chosen.length < everyone(et).length ? chosen : undefined;
-  return { ...et, hosts: et.hosts.filter((h) => chosen.includes(h.userId)), sessionsOf };
+  return { ...onlyAt(et, chosen), sessionsOf };
 }
 
 /** Freie Zeiten zum Vorschlagen: die üblichen, aber ohne Vorlauf, Limits und Buchungszeitraum. null = nicht erlaubt */

@@ -89,7 +89,7 @@ export type Case = {
   options: Option[];
   /** Kennung der vorgeschlagenen Person oder leer */
   proposal: string;
-  /** Warum sich der Termin nicht übergeben lässt */
+  /** Was vor der Entscheidung zu wissen ist, z.B. warum sich der Termin nicht übergeben lässt */
   note?: string;
   /** Hier ist zuerst etwas anderes zu tun */
   first?: { text: string; label: string; href: string };
@@ -128,7 +128,7 @@ export async function casesDuring(organizationId: string, person: Person, days: 
     who: b.groupId ? `${seatsText(b.eventType.seats, taken.get(b.groupId) ?? 0)} Plätzen belegt` : ((b.attendees.find((a) => !a.isGuest) ?? b.attendees[0])?.name ?? "Ohne Namen"),
     options: options.get(b.id) ?? [],
     proposal: "",
-    note: hasOneHost(b) ? undefined : "Hier sind mehrere Gastgeber dabei. Eine Absage gilt für alle.",
+    note: !hasOneHost(b) ? "Hier sind mehrere Gastgeber dabei. Eine Absage gilt für alle." : b.hostWished ? "Der Kunde hat sich diese Person ausgesucht." : undefined,
     first: first(b) || undefined,
   }));
   const plan = propose(found);

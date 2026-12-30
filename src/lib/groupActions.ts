@@ -8,7 +8,7 @@ import { calendarBusyUntil, sharing, takenIn } from "@/lib/group";
 import { bookingPayload } from "@/lib/integrations/webhooks";
 import { enqueue, enqueueAndRun, runSoon, webhookJobs } from "@/lib/jobs";
 import { lock } from "@/lib/lock";
-import { atAnyTime, getSlotsForEventType, loadEventTypeById, occupancy, standIn, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { atAnyTime, eventTimeZone, getSlotsForEventType, loadEventTypeById, occupancy, standIn, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { CustomerError } from "@/lib/texts/errors";
 
 /** Was Gastgeber mit einem Gruppentermin als Ganzem tun: für alle absagen oder für alle verschieben. */
@@ -47,7 +47,7 @@ export async function typeForGroup(booking: BookingDetails): Promise<LoadedEvent
   const users = await db.user.findMany({ where: { id: { in: hostIds } }, include: { schedule: true } });
   const hosts = hostIds.flatMap((id) => users.find((u) => u.id === id) ?? []).map((u) => standIn(u, et.id));
   const durationMin = Math.round((booking.endTime.getTime() - booking.startTime.getTime()) / 60_000);
-  return { ...et, hosts, durationMin, moreDurations: [], seats: 1, mode: hosts.length > 1 ? "COLLECTIVE" : "SINGLE" };
+  return { ...et, timeZone: eventTimeZone(et), hosts, durationMin, moreDurations: [], seats: 1, mode: hosts.length > 1 ? "COLLECTIVE" : "SINGLE" };
 }
 
 /** Der ganze Gruppentermin als „wird gerade verschoben“ */

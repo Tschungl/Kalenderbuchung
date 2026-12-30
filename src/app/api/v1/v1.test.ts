@@ -21,7 +21,7 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     new Request(`http://x/api/v1/${path}`, { ...init, headers: { authorization: `Bearer ${key}`, "x-forwarded-for": "198.51.100.77" } });
 
   beforeAll(async () => {
-    f = await createFixture("rest");
+    f = await createFixture("rest", 2);
     const generated = generateApiKey();
     key = generated.key;
     await db.apiKey.create({ data: { organizationId: f.org.id, name: "Test", prefix: generated.prefix, hash: generated.hash } });
@@ -199,6 +199,34 @@ describe.skipIf(!hasDb)("REST-API", async () => {
     expect((await book(45)).status).toBe(400);
     expect((await (await book(60)).json()).data).toMatchObject({ start: at("09:00"), end: at("10:00") });
     expect((await search("10:00")).data).toEqual([]);
+  });
+
+  it("sucht und bucht bei einer bestimmten Person, wenn sonst reihum jemand dran ist", async () => {
+    const [anna, ben] = f.hosts.map((h) => h.id);
+    const [et, single] = [await f.eventType({ mode: "ROUND_ROBIN", hostChoice: true }), await f.eventType()];
+    const { data } = await (await types.GET(req("event-types"), undefined)).json();
+    expect(data.find((t: { id: string }) => t.id === et.id).hostChoice).toBe(true);
+    const at = (time: string) => inDays(27, time).toISOString();
+    const search = async (eventTypeId: string, hostId?: string) => {
+      const query = new URLSearchParams({ eventTypeId, from: at("09:00"), to: at("09:30"), ...(hostId && { hostId }) });
+      const res = await slots.GET(req(`slots?${query}`), undefined);
+      return { status: res.status, ...(await res.json()) };
+    };
+    const book = async (eventTypeId: string, hostId?: string) => {
+      const res = await list.POST(req("bookings", { method: "POST", body: JSON.stringify({ eventTypeId, hostId, start: at("09:00"), name: "Kim", email: "kim@example.com" }) }), undefined);
+      return { status: res.status, ...(await res.json()) };
+    };
+    expect(await book(et.id, ben)).toMatchObject({ status: 201, data: { hostId: ben, hostWished: true } });
+    expect((await search(et.id, ben)).data).toEqual([]);
+    expect((await search(et.id, anna)).data).toHaveLength(1);
+    expect((await search(et.id)).data).toHaveLength(1);
+    expect(await book(et.id, ben)).toMatchObject({ status: 409 });
+    expect(await book(et.id)).toMatchObject({ status: 201, data: { hostId: anna, hostWished: false } });
+    // Wo eine Person feststeht oder sie nicht dazugehört, gibt es nichts zu wählen
+    for (const [type, host] of [[single.id, anna], [et.id, "fremd"]]) {
+      expect(await search(type, host)).toMatchObject({ status: 400, error: expect.stringContaining("hostId") });
+      expect(await book(type, host)).toMatchObject({ status: 400, error: expect.stringContaining("hostId") });
+    }
   });
 
   it("zeigt gelöschte Meeting-Typen nicht mehr", async () => {

@@ -54,6 +54,12 @@ describe("Gruppen", () => {
     expect(error({ kind: "group" })).toContain("zwischen 2 und 500 Plätze");
   });
 
+  it("lassen niemanden die Person aussuchen, das geht nur reihum im Team", () => {
+    const team = { hostChoice: "on", mode: "ROUND_ROBIN", hostIds: ["u1", "u2"] };
+    expect(parse(team).hostChoice).toBe(true);
+    expect([{ ...team, ...group }, { ...team, mode: "COLLECTIVE" }, { ...team, mode: "SINGLE" }, { mode: "ROUND_ROBIN" }].map((form) => parse(form).hostChoice)).toEqual([false, false, false, false]);
+  });
+
   it("kennen weder Bestätigung noch wählbare Dauer noch den Assistenten", () => {
     const wishes = { requiresConfirmation: "on", chooseDuration: "on", moreDurations: ["60"], neg_enabled: "on", neg_instructions: "Nur vormittags", intake_mode: "chat" };
     expect(parse(wishes)).toMatchObject({ requiresConfirmation: true, moreDurations: [60], negotiation: { enabled: true }, intake: { mode: "chat" } });

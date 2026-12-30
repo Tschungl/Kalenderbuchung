@@ -17,6 +17,7 @@ export const SlotsQuery = z.object({
   from: dayOrInstantSchema.describe("Ab wann, als Tag oder Zeitpunkt"),
   to: dayOrInstantSchema.describe("Bis wann, höchstens sechs Wochen später"),
   durationMin: z.coerce.number().pipe(durationSchema).optional().describe("Eine andere wählbare Länge in Minuten, sonst die übliche"),
+  hostId: id.optional().describe("Nur Zeiten dieser Person, wenn sonst reihum jemand dran ist (`mode` ist `ROUND_ROBIN`)"),
 });
 
 export const BookingsQuery = z.object({
@@ -36,6 +37,7 @@ export const CreateBody = z.object({
   name: bookingFields.name.describe("Name des Kunden"),
   email: bookingFields.email.describe("An diese Adresse gehen Bestätigung und Erinnerungen"),
   durationMin: durationSchema.optional().describe("Eine andere wählbare Länge in Minuten, sonst die übliche"),
+  hostId: id.optional().describe("Bei dieser Person, wenn sonst reihum jemand dran ist (`mode` ist `ROUND_ROBIN`)"),
   timeZone: bookingFields.timeZone.describe("Zeitzone des Kunden, in ihr stehen die Zeiten in seinen Mails"),
   language: z.enum(["de", "en"]).optional().describe("Sprache der Mails an den Kunden, sonst die des Meeting-Typs"),
   notes: bookingFields.notes.describe("Nachricht an den Gastgeber"),
@@ -69,6 +71,7 @@ export const EventTypeShape = z.object({
   active: z.boolean().describe("Lässt sich gerade buchen"),
   listed: z.boolean().describe("Steht auf der Übersicht der Buchungsseite"),
   requiresConfirmation: z.boolean().describe("Buchungen sind zuerst Anfragen, die jemand bestätigen muss"),
+  hostChoice: z.boolean().describe("Kunden suchen sich auf der Buchungsseite aus, bei wem der Termin ist"),
   seats: z.int().describe("Plätze pro Termin. Ab zwei ist es ein Gruppentermin, den mehrere Kunden buchen"),
   language: z.enum(["de", "en"]).nullable().describe("`null` = wie im Browser des Kunden"),
   questions: z
@@ -106,6 +109,7 @@ export const BookingShape = z.object({
   id: z.string(),
   eventTypeId: z.string(),
   hostId: z.string().describe("Wer den Termin hat"),
+  hostWished: z.boolean().describe("Der Kunde hat sich diese Person ausgesucht"),
   start: instant("Beginn"),
   end: instant("Ende"),
   status: z.enum(["CONFIRMED", "PENDING", "CANCELLED", "DECLINED"]).describe("`PENDING` ist eine Anfrage, die noch jemand bestätigen muss, `DECLINED` eine ohne Zusage"),

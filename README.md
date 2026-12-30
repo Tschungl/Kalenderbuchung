@@ -245,7 +245,7 @@ Die Höhe passt sich automatisch an. Ein Popup statt der eingebetteten Ansicht g
 
 Sind Name und E-Mail schon bekannt, stehen sie auf Wunsch gleich im Formular: in Links mit `…/firma/beratung?name=Kim%20Muster&email=kim@firma.de`, bei der Einbettung mit `data-kalender-name` und `data-kalender-email`.
 
-Können Kunden die Dauer wählen, stellt `?duration=60` oder `data-kalender-duration="60"` sie schon ein.
+Können Kunden die Dauer wählen, stellt `?duration=60` oder `data-kalender-duration="60"` sie schon ein. Können sie sich aussuchen, bei wem der Termin ist, geht das genauso mit der Person: `?host=anna-sommer` oder `data-kalender-host="anna-sommer"`. Fertige Links für alle im Team stehen beim Meeting-Typ unter „Gastgeber“.
 
 Für die englische Fassung einer Webseite gibt es `?lang=en` und `data-kalender-lang="en"` (oder `de`). Das geht vor allen Einstellungen, und auch die Mails kommen dann in dieser Sprache.
 
@@ -270,6 +270,7 @@ Webhooks sind mit HMAC-SHA256 unterschrieben (`X-Kalender-Signature`), Code zum 
 | `src/lib/availability.ts` | Verfügbarkeits-Engine (reine Funktionen) |
 | `src/lib/slots.ts` | Lädt Arbeitszeiten und Belegt-Zeiten, berechnet Slots |
 | `src/lib/bookable.ts` | Wählbare Längen, eigene Zeiten und fester Zeitraum eines Meeting-Typs |
+| `src/lib/wish.ts` | Kunden suchen sich aus, bei wem der Termin ist |
 | `src/lib/eventTypeForm.ts` | Prüft das Formular eines Meeting-Typs |
 | `src/lib/busyCache.ts` | Belegt-Zeiten kurz zwischenspeichern (nur für die Anzeige, 30 Sekunden frisch, höchstens 3 Minuten alt) |
 | `src/lib/jobs.ts` | Nacharbeiten: Mails, Webhooks, Aufräumen im Kalender, mit Wiederholung |

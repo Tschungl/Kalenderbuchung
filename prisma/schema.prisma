@@ -255,6 +255,8 @@ model EventType {
   // Sprache für Kunden, null = wie in der Organisation
   language        Language?
   mode            SchedulingMode  @default(SINGLE)
+  // Reihum im Team: Kunden können sich aussuchen, bei wem der Termin ist (siehe src/lib/wish.ts)
+  hostChoice      Boolean         @default(false)
   locationType    LocationType    @default(GOOGLE_MEET)
   locationValue   String?
   maxGuests       Int             @default(0)
@@ -325,6 +327,8 @@ model Booking {
   // Hauptgastgeber (bei Kollektiv: Organisator des Google-Events)
   hostId         String
   host           User          @relation("BookingHost", fields: [hostId], references: [id])
+  // Der Kunde hat sich diese Person ausgesucht. Auch beim Verschieben bleibt der Termin dann bei ihr
+  hostWished     Boolean       @default(false)
   // Weitere Gastgeber, die bei einem Kollektiv-Termin dabei sind
   coHostIds      String[]      @default([])
   // Wer aus dem Team den Termin für den Kunden eingetragen hat. Leer = der Kunde hat selbst gebucht
@@ -487,6 +491,8 @@ model Negotiation {
   participants   Json              @default("[]")
   // Vom Kunden vorab gewählte Zeit (bei Vorabfragen)
   preferredStart DateTime?
+  // Vom Kunden ausgesuchter Gastgeber, null = egal
+  wishedHostId   String?
   // Vom Kunden gewählte Länge, null = die übliche des Meeting-Typs
   durationMin    Int?
   // Der Kunde hat angekreuzt, dass er nach dem Termin eine Nachricht bekommen darf

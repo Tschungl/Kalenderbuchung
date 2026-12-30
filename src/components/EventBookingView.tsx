@@ -8,17 +8,21 @@ import { negotiationAvailable } from "@/lib/negotiation/agent";
 import { parseRules } from "@/lib/negotiation/rules";
 import { isGroup } from "@/lib/seats";
 import { eventTimeZone, initialStartTimes, type LoadedEventType, type MovedBooking } from "@/lib/slots";
+import { hostFrom, hostOptions } from "@/lib/wish";
 
 /** Inhalt einer Meeting-Typ-Seite; genutzt von Buchungsseite, Einbettung und Verschieben. */
 export function EventBookingView({
   et,
   embed,
   homeHref,
+  wished,
   reschedule,
 }: {
   et: NonNullable<LoadedEventType>;
   embed?: boolean;
   homeHref?: string;
+  /** Vorausgewählte Person, z.B. aus der Adresse (siehe `hostFrom`). Zählt nur, wenn Kunden wählen können. */
+  wished?: string | string[];
   /** timeZone = Zeitzone der Person, die gebucht hat; asRequest = ein Gastgeber muss der neuen Zeit zustimmen */
   reschedule?: RescheduleInfo & { moved: MovedBooking; timeZone: string; asRequest: boolean };
 }) {
@@ -29,6 +33,7 @@ export function EventBookingView({
   const typeZone = eventTimeZone(et);
   const period = periodOf(et, typeZone);
   const open = !period || period.until > now;
+  const hosts = hostOptions(et);
   return (
     <BookingCard
       org={{ slug: org.slug, name: org.name, logoUrl: org.logoUrl, privacyUrl: org.privacyUrl, href: reschedule ? undefined : (homeHref ?? `/${org.slug}`) }}
@@ -45,6 +50,9 @@ export function EventBookingView({
         locationType: et.locationType,
         place: publicPlace(et),
         hostNames: et.hosts.map((h) => h.user.name ?? "").filter(Boolean),
+        oneHost: et.mode === "ROUND_ROBIN",
+        hosts,
+        host: hostFrom(hosts, [wished].flat()[0]),
       }}
       initial={initialStartTimes(et, reschedule?.moved)}
       // Die meisten Besucher haben dieselbe Zeitzone wie der Gastgeber; bei allen anderen stellt der Browser gleich um

@@ -31,5 +31,5 @@ export async function generateMetadata(props: Props) {
 /** Meeting-Typ unter eigener Domain (Umschreibung durch src/proxy.ts). */
 export default async function DomainEventPage(props: Props) {
   const { et, visitor } = await load(props);
-  return <EventPage et={et} visitor={visitor} homePath="/" />;
+  return <EventPage et={et} visitor={visitor} homePath="/" wished={(await props.searchParams).host} />;
 }
