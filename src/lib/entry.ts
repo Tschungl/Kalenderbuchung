@@ -33,6 +33,9 @@ type Team = { mode: SchedulingMode; hosts: { userId: string }[] };
 /** Alle, bei denen ein Termin dieser Art stattfinden kann */
 const everyone = ({ mode, hosts }: Team) => (mode === "SINGLE" ? hosts.slice(0, 1) : hosts).map((h) => h.userId);
 
+/** Nimmt diese Person solche Termine an? */
+export const offeredBy = (et: Team, userId: string) => everyone(et).includes(userId);
+
 /** Für wen darf jemand eintragen? Inhaber und Admins für alle, die den Meeting-Typ anbieten, sonst nur, wer selbst dazugehört. */
 export function hostsFor(et: Team, userId: string, role: string): string[] {
   const { mode } = et;

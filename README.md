@@ -29,6 +29,8 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
 - **Selbst eintragen:** Ruft ein Kunde an oder kommt vorbei, trägt das Team den Termin in wenigen Sekunden ein, auch ohne E-Mail-Adresse und zu jeder freien Uhrzeit. Vorlauf, Limits und Buchungszeitraum gelten nur für Kunden. Genauso lässt sich ein Termin verschieben.
 - **Im Team übergeben:** Ist jemand krank, übernimmt eine andere Person den Termin. Die App zeigt, wer zu dieser Zeit frei ist, trägt ihn dort in den Kalender ein und schreibt dem Kunden, wer jetzt für ihn da ist. Zeit und Link des Kunden bleiben gleich.
+- **Urlaub und Krankheit:** Alle Termine einer Person in einem Zeitraum auf einmal regeln. Die App schlägt zu jedem Termin eine freie Vertretung vor, die Vorschläge lassen sich einzeln ändern, und was niemand übernehmen kann, wird mit einer Nachricht abgesagt. Neue Buchungen sind in dieser Zeit gesperrt. Mitglieder regeln das für sich, Inhaber und Admins für alle.
+- **Wochenansicht:** Das ganze Team auf einen Blick oder eine Person als Stundenplan mit Arbeitszeiten, Feiertagen und belegten Zeiten aus ihrem Kalender. Ein Klick auf eine freie Stelle trägt dort einen Termin ein, ein Klick auf einen Termin öffnet seine Seite mit allen Angaben.
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
 - Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
 - **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
@@ -302,6 +304,8 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
 | `src/lib/entry.ts` | Termine, die das Team selbst einträgt oder verschiebt |
 | `src/lib/handover.ts` | Termine im Team übergeben |
+| `src/lib/absence.ts`, `src/lib/absencePlan.ts` | Urlaub und Krankheit: Zeitraum sperren, Vertretungen vorschlagen, alle Termine auf einmal regeln |
+| `src/lib/week.ts`, `src/lib/weekLayout.ts` | Wochenansicht: Termine laden und im Stundenplan anordnen |
 | `src/lib/group.ts`, `src/lib/groupActions.ts`, `src/lib/seats.ts` | Gruppentermine: wer zusammengehört, freie Plätze, für alle absagen und verschieben |
 | `src/lib/appointments.ts` | Termine für Listen, ein Gruppentermin steht nur einmal da |
 | `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |

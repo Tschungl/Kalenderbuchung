@@ -131,7 +131,8 @@ test.describe("Adresse ohne Seite", () => {
   });
 });
 
-const DASHBOARD = ["", "/bookings", "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
+const DAY = inDays(3, "10:00").toISOString().slice(0, 10);
+const DASHBOARD = ["", "/bookings", `/bookings?zeit=woche&ab=${DAY}`, `/bookings?zeit=woche&ab=${DAY}&host=ich`, "/bookings/…", `/abwesenheit?von=${DAY}&bis=2027-03-31`, "/bookings/neu", "/bookings/…/uebergeben", "/bookings/…/verschieben", "/bookings/gruppe/…", "/kunden", "/kunden/…", "/availability", "/verhandlungen", "/konto", "/statistik", "/team", "/gestaltung", "/integrationen", "/settings", "/event-types/new", "/event-types/…", "/event-types/…?gruppe"];
 
 for (const colorScheme of ["light", "dark"] as const) {
   // Der Dunkelmodus ändert nur die Farben
@@ -144,8 +145,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         const { type, booking, course, groupId } = await fill(world);
         await world.signIn(page);
         const customer = await db.attendee.findFirstOrThrow({ where: { email: world.address("erika") } });
+        const own = world.hosts[0].id;
+        await db.schedule.update({ where: { userId: own }, data: { overrides: [{ date: DAY, intervals: [] }] } });
         const id = path.startsWith("/kunden") ? customer.id : path.includes("/gruppe/") ? groupId : path.startsWith("/bookings") ? booking.id : path.endsWith("?gruppe") ? course.id : type.id;
-        await page.goto(`/dashboard${path.replace("…", id)}`);
+        await page.goto(`/dashboard${path.replace("…", id).replace("host=ich", `host=${own}`)}`);
+        if (path.startsWith("/abwesenheit")) await expect(page.getByRole("combobox", { name: /Was soll passieren/ }).first()).toBeVisible();
         if (path.includes("/gruppe/")) await page.getByText("Eine Absage").click();
         if (path.endsWith("/uebergeben")) await expect(page.getByRole("radio").first()).toBeVisible();
         if (path.endsWith("/neu") || path.endsWith("/verschieben")) await page.locator(".slot-btn").first().waitFor();

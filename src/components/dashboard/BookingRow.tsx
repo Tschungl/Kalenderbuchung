@@ -3,7 +3,7 @@ import { RequestAnswer } from "@/components/RequestAnswer";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { appUrl } from "@/lib/appUrl";
-import { statusLabel } from "@/lib/bookingStatus";
+import { bookingPath, statusLabel } from "@/lib/bookingStatus";
 import { formatDay } from "@/lib/calendarGrid";
 import { nowMs } from "@/lib/clock";
 import { groupPath } from "@/lib/group";
@@ -134,24 +134,90 @@ const JoinVideo = ({ booking: { startTime, meetingUrl }, now }: { booking: { sta
     </a>
   ) : null;
 
-/** Die Buchung eines Kunden, auch wenn sie zu einem Gruppentermin gehört */
-function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGroup, loneHost }: RowProps) {
+/** Was sich aus einer Buchung für ihre Anzeige ergibt. `editable`: Die angemeldete Person darf sie ändern. */
+export function readBooking(b: RowBooking, { timeZone, editable }: { timeZone: string; editable?: boolean }) {
   const customer = b.attendees.find((a) => !a.isGuest) ?? b.attendees[0];
-  const guests = b.attendees.filter((a) => a.isGuest);
-  const answers = answersBesides(customer?.phone, readAnswers(b.intakeAnswers));
   const pending = b.status === "PENDING";
   // Abgesagt, abgelehnt oder zurückgezogen
   const over = !pending && b.status !== "CONFIRMED";
   const now = nowMs();
   const upcoming = !over && b.endTime.getTime() > now;
   const begun = b.startTime.getTime() <= now;
-  const changeable = editable && !begun;
-  const missable = editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt;
   const name = customer?.name ?? (b.anonymizedAt ? "Kundendaten gelöscht" : "Ohne Teilnehmer");
-  const label = `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`;
-  const gone = upcoming && b.calendarGoneAt !== null;
-  const customerPath = customer && `/dashboard/kunden/${customer.id}`;
-  // In der Teilnehmerliste steht das Wichtigste schon in der Zeile
+  return {
+    now,
+    customer,
+    name,
+    guests: b.attendees.filter((a) => a.isGuest),
+    answers: answersBesides(customer?.phone, readAnswers(b.intakeAnswers)),
+    pending,
+    over,
+    upcoming,
+    changeable: !!editable && !begun,
+    /** Lässt sich als nicht erschienen vermerken */
+    missable: !!editable && begun && b.status === "CONFIRMED" && !b.anonymizedAt,
+    gone: upcoming && b.calendarGoneAt !== null,
+    label: `${b.eventType.title} mit ${name} am ${formatDateTime(b.startTime, timeZone)}`,
+    customerPath: customer && `/dashboard/kunden/${customer.id}`,
+  };
+}
+type ReadBooking = ReturnType<typeof readBooking>;
+
+/** Wie es um den Termin steht, wenn er nicht einfach gebucht ist */
+export function StatusBadges({ booking: b, info: { pending, gone } }: { booking: RowBooking; info: ReadBooking }) {
+  return (
+    <>
+      {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
+      {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
+    </>
+  );
+}
+
+/** Alles, was über den Kunden und sein Anliegen bekannt ist. In einer Teilnehmerliste steht das Wichtigste schon in der Zeile. */
+export function CustomerFacts({ booking: b, info: { customer, guests, answers, over }, inList }: { booking: RowBooking; info: ReadBooking; inList?: boolean }) {
+  return (
+    <>
+      {customer?.email && !inList && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
+      {customer?.phone && !inList && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
+      {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
+      {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
+      {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
+      {b.language !== "DE" && <Detail label="Sprache">{LANGUAGES[b.language]}</Detail>}
+      {b.enteredBy && <Detail label="Eingetragen von">{b.enteredBy.name ?? b.enteredBy.email}</Detail>}
+      {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
+    </>
+  );
+}
+
+/** Beitreten und das Menü mit allem, was sich mit der Buchung tun lässt */
+export function BookingActions({ booking: b, info, editable, oneGroup, loneHost }: { booking: RowBooking; info: ReadBooking } & Pick<RowOptions, "editable" | "oneGroup" | "loneHost">) {
+  const { customer, upcoming, missable, changeable, pending, now, label } = info;
+  if (!upcoming && !missable) return null;
+  return (
+    <div className="flex items-center gap-1">
+      {upcoming && !oneGroup && <JoinVideo booking={b} now={now} />}
+      <BookingMenu
+        id={b.id}
+        label={label}
+        email={customer?.email}
+        phone={customer?.phone}
+        scope={b.groupId ? "seat" : undefined}
+        nextUrl={editable && customer ? `/dashboard/bookings/neu?kunde=${customer.id}` : undefined}
+        meetingUrl={upcoming && !oneGroup ? b.meetingUrl : undefined}
+        moveUrl={changeable && !pending ? `${bookingPath(b.id)}/verschieben` : undefined}
+        // Mit E-Mail-Adresse hat der Kunde den Link schon bekommen
+        manageUrl={changeable && customer && !customer.email ? `${appUrl()}/booking/${b.manageToken}` : undefined}
+        handoverUrl={!b.groupId && b.hostId !== loneHost && hasOneHost(b) ? `${bookingPath(b.id)}/uebergeben` : undefined}
+        missed={missable ? b.noShowAt !== null : undefined}
+      />
+    </div>
+  );
+}
+
+/** Die Buchung eines Kunden, auch wenn sie zu einem Gruppentermin gehört */
+function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGroup, loneHost }: RowProps) {
+  const info = readBooking(b, { timeZone, editable });
+  const { customer, name, guests, answers, pending, over, changeable, gone, label, customerPath } = info;
   const told = !!(b.notes || answers.length || b.language !== "DE" || b.enteredBy || (over && b.cancelReason));
   return (
     <div className="flex items-start gap-3 px-5 py-4">
@@ -159,9 +225,10 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
         {!oneGroup && <Times booking={b} timeZone={timeZone} over={over} />}
         <div className="min-w-0 flex-1">
           <p className={`[overflow-wrap:anywhere] ${customer ? "font-semibold" : ""} ${over || !customer ? "text-muted" : ""}`}>
-            {oneCustomer ? b.eventType.title : oneGroup && customerPath ? <WarmLink href={customerPath} className="hover:underline">{name}</WarmLink> : name}
-            {(b.status !== "CONFIRMED" || b.noShowAt) && <span className={`badge ml-2 ${pending ? "bg-warn-wash text-warn" : "bg-bad-wash text-bad"}`}>{statusLabel(b)}</span>}
-            {gone && <span className="badge ml-2 bg-warn-wash text-warn">im Kalender gelöscht</span>}
+            {oneGroup && customerPath ? <WarmLink href={customerPath} className="hover:underline">{name}</WarmLink>
+              : b.groupId ? (oneCustomer ? b.eventType.title : name)
+              : <WarmLink href={bookingPath(b.id)} className="hover:underline">{oneCustomer ? b.eventType.title : name}</WarmLink>}
+            <StatusBadges booking={b} info={info} />
           </p>
           {oneGroup ? (
             <p className="flex flex-wrap gap-x-4 text-sm text-muted [overflow-wrap:anywhere]">
@@ -183,14 +250,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
               <summary className="w-fit font-medium text-soft">Details</summary>
               <dl className="mt-2 space-y-2 border-l-2 border-line pl-3 [overflow-wrap:anywhere]">
                 {oneCustomer && <Detail label="Termin für">{customer.name}</Detail>}
-                {customer.email && !oneGroup && <Detail label="E-Mail"><a className="link" href={`mailto:${customer.email}`}>{customer.email}</a></Detail>}
-                {customer.phone && !oneGroup && <Detail label="Telefon"><a className="link" href={phoneLink(customer.phone)}>{customer.phone}</a></Detail>}
-                {guests.length > 0 && <Detail label="Gäste">{guests.map((g) => (g.name === g.email ? g.email : `${g.name} (${g.email})`)).join(", ")}</Detail>}
-                {b.notes && <Detail label="Anliegen"><span className="whitespace-pre-line">{b.notes}</span></Detail>}
-                {answers.map((a, i) => <Detail key={i} label={a.question}>{a.answer}</Detail>)}
-                {b.language !== "DE" && <Detail label="Sprache">{LANGUAGES[b.language]}</Detail>}
-                {b.enteredBy && <Detail label="Eingetragen von">{b.enteredBy.name ?? b.enteredBy.email}</Detail>}
-                {over && b.cancelReason && <Detail label={b.status === "DECLINED" ? "Grund" : "Grund der Absage"}>{b.cancelReason}</Detail>}
+                <CustomerFacts booking={b} info={info} inList={oneGroup} />
                 {b.groupId && !oneGroup && <div><WarmLink href={groupPath(b.groupId)} className="link">Alle Teilnehmer dieses Gruppentermins</WarmLink></div>}
                 {!oneCustomer && !oneGroup && <div><WarmLink href={customerPath!} className="link">Alle Termine mit {customer.name}</WarmLink></div>}
               </dl>
@@ -204,25 +264,7 @@ function SingleRow({ booking: b, timeZone, details, editable, oneCustomer, oneGr
           )}
         </div>
       </div>
-      {(upcoming || missable) && (
-        <div className="flex items-center gap-1">
-          {upcoming && !oneGroup && <JoinVideo booking={b} now={now} />}
-          <BookingMenu
-            id={b.id}
-            label={label}
-            email={customer?.email}
-            phone={customer?.phone}
-            scope={b.groupId ? "seat" : undefined}
-            nextUrl={editable && customer ? `/dashboard/bookings/neu?kunde=${customer.id}` : undefined}
-            meetingUrl={upcoming && !oneGroup ? b.meetingUrl : undefined}
-            moveUrl={changeable && !pending ? `/dashboard/bookings/${b.id}/verschieben` : undefined}
-            // Mit E-Mail-Adresse hat der Kunde den Link schon bekommen
-            manageUrl={changeable && customer && !customer.email ? `${appUrl()}/booking/${b.manageToken}` : undefined}
-            handoverUrl={!b.groupId && b.hostId !== loneHost && hasOneHost(b) ? `/dashboard/bookings/${b.id}/uebergeben` : undefined}
-            missed={missable ? b.noShowAt !== null : undefined}
-          />
-        </div>
-      )}
+      <BookingActions booking={b} info={info} editable={editable} oneGroup={oneGroup} loneHost={loneHost} />
     </div>
   );
 }
@@ -241,7 +283,7 @@ export function BookingDays({ bookings, timeZone, onlyHost, ...options }: { book
   ));
 }
 
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+export function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
       <dt className="text-xs text-muted">{label}</dt>

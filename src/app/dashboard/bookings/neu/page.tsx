@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
 import { durationsOf } from "@/lib/bookable";
 import { nowMs } from "@/lib/clock";
-import { ANYONE, asksLanguage, enterableTypes, findContact, hostsFor, suggestedTimes } from "@/lib/entry";
+import { ANYONE, asksLanguage, enterableTypes, findContact, hostsFor, offeredBy, suggestedTimes } from "@/lib/entry";
 import { askedQuestions } from "@/lib/intake";
 import { instantSchema } from "@/lib/validation";
 import { storable } from "@/lib/security/input";
@@ -22,15 +22,16 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
   const { org, user, membership } = ctx;
   const { typ, bei, kunde, start } = await searchParams;
   const [types, contact] = await Promise.all([enterableTypes(org.id, user.id, membership.role), first(kunde) ? findContact(accessOf(ctx), first(kunde)) : null]);
-  // Wer schon da war, kommt meistens für dasselbe
-  const chosen = [first(typ), contact?.booking.eventType.slug].flatMap((slug) => types.find((t) => t.slug === slug) ?? [])[0] ?? types[0];
+  // Wer schon da war, kommt meistens für dasselbe. Aus dem Stundenplan einer Person heraus geht es um etwas, das sie anbietet.
+  const chosen = [first(typ), contact?.booking.eventType.slug].flatMap((slug) => types.find((t) => t.slug === slug) ?? [])[0] ?? types.find((t) => offeredBy(t, first(bei))) ?? types[0];
   const et = chosen && (await loadEventTypeForTeam(org.id, chosen.slug));
   const allowed = et ? hostsFor(et, user.id, membership.role) : [];
   const hosts = et?.mode === "ROUND_ROBIN" && allowed.length > 1 ? et.hosts : [];
   const host = hosts.find((h) => h.userId === first(bei))?.userId;
   const times = et && suggestedTimes(et, allowed, host);
   const now = nowMs();
-  const picked = instantSchema.safeParse(first(start)).data?.getTime();
+  const wanted = instantSchema.safeParse(first(start)).data;
+  const picked = wanted && wanted.getTime() > now ? wanted : undefined;
   return (
     <div className="space-y-8">
       <div>
@@ -45,6 +46,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
         <EntryForm
           types={types.map((t) => ({ slug: t.slug, title: t.active ? t.title : `${t.title} (pausiert)` }))}
           choice={{ typ: et.slug, bei: host ?? "" }}
+          start={picked?.toISOString()}
           hosts={hosts.map(({ userId, user: { name, email } }) => ({ id: userId, name: userId === user.id ? `${name ?? email} (du)` : (name ?? email ?? "Ohne Namen") }))}
           withWhom={withWhom(times.hosts.map((h) => h.user), user.id, et.mode === "ROUND_ROBIN")}
           contact={contact ? { id: first(kunde), name: contact.name, email: contact.email, phone: contact.phone } : undefined}
@@ -57,7 +59,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
             durations={durationsOf(et)}
             durationMin={et.durationMin}
             initial={initialStartTimes(times)}
-            picked={picked && picked > now ? picked : undefined}
+            picked={picked?.getTime()}
             rendered={{ now, timeZone: user.timeZone }}
           />
         </EntryForm>

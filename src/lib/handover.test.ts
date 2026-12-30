@@ -107,15 +107,19 @@ describe.skipIf(!hasDb)("Termin im Team übergeben", async () => {
   it("zeigt, wer Zeit hat, und zuerst die üblichen Gastgeber", async () => {
     const booking = await book();
     await db.eventTypeHost.create({ data: { eventTypeId: booking.eventTypeId, userId: dana.id } });
-    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note])).toEqual([["Dana", true, "Hat Zeit"], ["Ben", true, "Hat Zeit"], ["Cem", true, "Hat Zeit"]]);
+    expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note])).toEqual([
+      ["Dana", true, "Hat Zeit"],
+      ["Ben", true, "Hat Zeit, macht solche Termine sonst nicht"],
+      ["Cem", true, "Hat Zeit, macht solche Termine sonst nicht"],
+    ]);
 
     // Ein Termin direkt danach stört nicht. Den eigenen Kalender-Eintrag dieses Termins gibt es bei Eingeladenen auch.
     calendars.set(ben.id, [half(inDays(3, "10:30"))]);
     await db.schedule.update({ where: { userId: cem.id }, data: { weekly: {} } });
     calendars.set(dana.id, [half(inDays(3, "10:15"))]);
     expect((await candidatesFor(booking)).map((c) => [c.name, c.able, c.note])).toEqual([
-      ["Ben", true, "Hat Zeit"],
-      ["Cem", true, "Hat Zeit, aber außerhalb der eigenen Verfügbarkeit"],
+      ["Ben", true, "Hat Zeit, macht solche Termine sonst nicht"],
+      ["Cem", true, "Hat Zeit, aber außerhalb der eigenen Verfügbarkeit, macht solche Termine sonst nicht"],
       ["Dana", false, "Hat zu dieser Zeit schon etwas vor"],
     ]);
     const { ALWAYS } = await import("@/test/fixtures");

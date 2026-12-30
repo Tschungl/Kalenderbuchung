@@ -5,12 +5,14 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { absencePath } from "@/lib/absencePlan";
 import { findAppointment, type BookingDetails } from "@/lib/bookingEffects";
 import { groupPath } from "@/lib/group";
 import { candidatesFor, obstacleFor } from "@/lib/handover";
 import { formatDateTime } from "@/lib/mail";
 import { canManage, mayEdit, requireMember } from "@/lib/session";
 import { storable } from "@/lib/security/input";
+import { dayInZone } from "@/lib/zone";
 import { handOverBooking } from "../../../actions";
 
 export const metadata = { title: "Termin übergeben" };
@@ -24,6 +26,7 @@ export default async function HandoverPage({ params }: { params: Promise<{ id: s
   if (groupId && !whole) redirect(`/dashboard/bookings/${groupId}/uebergeben`);
   const obstacle = await obstacleFor(booking);
   const customer = (booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0])?.name ?? "Der Kunde";
+  const day = dayInZone(booking.startTime.getTime(), user.timeZone);
   return (
     <div className="max-w-2xl space-y-6">
       <div>
@@ -49,6 +52,11 @@ export default async function HandoverPage({ params }: { params: Promise<{ id: s
           </Suspense>
         )}
       </div>
+      {!obstacle && booking.hostId !== loneHost && (
+        <p className="text-sm text-soft">
+          {booking.hostId === user.id ? "Bist du den ganzen Tag nicht da" : `Ist ${booking.host.name ?? booking.host.email} den ganzen Tag nicht da`}? <WarmLink href={absencePath(booking.hostId, { from: day, to: day })} className="link">Alle Termine auf einmal übergeben</WarmLink>
+        </p>
+      )}
     </div>
   );
 }

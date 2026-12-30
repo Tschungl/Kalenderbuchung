@@ -7,6 +7,8 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
+import { plannedAbsences } from "@/lib/absence";
+import { absencePath, periodText } from "@/lib/absencePlan";
 import { appointments } from "@/lib/appointments";
 import { bookingPageUrl } from "@/lib/appUrl";
 import { earliestStart } from "@/lib/availability";
@@ -43,7 +45,7 @@ export default async function OverviewPage() {
   const today = dayInZone(now.getTime(), user.timeZone);
   const access = { organizationId: org.id, onlyHost: user.id };
   const mine: Prisma.BookingWhereInput = { ...visibleBookings(access), status: "CONFIRMED" };
-  const [eventTypes, requests, gone, next, leftToday, failed, me] = await Promise.all([
+  const [eventTypes, requests, gone, next, leftToday, failed, me, absences] = await Promise.all([
     db.eventType.findMany({
       where: { organizationId: org.id, archivedAt: null },
       include: { hosts: { orderBy: { id: "asc" }, select: { user: { select: { name: true, email: true } } } } },
@@ -55,7 +57,9 @@ export default async function OverviewPage() {
     countAppointments({ ...mine, startTime: { gt: now, lt: new Date(instantInZone(addDays(today, 1), "00:00", user.timeZone)) } }),
     manager ? failedJobs(org.id) : [],
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: CONNECTION }),
+    plannedAbsences(org.id, user.id),
   ]);
+  const away = absences.find((a) => a.open > 0);
   const calendar = connectionOf(me).state;
   const rows = { timeZone: user.timeZone, loneHost };
   const following = next.find((b) => b.startTime > now);
@@ -94,6 +98,16 @@ export default async function OverviewPage() {
             <p className="mt-1 text-sm">Bis das behoben ist, zeigt die Buchungsseite keine freien Zeiten mit dir.</p>
           </div>
           <Link href="/dashboard/availability#kalender" className="btn">Kalender prüfen</Link>
+        </div>
+      )}
+
+      {away && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-warn-wash p-5">
+          <div className="min-w-56 flex-1">
+            <h2 className="section-title">Du bist {periodText(away.days)} nicht da</h2>
+            <p className="mt-1 text-sm">In dieser Zeit {away.open === 1 ? "steht noch ein Termin" : `stehen noch ${away.open} Termine`} mit dir an.</p>
+          </div>
+          <WarmLink href={absencePath(user.id, away.days)} className="btn">Übergeben oder absagen</WarmLink>
         </div>
       )}
 

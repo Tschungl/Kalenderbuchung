@@ -1,10 +1,12 @@
 import type { Prisma } from "@prisma/client";
-import { fitsSchedule, type Interval } from "@/lib/availability";
+import type { Option } from "@/lib/absencePlan";
+import { fitsSchedule, mergeSpans, type Interval } from "@/lib/availability";
 import { bookingsSharing, cleanupJobs, enterInCalendar, giveBackTurn, mailJobsForAll, reassignedEvent, seatsJob, takeTurn, type BookingDetails } from "@/lib/bookingEffects";
 import type { Actor } from "@/lib/bookingMails";
-import { forgetBusy } from "@/lib/busyCache";
+import { forgetBusy, getBusyCached } from "@/lib/busyCache";
 import { getBusy } from "@/lib/calendar";
 import { connectionOf, providerOf, targetOf } from "@/lib/calendarAccounts";
+import { addMonths } from "@/lib/calendarGrid";
 import { missingForVideo } from "@/lib/conference";
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/formAction";
@@ -25,9 +27,9 @@ const AT_ONCE = 20;
 const MIN_MS = 60_000;
 
 /** Alle aus dem Team außer der Person, die den Termin jetzt hat, auf Wunsch nur eine bestimmte */
-const colleagues = (booking: BookingDetails, only?: string) =>
+const colleagues = ({ hostId, organizationId }: { hostId: string; organizationId: string }, only?: string) =>
   db.user.findMany({
-    where: { AND: [{ id: { not: booking.hostId } }, only === undefined ? {} : { id: only }], memberships: { some: { organizationId: booking.organizationId } } },
+    where: { AND: [{ id: { not: hostId } }, only === undefined ? {} : { id: only }], memberships: { some: { organizationId } } },
     include: { schedule: true, accounts: true, zoom: { select: { id: true } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
@@ -45,10 +47,22 @@ const unable = (note: string): Fit => ({ rank: 3, able: false, note });
 const overlaps = (a: Interval) => (b: Interval) => b.start < a.end && b.end > a.start;
 
 /**
- * Prüft für jede dieser Personen, ob sie zur Zeit des Termins kann. Die Kalender werden frisch abgefragt.
- * Arbeitszeiten, Puffer und Tageslimit sind nur ein Hinweis: Wer übergibt, hat sich meist schon abgesprochen.
+ * Belegte Zeiten für viele Termine auf einmal: Jeder Kalender wird je Monat nur einmal abgefragt und darf ein paar Minuten
+ * alt sein. Das ist nur für die Anzeige gedacht, beim Übergeben wird immer frisch gefragt.
  */
-async function fits(booking: BookingDetails, people: Colleague[]): Promise<Map<string, Fit>> {
+const byMonth: typeof getBusy = async (userId, from, to, ignore) => {
+  const month = from.toISOString().slice(0, 7);
+  const busy = await getBusyCached(userId, new Date(`${month}-01T00:00:00Z`), new Date(`${addMonths(month, 1)}-01T00:00:00Z`));
+  // Ist die ganze Zeit des Termins belegt, kann es der Termin selbst sein, etwa in einem gemeinsamen Kalender. Dann genau nachsehen.
+  const covered = ignore && mergeSpans(busy.map((b) => [b.start.getTime(), b.end.getTime()])).some(([start, end]) => start <= ignore.start.getTime() && end >= ignore.end.getTime());
+  return covered ? getBusy(userId, from, to, ignore) : busy;
+};
+
+/**
+ * Prüft für jede dieser Personen, ob sie zur Zeit des Termins kann. Arbeitszeiten, Puffer und Tageslimit sind nur ein
+ * Hinweis: Wer übergibt, hat sich meist schon abgesprochen.
+ */
+async function fits(booking: BookingDetails, people: Colleague[], busyOf = getBusy): Promise<Map<string, Fit>> {
   const { startTime: start, endTime: end, eventType } = booking;
   const time = { start, end };
   const team = { ...eventType, organization: booking.organization, hosts: people.map((p) => standIn(p, eventType.id)) };
@@ -63,7 +77,7 @@ async function fits(booking: BookingDetails, people: Colleague[]): Promise<Map<s
     if (busy.some(overlaps(time))) return BUSY;
     let calendar: Interval[];
     try {
-      calendar = await getBusy(person.id, from, to, { ...time, eventId: booking.googleEventId, uid: booking.calendarUid });
+      calendar = await busyOf(person.id, from, to, { ...time, eventId: booking.googleEventId, uid: booking.calendarUid });
     } catch (err) {
       console.error(`[übergabe] Kalender-Abfrage für ${person.id} fehlgeschlagen`, err);
       return unable("Der Kalender ist gerade nicht lesbar");
@@ -76,21 +90,34 @@ async function fits(booking: BookingDetails, people: Colleague[]): Promise<Map<s
   return found;
 }
 
-export type Candidate = Omit<Fit, "rank"> & { id: string; name: string };
-
 /** Wer den Termin übernehmen könnte: zuerst, wer Zeit hat, und davon zuerst, wer solche Termine ohnehin annimmt */
-export async function candidatesFor(booking: BookingDetails): Promise<Candidate[]> {
+export const candidatesFor = async (booking: BookingDetails): Promise<Option[]> => (await rank([booking], getBusy)).get(booking.id)!;
+
+/** Wie candidatesFor für viele Termine derselben Person, nach der Kennung der Buchung */
+export const candidatesForAll = (bookings: BookingDetails[]) => rank(bookings, byMonth);
+
+async function rank(bookings: BookingDetails[], busyOf: typeof getBusy): Promise<Map<string, Option[]>> {
+  const ranked = new Map<string, Option[]>();
+  if (!bookings.length) return ranked;
   const [people, hosts] = await Promise.all([
-    colleagues(booking),
-    db.eventTypeHost.findMany({ where: { eventTypeId: booking.eventTypeId }, select: { userId: true } }),
+    colleagues(bookings[0]),
+    db.eventTypeHost.findMany({ where: { eventTypeId: { in: bookings.map((b) => b.eventTypeId) } }, select: { eventTypeId: true, userId: true } }),
   ]);
-  const usual = new Set(hosts.map((h) => h.userId));
-  const found = await fits(booking, people);
   const sameName = (name: string) => people.filter((p) => nameOf(p) === name).length > 1;
-  return people
-    .map((p) => ({ id: p.id, name: sameName(nameOf(p)) ? `${nameOf(p)}, ${p.email}` : nameOf(p), ...found.get(p.id)! }))
-    .sort((a, b) => a.rank - b.rank || Number(usual.has(b.id)) - Number(usual.has(a.id)))
-    .map(({ id, name, able, note }) => ({ id, name, able, note }));
+  await inParallel(bookings, AT_ONCE, async (booking) => {
+    const usual = new Set(hosts.filter((h) => h.eventTypeId === booking.eventTypeId).map((h) => h.userId));
+    // Bei einem Meeting-Typ mit nur einem Gastgeber sagt es nichts aus, dass die anderen dort nicht eingetragen sind
+    const others = [...usual].some((id) => id !== booking.hostId);
+    const found = await fits(booking, people, busyOf);
+    const options = people.map((p) => {
+      const { rank, able, note } = found.get(p.id)!;
+      const unusual = able && others && !usual.has(p.id);
+      return { rank, id: p.id, name: sameName(nameOf(p)) ? `${nameOf(p)}, ${p.email}` : nameOf(p), able, note: unusual ? `${note}, macht solche Termine sonst nicht` : note, free: rank === FREE.rank, usual: usual.has(p.id) };
+    });
+    options.sort((a, b) => a.rank - b.rank || Number(b.usual) - Number(a.usual));
+    ranked.set(booking.id, options.map(({ rank: _, ...option }) => option));
+  });
+  return ranked;
 }
 
 /** Nur wer allein für einen Termin zuständig ist, kann ihn abgeben. */

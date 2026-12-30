@@ -1,6 +1,7 @@
 import type { ClosedBy, Language } from "@prisma/client";
 import { appUrl, bookAgainUrl } from "@/lib/appUrl";
 import { minutesOf } from "@/lib/bookable";
+import { bookingPath } from "@/lib/bookingStatus";
 import { calendarFile, mailCalendarLinks } from "@/lib/calendarLinks";
 import { changeDeadline, requestDeadline } from "@/lib/deadline";
 import type { FollowUp } from "@/lib/followUp";
@@ -321,7 +322,7 @@ function forHost(b: MailBooking, event: Exclude<BookingEvent, { type: "restored"
     ...(taken === undefined ? [] : [{ label: "Plätze", value: `${seatsText(b.eventType.seats, taken)} belegt` }]),
     ...(over ? [] : [...place(b, HOST), ...(everyone ? [] : wishes)]),
   ];
-  const action = b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Alle Buchungen", href: `${appUrl()}/dashboard/bookings` };
+  const action = b.groupId ? { label: "Alle Teilnehmer", href: groupUrl(b.groupId) } : { label: "Termin ansehen", href: appUrl() + bookingPath(b.id) };
   const base = { greeting: HOST.hello(host.name ?? undefined), facts, action };
   const { name } = customer;
   const what = everyone ? title : `${title} mit ${name}`;

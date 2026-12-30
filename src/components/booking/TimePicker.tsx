@@ -33,6 +33,7 @@ export function TimePicker({
   initial,
   rendered,
   zone,
+  openAt,
   reloadSignal,
   onPick,
 }: {
@@ -47,6 +48,8 @@ export function TimePicker({
   rendered: RenderedWith;
   /** Feste Zeitzone. Ohne sie gilt die des Browsers, und es steht eine Auswahl darunter. */
   zone?: string;
+  /** Mit diesem Tag öffnet sich der Kalender statt mit dem ersten freien */
+  openAt?: string;
   reloadSignal: number;
   /** `seats`: freie Plätze zu dieser Zeit, wenn Kunden sie sehen dürfen */
   onPick: (start: number, timeZone: string, seats?: number) => void;
@@ -54,8 +57,8 @@ export function TimePicker({
   const tx = useTexts();
   const ownZone = useSyncExternalStore(noSubscription, browserZone, () => rendered.timeZone);
   const [chosenZone, setChosenZone] = useState<string | null>(null);
-  const [month, setMonth] = useState<string | null>(null);
-  const [day, setDay] = useState<string | null>(null);
+  const [month, setMonth] = useState(openAt ? monthOf(openAt) : null);
+  const [day, setDay] = useState(openAt ?? null);
   const timesRef = useRef<HTMLDivElement>(null);
 
   const timeZone = zone ?? chosenZone ?? ownZone;

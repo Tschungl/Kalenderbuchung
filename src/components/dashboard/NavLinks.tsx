@@ -23,8 +23,10 @@ const MORE: Item[] = [
   { href: "/dashboard/settings", label: "Einstellungen", icon: "settings" },
 ];
 
+/** Seiten, die zu einem Menüpunkt gehören, obwohl ihre Adresse anders beginnt */
+const ALSO: Record<string, string> = { "/dashboard": "/dashboard/event-types", "/dashboard/availability": "/dashboard/abwesenheit" };
 const isActive = (pathname: string, href: string) =>
-  href === "/dashboard" ? pathname === href || pathname.startsWith("/dashboard/event-types") : pathname.startsWith(href);
+  (href === "/dashboard" ? pathname === href : pathname.startsWith(href)) || (href in ALSO && pathname.startsWith(ALSO[href]));
 
 /** Offene Anfragen, die auf die angemeldete Person warten */
 type Requests = { requests: number };

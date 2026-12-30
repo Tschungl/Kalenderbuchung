@@ -61,6 +61,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
       });
     };
     const [cancelled, moved, handedOver, restored, kept] = [await book(type.id), await book(type.id), await book(type.id), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" }), await book(type.id, { calendarGoneAt: new Date(), googleEventId: "weg" })];
+    const absent = await book(type.id);
     const [past, session, request] = [await book(type.id, {}, -3), await book(course.id, { groupId: `gruppe-${org.slug}` }), await book(type.id, { status: "PENDING", approvalToken: `geheim-${org.slug}` })];
     const [webhook, apiKey, invitation, job, membership] = await Promise.all([
       db.webhook.create({ data: { organizationId: org.id, url: "https://example.com/hook", events: ["booking.created"], secret: "s" } }),
@@ -86,6 +87,8 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
       url: "https://example.com/neu", events: "booking.created",
       // Termine
       typ: desk.slug, bei: owner.id, kunde: past.attendees[0].id, duration: "30", to: colleague.id, reason: "Krank", missed: "1", start: request.startTime.toISOString(),
+      // Urlaub und Krankheit, ohne `person` geht es um die eigenen Termine
+      von: absent.startTime.toISOString().slice(0, 10), bis: absent.startTime.toISOString().slice(0, 10), sperren: "on", [`termin-${absent.id}`]: colleague.id,
     };
     let count = 0;
     const form = (more: Record<string, string>) => () => {
@@ -103,6 +106,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
       past: form({ id: past.id }),
       session: form({ id: session.groupId!, start: inDays(7, "15:00").toISOString() }),
       job: form({ id: String(job.id), step: "drop" }),
+      absence: form({ person: owner.id }),
     };
   });
   // Falsche Angaben schreibt jede Aktion ins Protokoll, und davon gibt es hier viele
@@ -178,7 +182,7 @@ describe.skipIf(!hasDb)("Berechtigungen", async () => {
     /** Diese passen nur zu einem bestimmten Termin. Alle anderen Aktionen probieren wieder alles durch. */
     const formFor: Record<string, string> = {
       cancelBookingFromDashboard: "cancelled", moveBookingFromDashboard: "moved", handOverBooking: "handedOver", restoreBooking: "restored", keepBooking: "kept",
-      markNoShow: "past", enterBookingFromDashboard: "entered", settleJob: "job",
+      markNoShow: "past", enterBookingFromDashboard: "entered", settleJob: "job", saveAbsence: "absence", endAbsence: "absence",
     };
     /** Hinterlassen nichts in den Daten der Organisation, es zählt die Rückmeldung */
     const traceless = ["testWebhook", "signOutElsewhere", "switchOrganization", "disconnectZoomAction", "createOrganization"];
