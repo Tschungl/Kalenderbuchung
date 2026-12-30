@@ -1,14 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { WeekEditor } from "@/components/dashboard/WeekEditor";
 import { DurationField } from "@/components/ui/DurationField";
 import { Switch } from "@/components/ui/Switch";
+import type { WeeklyHours } from "@/lib/availability";
 import type { NegotiationRules } from "@/lib/negotiation/rules";
+
+const APPROVALS: [NegotiationRules["approval"], string, string][] = [
+  ["always", "Jeden Termin erst freigeben", "Der Kunde erfährt im Chat, dass es eine Anfrage ist. Du bekommst eine E-Mail und entscheidest."],
+  ["outside", "Nur zusätzliche Zeiten freigeben", "Deine normalen freien Zeiten bucht der Assistent sofort."],
+  ["never", "Alles sofort buchen", "Nur zusätzliche Zeiten am Samstag und Sonntag gibst du noch frei."],
+];
 
 /** Regeln, nach denen der KI-Assistent andere Zeiten aushandelt. Ausgeschaltet bleiben sie im Formular, damit sie nicht verloren gehen. */
 export function AssistantFields({ rules, unused }: { rules: NegotiationRules; /** Der ganze Abschnitt ist gerade ausgeblendet */ unused: boolean }) {
   const [negotiates, setNegotiates] = useState(rules.enabled);
-  const [autoBook, setAutoBook] = useState(rules.autoBookExtended);
+  const [hours, setHours] = useState<WeeklyHours>(rules.hours);
   return (
     <>
       <Switch
@@ -19,37 +27,27 @@ export function AssistantFields({ rules, unused }: { rules: NegotiationRules; /*
         onChange={(e) => setNegotiates(e.target.checked)}
       />
       <div hidden={!negotiates} className="space-y-5">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <fieldset>
-            <legend className="label">Mögliche Uhrzeiten, Montag bis Freitag</legend>
-            <div className="flex items-center gap-2 text-sm">
-              <input className="input w-28" type="time" name="neg_extendedStart" aria-label="Frühester Beginn" defaultValue={rules.extendedStart} required={negotiates && !unused} />
-              bis
-              <input className="input w-28" type="time" name="neg_extendedEnd" aria-label="Spätestes Ende" defaultValue={rules.extendedEnd} required={negotiates && !unused} />
-            </div>
-          </fieldset>
-          <DurationField name="neg_minNoticeMin" label="Kürzester Vorlauf" value={rules.minNoticeMin} max={60 * 24 * 30} suffix="vorher" />
-        </div>
+        <input type="hidden" name="neg_hours" value={JSON.stringify(hours)} />
         <fieldset>
-          <legend className="label">Zeiten außerhalb deiner Verfügbarkeit</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="choice">
-              <input type="radio" name="neg_autoBook" value="" checked={!autoBook} onChange={() => setAutoBook(false)} className="mt-0.5" />
-              <span>
-                <span className="block font-semibold">Erst freigeben</span>
-                <span className="mt-0.5 block text-[0.8125rem] leading-snug text-muted">Du bekommst eine E-Mail und entscheidest.</span>
-              </span>
-            </label>
-            <label className="choice">
-              <input type="radio" name="neg_autoBook" value="on" checked={autoBook} onChange={() => setAutoBook(true)} className="mt-0.5" />
-              <span>
-                <span className="block font-semibold">Sofort buchen</span>
-                <span className="mt-0.5 block text-[0.8125rem] leading-snug text-muted">Gilt nur an Werktagen im Rahmen oben.</span>
-              </span>
-            </label>
+          <legend className="label">Mögliche Uhrzeiten</legend>
+          <p className="hint">Zusätzlich zu deinen normalen freien Zeiten. Für eine Mittagspause legst du mit dem Plus zwei Zeiten an einem Tag an.</p>
+          {negotiates && !unused && <WeekEditor weekly={hours} onChange={setHours} closed="nur normale Zeiten" />}
+        </fieldset>
+        <DurationField name="neg_minNoticeMin" label="Kürzester Vorlauf" value={rules.minNoticeMin} max={60 * 24 * 30} suffix="vorher" />
+        <fieldset>
+          <legend className="label">Freigabe</legend>
+          <div className="grid gap-2">
+            {APPROVALS.map(([value, label, hint]) => (
+              <label key={value} className="choice">
+                <input type="radio" name="neg_approval" value={value} defaultChecked={rules.approval === value} className="mt-0.5" />
+                <span>
+                  <span className="block font-semibold">{label}</span>
+                  <span className="mt-0.5 block text-[0.8125rem] leading-snug text-muted">{hint}</span>
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
-        <Switch name="neg_allowWeekends" label="Auch Wochenenden anbieten" hint="Dafür fragt der Assistent immer erst nach deiner Freigabe." defaultChecked={rules.allowWeekends} />
         <div>
           <label className="label" htmlFor="neg_instructions">
             Hinweise für den Assistenten <span className="font-normal text-muted">(optional)</span>

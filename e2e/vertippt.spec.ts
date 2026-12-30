@@ -29,7 +29,7 @@ test("Vertippte E-Mail-Adresse: Das Formular fragt vor dem Buchen nach", async (
 });
 
 test("Sieht eine richtige Adresse nur vertippt aus, bleibt sie, wie sie ist", async ({ page, world }) => {
-  const type = await world.eventType({ negotiation: { enabled: true, extendedStart: "05:00", extendedEnd: "22:00" } });
+  const type = await world.eventType({ negotiation: { enabled: true, extendedStart: "05:00", extendedEnd: "22:00", approval: "outside" } });
   const email = `erika-${world.org.slug}@outlok.de`;
   await page.goto(`/${world.org.slug}/${type.slug}?name=Erika&email=${email}`);
   await page.getByRole("button", { name: "Sagen Sie uns, wann es Ihnen passt" }).click();

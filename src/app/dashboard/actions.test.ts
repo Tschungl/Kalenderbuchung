@@ -38,7 +38,7 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
     form({
       title: "Erstgespräch", durationMin: "30", bufferBeforeMin: "0", bufferAfterMin: "0", minNoticeMin: "60", maxDaysAhead: "30", slotStepMin: "15",
       mode: "SINGLE", locationType: "PHONE", locationValue: "", maxGuests: "0", visibility: "public", changeNoticeMin: "0", hostIds: f.hosts[0].id,
-      neg_extendedStart: "08:00", neg_extendedEnd: "20:00", ...values,
+      neg_hours: JSON.stringify({ "1": [{ start: "08:00", end: "20:00" }] }), ...values,
     });
   const book = async (eventTypeId: string, day: number, hostIndex = 0) =>
     db.booking.create({
@@ -126,7 +126,7 @@ describe.skipIf(!hasDb)("Aktionen im Dashboard", async () => {
       [{ hostIds: outsider.hosts[0].id }, "nicht mehr im Team"],
       [{ mode: "COLLECTIVE", [`optional_${f.hosts[0].id}`]: "on" }, "Mindestens eine Person muss"],
       [{ locationType: "CUSTOM_LINK", locationValue: "javascript:alert(1)" }, "vollständigen Link"],
-      [{ neg_enabled: "on", neg_extendedStart: "18:00", neg_extendedEnd: "08:00" }, "späteste Ende"],
+      [{ neg_enabled: "on", neg_hours: JSON.stringify({ "1": [{ start: "18:00", end: "08:00" }] }) }, "Das Ende muss nach dem Beginn liegen"],
       [{ intake_enabled: "on", intake_questions: "[]" }, "mindestens eine Frage"],
       [{ intake_enabled: "on", intake_questions: JSON.stringify([{ id: "a", text: "Farbe?", kind: "select", options: ["Rot"] }]) }, "„Farbe?“ mindestens zwei"],
       [{ intake_enabled: "on", intake_questions: JSON.stringify([{ id: "a", text: "" }]) }, "prüfe deine Fragen"],

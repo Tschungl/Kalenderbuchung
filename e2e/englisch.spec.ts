@@ -112,7 +112,7 @@ test("Anfragen und Meldungen auf Englisch", async ({ page, world }) => {
 
 test("Chat auf Englisch", async ({ page, world }) => {
   await byBrowser(world);
-  const type = await world.eventType({ title: "Consulting", negotiation: { enabled: true, extendedStart: "05:00", extendedEnd: "22:00" } });
+  const type = await world.eventType({ title: "Consulting", negotiation: { enabled: true, extendedStart: "05:00", extendedEnd: "22:00", approval: "outside" } });
   await page.goto(`/${world.org.slug}/${type.slug}`);
   await page.getByRole("button", { name: "Tell us when it suits you" }).click();
   await checkEnglish(page, "Chat beginnen");

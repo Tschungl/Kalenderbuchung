@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeSlots, type WeeklyHours } from "@/lib/availability";
-import { classifySlots, extendWeekly, parseRules } from "./rules";
+import { assistantAsksFirst, classifySlots, extendWeekly, parseRules } from "./rules";
 
 const weekly = { "1": [{ start: "09:00", end: "17:00" }] };
 
@@ -8,7 +8,36 @@ describe("Verhandlungsregeln", () => {
   it("füllt Standardwerte und ignoriert Unsinn", () => {
     expect(parseRules(null).enabled).toBe(false);
     expect(parseRules({ enabled: true, extendedEnd: "kaputt" }).enabled).toBe(false); // ungültig -> Standard
-    expect(parseRules({ enabled: true }).extendedEnd).toBe("19:00");
+    expect(parseRules({ enabled: true }).hours["1"]).toEqual([{ start: "08:00", end: "19:00" }]);
+  });
+
+  it("übernimmt die früheren Einstellungen", () => {
+    const old = { enabled: true, extendedStart: "07:00", extendedEnd: "20:00", autoBookExtended: false };
+    const range = [{ start: "07:00", end: "20:00" }];
+    expect(parseRules(old)).toMatchObject({ approval: "always", hours: { "1": range, "5": range } });
+    expect(parseRules(old).hours["6"]).toBeUndefined();
+    expect(parseRules({ ...old, allowWeekends: true, autoBookExtended: true })).toMatchObject({ approval: "never", hours: { "7": range } });
+  });
+
+  it("fragt auf Wunsch bei jedem Termin zuerst den Gastgeber", () => {
+    const asks = (rules: object, requiresConfirmation = false) => assistantAsksFirst({ requiresConfirmation }, parseRules(rules));
+    expect(asks({ enabled: true })).toBe(true);
+    expect(asks({ enabled: true, approval: "outside" })).toBe(false);
+    expect(asks({ enabled: true, approval: "outside" }, true)).toBe(true);
+    // Ausgeschaltet stellt der Assistent nur die Fragen des Gastgebers
+    expect(asks({ enabled: false })).toBe(false);
+  });
+
+  it("lässt die Mittagspause frei, solange sie nicht ohnehin buchbar ist", () => {
+    const hours = { "1": [{ start: "08:00", end: "12:00" }, { start: "13:00", end: "19:00" }], "6": [{ start: "10:00", end: "12:00" }] };
+    const rules = parseRules({ enabled: true, hours });
+    const work = { "1": [{ start: "09:00", end: "12:00" }, { start: "13:30", end: "17:00" }], "2": [{ start: "09:00", end: "10:00" }] };
+    expect(extendWeekly(work, rules)).toEqual({
+      "1": [{ start: "08:00", end: "09:00" }, { start: "09:00", end: "12:00" }, { start: "13:00", end: "13:30" }, { start: "13:30", end: "17:00" }, { start: "17:00", end: "19:00" }],
+      "2": work["2"],
+      "6": hours["6"],
+    });
+    expect(extendWeekly(weekly, rules)["1"]).toEqual([{ start: "08:00", end: "09:00" }, { start: "09:00", end: "17:00" }, { start: "17:00", end: "19:00" }]);
   });
 
   it("erweitert Werktage, Wochenende nur wenn erlaubt", () => {
@@ -22,7 +51,7 @@ describe("Verhandlungsregeln", () => {
     ]);
     expect(ext["2"]).toEqual([{ start: "08:00", end: "19:00" }]);
     expect(ext["6"]).toBeUndefined();
-    expect(extendWeekly(weekly, { ...rules, allowWeekends: true })["6"]).toBeDefined();
+    expect(extendWeekly(weekly, parseRules({ enabled: true, allowWeekends: true }))["6"]).toBeDefined();
   });
 
   it("enthält alle regulären Zeiten, auch wenn die Schrittweite nicht in die Stunde passt", () => {
@@ -66,7 +95,7 @@ describe("Verhandlungsregeln", () => {
     expect(kindAt("2026-12-07T07:00:00.000Z")).toBe("approval"); // 8 Uhr Berlin
     expect(kindAt("2026-12-07T17:00:00.000Z")).toBe("approval"); // 18 Uhr Berlin
 
-    const auto = classifySlots(regular, extended, { ...rules, autoBookExtended: true }, "Europe/Berlin");
+    const auto = classifySlots(regular, extended, { ...rules, approval: "never" }, "Europe/Berlin");
     expect(auto.find((c) => c.start === "2026-12-07T17:00:00.000Z")?.kind).toBe("auto");
   });
 });

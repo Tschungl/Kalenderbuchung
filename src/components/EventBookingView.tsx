@@ -5,7 +5,7 @@ import { publicPlace } from "@/lib/conference";
 import { asksFollowUp } from "@/lib/followUp";
 import { intakePlace, parseIntake } from "@/lib/intake";
 import { negotiationAvailable } from "@/lib/negotiation/agent";
-import { parseRules } from "@/lib/negotiation/rules";
+import { assistantAsksFirst, parseRules } from "@/lib/negotiation/rules";
 import { isGroup } from "@/lib/seats";
 import { eventTimeZone, initialStartTimes, type LoadedEventType, type MovedBooking } from "@/lib/slots";
 import { hostFrom, hostOptions } from "@/lib/wish";
@@ -29,6 +29,7 @@ export function EventBookingView({
   const intake = parseIntake(et.intake);
   const asked = reschedule ? null : intakePlace(intake, negotiationAvailable());
   const org = et.organization;
+  const rules = parseRules(et.negotiation);
   const now = nowMs();
   const typeZone = eventTimeZone(et);
   const period = periodOf(et, typeZone);
@@ -60,7 +61,8 @@ export function EventBookingView({
       confirmationText={org.confirmationText}
       asRequest={reschedule ? reschedule.asRequest : et.requiresConfirmation}
       embed={embed}
-      negotiationEnabled={open && negotiationAvailable() && parseRules(et.negotiation).enabled}
+      negotiationEnabled={open && negotiationAvailable() && rules.enabled}
+      chatAsRequest={assistantAsksFirst(et, rules)}
       intake={asked === "chat" ? { intro: intake.intro } : undefined}
       questions={asked === "form" ? intake.questions : []}
       asksFollowUp={asksFollowUp(et.followUp)}
