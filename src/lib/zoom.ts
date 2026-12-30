@@ -8,10 +8,11 @@ import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
  */
 const API = "https://api.zoom.us/v2";
 const OAUTH = "https://zoom.us/oauth";
+export const ZOOM_TOKEN_URL = `${OAUTH}/token`;
 
 export const zoomEnabled = () => !!process.env.ZOOM_CLIENT_ID && !!process.env.ZOOM_CLIENT_SECRET;
 
-const basicAuth = () =>
+export const zoomBasicAuth = () =>
   "Basic " + Buffer.from(`${process.env.ZOOM_CLIENT_ID}:${process.env.ZOOM_CLIENT_SECRET}`).toString("base64");
 
 export function zoomRedirectUri(appUrl: string) {
@@ -31,9 +32,9 @@ export function zoomAuthorizeUrl(appUrl: string, state: string) {
 type TokenResponse = { access_token: string; refresh_token: string; expires_in: number };
 
 async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(`${OAUTH}/token`, {
+  const res = await fetch(ZOOM_TOKEN_URL, {
     method: "POST",
-    headers: { Authorization: basicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
+    headers: { Authorization: zoomBasicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params),
     signal: AbortSignal.timeout(10_000),
   });
@@ -125,7 +126,7 @@ export async function disconnectZoom(userId: string) {
   // Token bei Zoom widerrufen (Fehler ignorieren, lokal wird trotzdem getrennt)
   await fetch(`${OAUTH}/revoke`, {
     method: "POST",
-    headers: { Authorization: basicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
+    headers: { Authorization: zoomBasicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: decryptSecret(conn.refreshToken) }),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => {});

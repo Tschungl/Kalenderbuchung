@@ -1,26 +1,20 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
-import { MS_PROVIDER } from "@/lib/calendarAccounts";
+import { appUrl } from "@/lib/appUrl";
 import { addAccount, rememberLogin } from "@/lib/calendarSettings";
 import { db } from "@/lib/db";
 import { MS_SCOPES } from "@/lib/microsoft";
 import { bootstrapNewUser } from "@/lib/org";
 import { secureAdapter } from "@/lib/security/sessionStore";
+import { emailIsProven } from "@/lib/signup";
 
-/** Outlook-Login nur anbieten, wenn eine Microsoft-App eingerichtet ist. */
+// Auth.js liest seine Adresse aus AUTH_URL. Sie muss dieselbe sein wie die der App, sonst scheitert jede Anmeldung.
+if (process.env.APP_URL) process.env.AUTH_URL = appUrl();
+
+/** Anmeldungen nur anbieten, wenn sie eingerichtet sind */
+export const googleEnabled = !!process.env.AUTH_GOOGLE_ID;
 export const microsoftEnabled = !!process.env.AUTH_MICROSOFT_ENTRA_ID_ID;
-
-/**
- * Ist bewiesen, dass die E-Mail-Adresse der Person gehört? Google bestätigt das. Bei Microsoft kann
- * jeder Verwalter einer fremden Firma beliebige Adressen eintragen, außer die Anmeldung ist auf die
- * eigene Firma beschränkt (AUTH_MICROSOFT_ENTRA_ID_ISSUER mit fester Mandanten-ID).
- */
-export function emailIsProven(provider: string, profile?: { email_verified?: unknown }) {
-  if (provider === "google") return profile?.email_verified === true;
-  const tenant = (process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER ?? "").match(/microsoftonline\.com\/([^/]+)/)?.[1];
-  return provider === MS_PROVIDER && !!tenant && !["common", "organizations", "consumers"].includes(tenant);
-}
 
 /** Google-Berechtigungen: Login + Kalender lesen (Belegt-Zeiten) + Termine anlegen. */
 export const GOOGLE_SCOPES = [
@@ -41,7 +35,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         params: {
           scope: GOOGLE_SCOPES,
           access_type: "offline", // liefert Refresh-Token für Hintergrundzugriff
-          prompt: "consent",
+          prompt: "select_account consent", // Konto immer wählen lassen, zum Beispiel für einen zweiten Kalender
           include_granted_scopes: "true",
         },
       },
@@ -59,13 +53,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: { signIn: "/login", error: "/login" },
   events: {
     async signIn({ user, account, profile, isNewUser }) {
-      if (isNewUser && user.id && account) {
-        await bootstrapNewUser(
-          { id: user.id, name: user.name, email: user.email },
-          { emailProven: emailIsProven(account.provider, profile) },
-        );
+      if (account && user.id) {
+        const proven = emailIsProven(account.provider, profile) && !!user.email && profile?.email?.toLowerCase() === user.email.toLowerCase();
+        if (proven) await db.user.updateMany({ where: { id: user.id, emailVerified: null }, data: { emailVerified: new Date() } });
+        if (isNewUser) await bootstrapNewUser({ id: user.id, name: user.name, email: user.email }, { emailProven: proven });
+        await rememberLogin(account, profile?.email);
       }
-      if (account) await rememberLogin(account, profile?.email);
     },
     async linkAccount({ user, account }) {
       if (user.id) await addAccount(user.id, account.providerAccountId);

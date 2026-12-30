@@ -9,6 +9,7 @@ import { appUrl } from "@/lib/appUrl";
 import { countUpcoming } from "@/lib/closing";
 import { RETENTION_MONTHS } from "@/lib/retention";
 import { canManage, requireMember } from "@/lib/session";
+import { maySignUp } from "@/lib/signup";
 import { createOrganization, updateOrganization } from "../team/actions";
 import { deleteOwnOrganization, saveDataPolicy, saveLegalLinks, saveReminders } from "./actions";
 
@@ -26,7 +27,7 @@ const REMINDERS = {
 };
 
 export default async function SettingsPage() {
-  const { org, membership } = await requireMember();
+  const { org, user, membership } = await requireMember();
   const manager = canManage(membership.role);
   const upcoming = membership.role === "OWNER" ? await countUpcoming(org.id) : 0;
   return (
@@ -112,15 +113,17 @@ export default async function SettingsPage() {
 
       <DomainSettings customDomain={org.customDomain} domainToken={org.domainToken} domainVerifiedAt={org.domainVerifiedAt} manager={manager} />
 
-      <Section title="Weitere Organisation" text="Für eine zweite Firma mit eigener Buchungsseite, eigenem Team und eigener Gestaltung.">
-        <ActionForm action={createOrganization} className="flex flex-wrap items-end gap-3">
-          <div className="min-w-56 flex-1">
-            <label className="label" htmlFor="newOrg">Name</label>
-            <input className="input" id="newOrg" name="name" placeholder="z.B. Zweitfirma GmbH" maxLength={120} required />
-          </div>
-          <SubmitButton className="btn-secondary">Anlegen</SubmitButton>
-        </ActionForm>
-      </Section>
+      {maySignUp(user) && (
+        <Section title="Weitere Organisation" text="Für eine zweite Firma mit eigener Buchungsseite, eigenem Team und eigener Gestaltung.">
+          <ActionForm action={createOrganization} className="flex flex-wrap items-end gap-3">
+            <div className="min-w-56 flex-1">
+              <label className="label" htmlFor="newOrg">Name</label>
+              <input className="input" id="newOrg" name="name" placeholder="z.B. Zweitfirma GmbH" maxLength={120} required />
+            </div>
+            <SubmitButton className="btn-secondary">Anlegen</SubmitButton>
+          </ActionForm>
+        </Section>
+      )}
 
       {membership.role === "OWNER" && (
         <Section title="Organisation löschen" text="Mit Buchungsseite, Team, Meeting-Typen und allen Buchungen.">

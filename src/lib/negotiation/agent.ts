@@ -39,7 +39,7 @@ import { emailSchema } from "@/lib/validation";
 import { classifySlots, parseRules, type ClassifiedSlot, type NegotiationRules } from "./rules";
 import { readRange, readStart, timesByDay, writeStart } from "./times";
 
-export const NEGOTIATION_MODEL = process.env.NEGOTIATION_MODEL ?? "claude-opus-5-5";
+export const NEGOTIATION_MODEL = process.env.NEGOTIATION_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
 
 export function negotiationAvailable() {

@@ -16,11 +16,17 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   app:
+    # Fertiges Image, neu gebaut bei jeder Änderung an main. Eigene Änderungen: docker compose up -d --build
+    image: ghcr.io/tschungl/kalenderbuchung:latest
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_URL: postgresql://kalender:${POSTGRES_PASSWORD:-kalender}@db:5432/kalender
+      BACKUP_DIR: /backups
+    volumes:
+      # Nur zum Nachsehen, ob die Datensicherung läuft (pruefen.mjs)
+      - ./backups:/backups:ro
     ports:
       # Läuft der Reverse Proxy auf demselben Server: APP_BIND=127.0.0.1 setzen, dann ist die App nur über ihn erreichbar
       - "${APP_BIND:-0.0.0.0}:3000:3000"
@@ -33,7 +39,28 @@ services:
     # Zeit, um laufende Buchungen und Mails vor einem Update abzuschließen
     stop_grace_period: 30s
 
-  # Reverse Proxy mit HTTPS, auch für eigene Domains: docker compose --profile proxy up -d
+  # Sichert die Datenbank einmal am Tag nach ./backups, die letzten 14 bleiben. Zurückspielen: README, „Datensicherung“
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    entrypoint: ["sichern"]
+    command: ["taeglich"]
+    environment:
+      PGHOST: db
+      PGUSER: kalender
+      PGPASSWORD: ${POSTGRES_PASSWORD:-kalender}
+      PGDATABASE: kalender
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./docker/sichern.sh:/usr/local/bin/sichern:ro
+    depends_on:
+      # Die erste Sicherung soll schon die fertig eingerichtete Datenbank enthalten
+      app:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+
+  # Reverse Proxy mit HTTPS, auch für eigene Domains. Läuft mit COMPOSE_PROFILES=proxy in .env (setzt ./einrichten.sh).
   caddy:
     image: caddy:2-alpine
     profiles: ["proxy"]

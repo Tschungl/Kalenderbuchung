@@ -22,6 +22,8 @@ function tenant() {
   return m?.[1] ?? "common";
 }
 
+export const microsoftTokenUrl = () => `https://login.microsoftonline.com/${tenant()}/oauth2/v2.0/token`;
+
 /** Laufende Erneuerungen, damit gleichzeitige Anfragen nicht jede ihr eigenes Token holen */
 const renewals = new Map<string, Promise<string>>();
 
@@ -42,7 +44,7 @@ const LOGIN_NEEDED = ["invalid_grant", "interaction_required", "consent_required
 
 async function renew(account: Account): Promise<string> {
   if (!account.refresh_token) throw new CalendarProblem("access", "Microsoft-Anmeldung abgelaufen, bitte neu anmelden");
-  const res = await fetch(`https://login.microsoftonline.com/${tenant()}/oauth2/v2.0/token`, {
+  const res = await fetch(microsoftTokenUrl(), {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({

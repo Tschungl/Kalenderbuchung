@@ -11,9 +11,10 @@ import { sendMail } from "@/lib/mail";
 import { renderMail } from "@/lib/mailLayout";
 import { lockMembers, ownerCount } from "@/lib/members";
 import { currentOrgCookie, uniqueOrgSlug } from "@/lib/org";
-import { slugify } from "@/lib/slug";
 import { take } from "@/lib/security/rateLimit";
 import { canManage, requireManager, requireMember } from "@/lib/session";
+import { maySignUp } from "@/lib/signup";
+import { slugify } from "@/lib/slug";
 import { emailSchema, nameSchema } from "@/lib/validation";
 import { auth } from "@/auth";
 
@@ -143,6 +144,7 @@ export const createOrganization = formAction(async (formData: FormData) => {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
   const name = nameSchema.parse(formData.get("name"));
+  if (!maySignUp(await db.user.findUniqueOrThrow({ where: { id: session.user.id } }))) throw new UserError("Neue Organisationen legt auf diesem Server nur der Betreiber an.");
   if (!take("organization", session.user.id).ok) throw new UserError("Heute sind keine weiteren Organisationen möglich.");
   const org = await db.organization.create({
     data: {

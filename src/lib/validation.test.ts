@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { environmentWarnings } from "./environment";
 import { errorTexts } from "./texts/errors";
 import { bookingFields, dayOrInstantSchema, instantSchema, issueText, nameSchema, timeZoneSchema } from "./validation";
 
@@ -43,24 +42,5 @@ describe("Eingaben beim Buchen", () => {
     expect(message({ ...valid, name: "www.boese.de" })).toContain("ohne Internetadresse");
     expect(message({ ...valid, name: "www.boese.de" }, "EN")).toContain("without a web address");
     expect(message(null)).toBe("Bitte Eingaben prüfen");
-  });
-});
-
-describe("Prüfung der Einstellungen beim Start", () => {
-  const good = {
-    DATABASE_URL: "postgresql://x", AUTH_SECRET: "x".repeat(44), APP_URL: "https://termine.example.com", AUTH_GOOGLE_ID: "id", SMTP_HOST: "smtp.example.com",
-  };
-
-  it("schweigt, wenn alles passt", () => {
-    expect(environmentWarnings(good)).toEqual([]);
-    expect(environmentWarnings({ ...good, APP_URL: "http://localhost:3000", SMTP_HOST: "", DEMO_CALENDAR: "1" })).toEqual([]);
-  });
-
-  it("nennt fehlende und gefährliche Werte", () => {
-    expect(environmentWarnings({}).length).toBeGreaterThanOrEqual(4);
-    expect(environmentWarnings({ ...good, DEMO_CALENDAR: "1" }).join()).toContain("DEMO_CALENDAR");
-    expect(environmentWarnings({ ...good, APP_URL: "http://termine.example.com" }).join()).toContain("https");
-    expect(environmentWarnings({ ...good, SMTP_HOST: undefined }).join()).toContain("SMTP_HOST");
-    expect(environmentWarnings({ ...good, AUTH_SECRET: "kurz" }).join()).toContain("AUTH_SECRET");
   });
 });

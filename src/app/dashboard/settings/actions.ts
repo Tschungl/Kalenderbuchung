@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { appHost } from "@/lib/appUrl";
 import { deleteOrganization } from "@/lib/closing";
 import { RETENTION_GRACE_MS, countExpired } from "@/lib/customerData";
 import { db } from "@/lib/db";
@@ -10,7 +11,7 @@ import { formatDateTime } from "@/lib/mail";
 import { RETENTION_MONTHS } from "@/lib/retention";
 import { requireManager } from "@/lib/session";
 import { webLinkSchema } from "@/lib/validation";
-import { appHost, checkDomainTxt, normalizeDomain } from "@/lib/domains";
+import { checkDomainTxt, normalizeDomain } from "@/lib/domains";
 
 export const setCustomDomain = formAction(async (formData: FormData) => {
   const { org } = await requireManager();

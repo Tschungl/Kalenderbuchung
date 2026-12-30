@@ -7,8 +7,16 @@ import { chooseDay, chooseTime, expect, fillContact, test, type World } from "./
 
 const ALL_RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
+/** Eingeblendete Teile haben erst am Ende ihre volle Farbe. Dauerhafte Bewegungen (Platzhalter beim Laden) laufen weiter. */
+const settled = (page: Page) =>
+  page.evaluate(async () => {
+    const ending = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
+    await Promise.allSettled(ending.map((a) => a.finished));
+  });
+
 /** Prüft die Seite nach WCAG 2.2 AA und darauf, dass nichts seitlich übersteht. */
 async function check(page: Page, name: string, onlyColors = false) {
+  await settled(page);
   const axe = new AxeBuilder({ page });
   const { violations } = await (onlyColors ? axe.withRules(["color-contrast"]) : axe.withTags(ALL_RULES)).analyze();
   const found = violations.map((v) => `${v.id}: ${v.help}\n    ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 160)).join("\n    ")}`);

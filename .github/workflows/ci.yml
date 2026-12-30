@@ -25,10 +25,10 @@ jobs:
       AUTH_SECRET: ci-secret-nur-fuer-tests
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npx prisma migrate deploy
@@ -59,10 +59,10 @@ jobs:
       DATABASE_URL: postgresql://kalender:kalender@localhost:5432/kalender
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npx prisma migrate deploy
@@ -74,44 +74,55 @@ jobs:
         run: npm run test:e2e
       - name: Bilder der Fehler aufheben
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-tests
           path: test-results
           retention-days: 7
 
+  # Richtet die App so ein, wie es im README für einen neuen Server steht
   docker:
     runs-on: ubuntu-latest
     needs: test
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: kalender
-          POSTGRES_PASSWORD: kalender
-          POSTGRES_DB: kalender
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U kalender"
-          --health-interval 5s
-          --health-retries 10
+    env:
+      # Sonderzeichen müssen unverändert bis in die App kommen
+      MAIL_PASSWORT: a$b#c'd"e\f g
     steps:
-      - uses: actions/checkout@v4
-      - name: Docker-Image bauen
-        run: docker build -t kalenderbuchung:ci .
-      - name: Image starten (Migrationen, Start, Datenbank) wie im Betrieb
+      - uses: actions/checkout@v7
+      - name: Image bauen
+        run: docker build -t ghcr.io/tschungl/kalenderbuchung:latest .
+      - name: Einrichten und starten
         run: |
-          docker run -d --name app --network host --cap-drop ALL --security-opt no-new-privileges \
-            -e DATABASE_URL=postgresql://kalender:kalender@localhost:5432/kalender \
-            -e AUTH_SECRET=ci-secret-nur-fuer-tests-ci-secret -e APP_URL=http://localhost:3000 -e AUTH_GOOGLE_ID=x -e AUTH_GOOGLE_SECRET=x \
-            kalenderbuchung:ci
-          for i in $(seq 1 60); do
-            [ "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy ] && break
-            sleep 1
-          done
-          docker logs app
-          curl -fsS http://localhost:3000/api/health
+          # Antworten: Adresse, Google, Microsoft, Mailserver mit Port, Benutzer, Passwort und Absender, dann vier weitere Angaben
+          printf '%s\n' http://localhost:3000 google-id google-geheim "" mail.example.com "" termine "$MAIL_PASSWORT" termine@example.com "" "" "" "" | ./einrichten.sh
+          docker compose up -d --wait || { docker compose logs; exit 1; }
+          docker compose logs app
+          test "$(docker compose exec -T app printenv SMTP_PASSWORD)" = "$MAIL_PASSWORT"
           curl -fsS http://localhost:3000/login | grep "Mit Google" > /dev/null
+      - name: Prüfbefehl
+        run: |
+          # Endet mit Status 1, weil die Zugangsdaten für Google und den Mailserver erfunden sind
+          docker compose exec -T app node pruefen.mjs > pruefung.txt || true
+          cat pruefung.txt
+          for punkt in Datenbank Schlüssel Adresse Hintergrund Datensicherung; do grep -q "✓ $punkt" pruefung.txt; done
+      - name: Sichern und zurückspielen
+        run: |
+          sql() { docker compose exec -T db psql -U kalender -Atc "$1"; }
+          sql "INSERT INTO \"User\" (id, email) VALUES ('probe', 'probe@example.com')"
+          docker compose exec -T backup sichern
+          sql "DELETE FROM \"User\""
+          docker compose stop app
+          docker compose exec -T backup sichern zurueck "$(ls backups | tail -n 1)"
+          docker compose up -d --wait
+          test "$(sql 'SELECT id FROM "User"')" = probe
+      - name: Reverse Proxy mit HTTPS
+        run: |
+          COMPOSE_PROFILES=proxy APP_DOMAIN=localhost docker compose up -d --wait
+          curl -fsSk --retry 5 --retry-all-errors https://localhost/api/health
+          # Zertifikate gibt es nur für geprüfte Domains
+          ! curl -sk --resolve fremd.example:443:127.0.0.1 https://fremd.example/api/health
+      - name: Anhalten
+        run: |
           # Das Stopp-Signal muss bei der App ankommen, sonst bricht jedes Update laufende Buchungen ab
-          time docker stop -t 20 app
-          test "$(docker inspect -f '{{.State.ExitCode}}' app)" != 137
+          time docker compose stop app
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq app)")" != 137

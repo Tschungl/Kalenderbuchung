@@ -148,6 +148,8 @@ async function login(url, readBody) {
   if (/\/revoke$/.test(url)) return json({});
   if (/\/token$/.test(url)) {
     const body = new URLSearchParams(await readBody());
+    // Die Einrichtungsprüfung fragt mit einem erfundenen Code oder ohne Person
+    if (body.get("code") === "pruefung") return json({ error: "invalid_grant", error_description: "Malformed auth code." }, 400);
     if (body.get("grant_type") !== "authorization_code") return json({ access_token: body.get("refresh_token"), expires_in: 3599 });
     const person = JSON.parse(Buffer.from(body.get("code"), "base64url").toString());
     const now = Math.floor(Date.now() / 1000);
@@ -194,6 +196,7 @@ function takenTime(text) {
  * Zeit vor und bucht, was der Kunde nimmt. Fragen des Gastgebers stellt er vorher der Reihe nach.
  */
 function assistant({ messages, system }) {
+  if (!system) return say("Hallo"); // Einrichtungsprüfung
   const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
   const results = blocks.filter((b) => b.type === "tool_result").map((b) => JSON.parse(b.content));
   const questions = [...system.matchAll(/^- \[(.+?)\] (.+?) \(/gm)].map(([, id, text]) => ({ id, text }));
