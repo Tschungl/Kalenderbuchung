@@ -172,4 +172,9 @@ test("an Feiertagen ist niemand buchbar", async ({ page, world }) => {
   await expect(page.getByLabel("Gesetzliche Feiertage")).toHaveValue("DE-BY");
   const range = new URLSearchParams({ org: world.org.slug, event: slug, from: `${holiday.date}T00:00:00Z`, to: `${holiday.date}T23:59:00Z` });
   expect((await (await page.request.get(`/api/slots?${range}`)).json()).starts).toEqual([]);
+
+  // Bei Feiertagen nach dem Mond steht dabei, dass sie sich verschieben können
+  await expect(page.getByText(/richten sich nach dem Mond/)).toHaveCount(0);
+  await page.getByLabel("Gesetzliche Feiertage").selectOption({ label: "Vereinigte Arabische Emirate, auch Dubai" });
+  await expect(page.getByText(/richten sich nach dem Mond/)).toBeVisible();
 });

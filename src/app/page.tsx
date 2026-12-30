@@ -41,7 +41,7 @@ const QUESTIONS = [
   ["Welche Kalender funktionieren?", "Google Kalender, Outlook und Microsoft 365. Du kannst mehrere Konten gleichzeitig verbinden und für jeden Kalender festlegen, ob er als belegt zählt."],
   ["Was sieht die App in meinem Kalender?", "Nur, wann du belegt bist. Titel und Notizen deiner anderen Termine ruft sie nicht ab."],
   ["Kann eine Zeit doppelt gebucht werden?", "Nein. Im Moment der Buchung prüft die App alle Kalender noch einmal. Wollen zwei Kunden gleichzeitig dieselbe Zeit, bekommt sie nur einer, und der andere sieht sofort die übrigen."],
-  ["Was ist mit Feiertagen und Urlaub?", "Gesetzliche Feiertage sind von selbst frei, bundesweit, nach Bundesland oder für Österreich. Urlaub trägst du mit zwei Klicks ein."],
+  ["Was ist mit Feiertagen und Urlaub?", "Gesetzliche Feiertage sind von selbst frei, in Deutschland nach Bundesland, dazu in Österreich, den USA, Indien und den Vereinigten Arabischen Emiraten. Urlaub trägst du mit zwei Klicks ein."],
   ["Wo liegen die Daten meiner Kunden?", "Auf diesem Server. Es gibt keine Werbung und keine Dienste, die Besucher verfolgen. Einladungen verschickt dein Kalender. Nur wenn du den KI-Assistenten einschaltest, gehen die Nachrichten aus dem Chat an dessen Anbieter Anthropic."],
 ];
 

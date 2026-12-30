@@ -35,7 +35,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Wochenansicht:** Das ganze Team auf einen Blick oder eine Person als Stundenplan mit Arbeitszeiten, Feiertagen und belegten Zeiten aus ihrem Kalender. Ein Klick auf eine freie Stelle trägt dort einen Termin ein, ein Klick auf einen Termin öffnet seine Seite mit allen Angaben.
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
 - Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
-- **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich
+- **Gesetzliche Feiertage** sind von selbst frei: bundesweit, nach Bundesland oder für Österreich, die USA, Indien und die Vereinigten Arabischen Emirate
 - **Mehrere Kalender pro Person:** Konten bei Google und Outlook gemischt, pro Kalender ankreuzen, ob er als belegt zählt, und auswählen, wohin neue Termine kommen
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
 - **Nicht erschienen:** Mit einem Klick vermerken, wer nicht gekommen ist. Das zählt in der Statistik, steht beim Kunden und verhindert die Nachricht nach dem Termin.
