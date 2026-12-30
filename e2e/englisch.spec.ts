@@ -237,5 +237,5 @@ test("Fragen und Texte eines deutschen Meeting-Typs übersetzt die KI beim Speic
 
   // Der Gastgeber liest seine eigenen Fragen
   const [forHost] = await world.mails(world.hosts[0].email!);
-  expect(forHost).toContain("Worum geht es?: Umbau");
+  expect(forHost).toContain("Worum geht es? Umbau");
 });
