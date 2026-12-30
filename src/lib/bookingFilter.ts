@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { earliestStart } from "@/lib/availability";
+import { searchedPhone } from "@/lib/phone";
 import { storable } from "@/lib/security/input";
 
 type Param = string | string[] | undefined | null;
@@ -31,6 +32,7 @@ export const ROW_DETAILS = {
   attendees: true,
   eventType: { select: { title: true, mode: true } },
   host: { select: { name: true, email: true } },
+  enteredBy: { select: { name: true, email: true } },
 } satisfies Prisma.BookingInclude;
 
 /** Auswahl über der Buchungsliste. „anfragen“ sind Termine, denen noch ein Gastgeber zustimmen muss. */
@@ -53,6 +55,7 @@ function inView(view: View, now: Date): Prisma.BookingWhereInput {
 }
 
 export function bookingsWhere(access: Access, { view, host, query }: BookingFilterValues, now = new Date()): Prisma.BookingWhereInput {
+  const number = searchedPhone(query);
   return {
     ...visibleBookings(access),
     ...inView(view, now),
@@ -60,7 +63,7 @@ export function bookingsWhere(access: Access, { view, host, query }: BookingFilt
     ...(query
       ? {
           attendees: {
-            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }] },
+            some: { OR: [{ name: { contains: query, mode: "insensitive" } }, { email: { contains: query, mode: "insensitive" } }, ...(number ? [{ phoneKey: { contains: number } }] : [])] },
           },
         }
       : {}),

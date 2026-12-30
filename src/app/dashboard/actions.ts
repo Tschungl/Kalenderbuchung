@@ -7,12 +7,14 @@ import { optionalInt, parseEventTypeForm, parseJson } from "@/lib/eventTypeForm"
 import { UserError, formAction } from "@/lib/formAction";
 import { HOLIDAY_REGIONS } from "@/lib/holidays";
 import { cancelBooking } from "@/lib/booking";
+import { enterBooking, moveBooking } from "@/lib/entry";
 import { BOOKING_DETAILS } from "@/lib/bookingEffects";
 import { keepWithoutEntry, putBack } from "@/lib/calendarSync";
 import { handOver } from "@/lib/handover";
 import { retryJob } from "@/lib/jobs";
 import { setNoShow } from "@/lib/noShow";
-import { mayEdit, requireManager, requireMember } from "@/lib/session";
+import { take } from "@/lib/security/rateLimit";
+import { accessOf, mayEdit, requireManager, requireMember } from "@/lib/session";
 import type { DateOverride, WeeklyHours } from "@/lib/availability";
 import { ScheduleError, checkWeekly, expandExceptions } from "@/lib/schedule";
 
@@ -142,6 +144,17 @@ export const toggleEventType = formAction(async (id: string, _formData: FormData
   revalidatePath("/dashboard");
 });
 
+/** Trägt einen Termin für jemanden ein, der anruft oder vorbeikommt */
+export const enterBookingFromDashboard = formAction(async (formData: FormData) => {
+  const ctx = await requireMember();
+  const { org, user, membership } = ctx;
+  if (!take("entry", user.id).ok) throw new UserError("Das waren sehr viele Termine in kurzer Zeit. Bitte warte ein paar Minuten.");
+  const by = { userId: user.id, name: user.name ?? user.email ?? org.name };
+  const { id } = await enterBooking(formData, { organizationId: org.id, role: membership.role, timeZone: user.timeZone, by, access: accessOf(ctx) });
+  revalidatePath("/dashboard", "layout");
+  redirect(`/dashboard/bookings?eingetragen=${id}`);
+});
+
 /** Der Termin aus dem Formular, wenn die angemeldete Person ihn ändern darf */
 async function editableBooking(formData: FormData) {
   const { org, user, membership } = await requireMember();
@@ -156,6 +169,14 @@ export const cancelBookingFromDashboard = formAction(async (formData: FormData) 
   await cancelBooking(booking.manageToken, { by, reason: String(formData.get("reason") ?? "").slice(0, 500) });
   revalidatePath("/dashboard", "layout");
   return "Termin abgesagt";
+});
+
+/** Verschiebt einen Termin auf eine beliebige freie Zeit */
+export const moveBookingFromDashboard = formAction(async (formData: FormData) => {
+  const { booking, by } = await editableBooking(formData);
+  const { id } = await moveBooking(booking, formData.get("start"), by);
+  revalidatePath("/dashboard", "layout");
+  redirect(`/dashboard/bookings?verschoben=${id}`);
 });
 
 /** Vermerkt, dass der Kunde nicht gekommen ist, oder nimmt es zurück */

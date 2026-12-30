@@ -7,8 +7,8 @@ import { dayInZone, formatTime } from "@/lib/zone";
 
 const BATCH = 500;
 const HEAD = [
-  "Datum", "Beginn", "Ende", "Meeting-Typ", "Status", "Kunde", "E-Mail", "Weitere Teilnehmer", "Gastgeber", "Anliegen",
-  "Gebucht am", "Grund der Absage",
+  "Datum", "Beginn", "Ende", "Meeting-Typ", "Status", "Kunde", "E-Mail", "Telefon", "Weitere Teilnehmer", "Gastgeber", "Anliegen",
+  "Gebucht am", "Eingetragen von", "Grund der Absage",
 ];
 
 const day = (at: Date, timeZone: string) => dayInZone(at.getTime(), timeZone).split("-").reverse().join(".");
@@ -46,7 +46,8 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
   const select = {
     id: true, startTime: true, endTime: true, status: true, notes: true, createdAt: true, cancelReason: true, closedBy: true, noShowAt: true, intakeAnswers: true, hostId: true, coHostIds: true,
     eventType: { select: { title: true } },
-    attendees: { select: { name: true, email: true, isGuest: true } },
+    attendees: { select: { name: true, email: true, phone: true, isGuest: true } },
+    enteredBy: { select: { name: true, email: true } },
   } satisfies Prisma.BookingSelect;
   for await (const rows of batches((page) => db.booking.findMany({ where, select, orderBy, ...page }))) {
     const unknown = new Set(rows.flatMap((b) => [b.hostId, ...b.coHostIds]).filter((id) => !people.has(id)));
@@ -66,10 +67,12 @@ export async function* bookingTable(where: Prisma.BookingWhereInput, { newestFir
           statusLabel(b),
           customer?.name,
           customer?.email,
+          customer?.phone,
           b.attendees.filter((a) => a !== customer).map(person).join(", "),
           [b.hostId, ...b.coHostIds].map((id) => people.get(id)).filter(Boolean).join(", "),
           b.notes,
           `${day(b.createdAt, timeZone)} ${formatTime(b.createdAt.getTime(), timeZone)}`,
+          b.enteredBy?.name ?? b.enteredBy?.email,
           b.cancelReason,
           ...questions.map((q) => answers.get(q)),
         ]);

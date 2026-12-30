@@ -26,6 +26,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - Öffentlich, nur über den Link erreichbar oder pausiert
 - Videokonferenz pro Meeting-Typ: Google Meet, Microsoft Teams oder Zoom, Link wird automatisch erzeugt
 - Gastgeber-Modi: einzeln, kollektiv (alle Pflicht-Gastgeber müssen frei sein, optionale nicht), Round Robin mit Gewichtung
+- **Selbst eintragen:** Ruft ein Kunde an oder kommt vorbei, trägt das Team den Termin in wenigen Sekunden ein, auch ohne E-Mail-Adresse und zu jeder freien Uhrzeit. Vorlauf, Limits und Buchungszeitraum gelten nur für Kunden. Genauso lässt sich ein Termin verschieben.
 - **Im Team übergeben:** Ist jemand krank, übernimmt eine andere Person den Termin. Die App zeigt, wer zu dieser Zeit frei ist, trägt ihn dort in den Kalender ein und schreibt dem Kunden, wer jetzt für ihn da ist. Zeit und Link des Kunden bleiben gleich.
 - Mitglieder per E-Mail einladen, Rollen Inhaber / Admin / Mitglied, mehrere Organisationen pro Person
 - Verfügbarkeit pro Wochentag mit mehreren Zeitfenstern (z.B. Mittagspause), Urlaub und Ausnahmetage, Zeitzone, eigenes Tageslimit
@@ -33,7 +34,7 @@ Mandantenfähig: Jede Firma ist eine eigene Organisation mit eigenen Mitgliedern
 - **Mehrere Kalender pro Person:** Konten bei Google und Outlook gemischt, pro Kalender ankreuzen, ob er als belegt zählt, und auswählen, wohin neue Termine kommen
 - Zentrale Buchungsübersicht mit Suche und Export als Tabelle (CSV für Excel), Statistik
 - **Nicht erschienen:** Mit einem Klick vermerken, wer nicht gekommen ist. Das zählt in der Statistik, steht beim Kunden und verhindert die Nachricht nach dem Termin.
-- **Kundenverzeichnis:** alle Termine einer Person auf einen Blick
+- **Kundenverzeichnis:** alle Termine einer Person auf einen Blick, mit Telefonnummer zum Antippen und Folgetermin mit einem Klick
 
 **Datenschutz**
 - Auskunft über eine Person herunterladen und ihre Daten löschen, beides mit einem Klick
@@ -132,7 +133,7 @@ Beim Zurückspielen entsteht zuerst eine neue Datenbank, erst danach wird getaus
 
 Betreiber und Firmen finden hier, was sie für Datenschutzerklärung und Verzeichnis der Verarbeitungen brauchen. Eine Rechtsberatung ersetzt das nicht.
 
-- **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
+- **Gespeichert** werden von Kunden Name, E-Mail-Adresse, Telefonnummer, Zeitzone, Nachricht und Antworten, dazu Name und Adresse eingeladener Personen und Gespräche mit dem KI-Assistenten. Von Teammitgliedern Name, Adresse, Verfügbarkeit und die verschlüsselten Kalenderzugänge. Belegte Zeiten aus den Kalendern liegen höchstens drei Minuten im Arbeitsspeicher.
 - **Nachricht nach dem Termin:** Für Werbung ist in Deutschland eine ausdrückliche Zustimmung nötig, auch für die Bitte um eine Bewertung. Das Kästchen dafür ist nie vorausgewählt, die Antwort steht an der Buchung und in der Auskunft. Zurücknehmen lässt sie sich über den Link in der Bestätigung. „Alle Kunden“ ist nur für Nachrichten gedacht, die zum Termin selbst gehören.
 - **Weiterleitung nach der Buchung:** Die nächste Seite erfährt nichts über Kunde oder Termin.
 - **Buchungsseiten** setzen keine Cookies, laden nichts von fremden Servern und zählen keine Besuche. Cookies gibt es nur für die Anmeldung im Dashboard.
@@ -251,6 +252,8 @@ Der Stand einer Buchung (`status`) ist `CONFIRMED` oder `CANCELLED`, bei Meeting
 
 `answers` enthält die Antworten je Fragen-ID, zum Beispiel `{ "tel": "+49 30 123456", "thema": "Umbau", "zustimmung": true, "wer": { "name": "Ida", "email": "ida@firma.de" } }`. Fehlt eine Pflichtantwort, kommt Status 400 mit dem Text der Frage.
 
+In `attendees` steht die Telefonnummer als `phone`, wenn sie bekannt ist. `email` ist `null`, wenn das Team einen Termin für jemanden ohne Adresse eingetragen hat.
+
 `followUpAllowed: true` heißt, dass der Kunde einer Nachricht nach dem Termin zugestimmt hat. Ohne die Angabe bekommt er keine, wenn der Meeting-Typ nach Zustimmung fragt.
 
 Sprachen sind `de` und `en`. Bei einem Meeting-Typ heißt `language: null`, dass der Browser des Kunden entscheidet.
@@ -289,6 +292,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/google.ts`, `src/lib/microsoft.ts` | Google Calendar API und Microsoft Graph |
 | `src/lib/booking.ts` | Buchen, Verschieben, Absagen |
 | `src/lib/requests.ts` | Anfragen, die ein Gastgeber bestätigen muss |
+| `src/lib/entry.ts` | Termine, die das Team selbst einträgt oder verschiebt |
 | `src/lib/handover.ts` | Termine im Team übergeben |
 | `src/lib/bookingEffects.ts` | Was aus einer Buchung folgt: Kalender, Videokonferenz, Mails, Webhooks |
 | `src/lib/intake.ts` | Eigene Fragen: Arten, Prüfung der Antworten, gleich für Formular, Chat und REST-API |
@@ -296,6 +300,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/bookingExport.ts`, `src/lib/csv.ts` | Buchungen als Tabelle |
 | `src/lib/negotiation/` | KI-Verhandlung: Regeln, freie Zeiten für den Assistenten, Gespräch, Freigaben |
 | `src/lib/customers.ts`, `src/lib/customerReport.ts` | Kundenverzeichnis und Auskunft über eine Person |
+| `src/lib/phone.ts` | Telefonnummern in jeder Schreibweise wiedererkennen |
 | `src/lib/customerData.ts`, `src/lib/closing.ts` | Kundendaten, Zugang und Organisation löschen |
 | `src/lib/bookingFilter.ts` | Wer welche Buchungen sehen darf, Suche und Filter |
 | `src/lib/integrations/` | Webhooks, API-Schlüssel |
@@ -309,6 +314,7 @@ Antwortet die Adresse nicht mit einem Status 2xx, folgen bis zu sieben weitere V
 | `src/lib/stats.ts` | Auswertungen für die Statistik |
 | `src/app/dashboard` | Verwaltung |
 | `src/components/booking` | Buchungskarte: Kalender, Zeiten, Formular, Bestätigung |
+| `src/components/entry` | Termin eintragen und verschieben im Dashboard |
 | `src/components/ui` | Wiederverwendete Bausteine (Icons, Formulare, Menüs, Rückfrage-Dialog) |
 | `src/app/globals.css` | Farben, Schrift und Grundformen für hell, dunkel und Buchungsseiten in Kundenfarben |
 | `e2e` | Browser-Tests, in `e2e/support` die simulierten Dienste |

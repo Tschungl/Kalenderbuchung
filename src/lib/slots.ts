@@ -15,7 +15,7 @@ import {
   type Start,
   type WeeklyHours,
 } from "@/lib/availability";
-import { durationsOf, minutesOf, periodOf, readHours } from "@/lib/bookable";
+import { MAX_PERIOD_DAYS, durationsOf, minutesOf, periodOf, readHours, type OwnHours } from "@/lib/bookable";
 import { OPEN_STATUS } from "@/lib/bookingStatus";
 import { getBusy } from "@/lib/calendar";
 import { getBusyCached } from "@/lib/busyCache";
@@ -41,11 +41,19 @@ export const loadEventType = cache(async (orgSlug: string, eventSlug: string) =>
   }),
 );
 
-export async function loadEventTypeById(id: string) {
-  return db.eventType.findFirst({ where: { id, active: true }, include: withHosts });
+/** `forTeam`: auch pausiert oder gelöscht, das betrifft nur neue Buchungen von Kunden */
+export async function loadEventTypeById(id: string, { forTeam = false } = {}) {
+  return db.eventType.findFirst({ where: { id, active: forTeam ? undefined : true }, include: withHosts });
 }
 
-export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>>;
+/** Für das eigene Team, auch pausierte: Die sind nur für Kunden nicht buchbar. */
+export const loadEventTypeForTeam = (organizationId: string, slug: string) =>
+  db.eventType.findFirst({ where: { organizationId, slug, archivedAt: null }, include: withHosts });
+
+export type LoadedEventType = NonNullable<Awaited<ReturnType<typeof loadEventType>>> & {
+  /** Das Team trägt selbst ein: Pufferzeiten anderer Termine zählen nicht (siehe `atAnyTime`) */
+  ignoreBuffers?: boolean;
+};
 type Host = LoadedEventType["hosts"][number];
 
 /** Jemand aus dem Team als Gastgeber eines Meeting-Typs, der dort nicht eingetragen ist */
@@ -55,8 +63,8 @@ export const standIn = (user: Host["user"], eventTypeId: string): Host => ({ id:
  * Meeting-Typ eines Termins, der verschoben werden soll. Der Termin behält dabei seine Länge. Hat ihn jemand übernommen,
  * der dort nicht eingetragen ist, geht es um die freien Zeiten dieser Person. Sonst fiele er an den alten Gastgeber zurück.
  */
-export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: string; startTime: Date; endTime: Date }) {
-  const usual = await loadEventTypeById(booking.eventTypeId);
+export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: string; startTime: Date; endTime: Date }, options?: { forTeam?: boolean }) {
+  const usual = await loadEventTypeById(booking.eventTypeId, options);
   const et = usual && { ...usual, durationMin: Math.min(MAX_DURATION_MIN, Math.max(5, minutesOf(booking))), moreDurations: [] };
   if (!et || et.mode === "COLLECTIVE" || et.hosts.some((h) => h.userId === booking.hostId)) return et;
   const user = await db.user.findFirst({ where: { id: booking.hostId, memberships: { some: { organizationId: et.organizationId } } }, include: { schedule: true } });
@@ -64,6 +72,34 @@ export async function loadEventTypeOf(booking: { eventTypeId: string; hostId: st
   if (!user) return et;
   const host = standIn(user, et.id);
   return { ...et, hosts: et.mode === "SINGLE" ? [host] : [...et.hosts, host] };
+}
+
+/** Was nur für Kunden gilt, fällt weg, wenn das Team selbst einen Termin einträgt: Vorlauf, Limits und Buchungszeitraum. */
+export const withoutCustomerRules = (et: LoadedEventType): LoadedEventType => ({
+  ...et,
+  minNoticeMin: 0,
+  maxDaysAhead: MAX_PERIOD_DAYS,
+  bookableFrom: null,
+  bookableUntil: null,
+  maxPerDay: null,
+  maxPerWeek: null,
+  hosts: et.hosts.map((h) => ({ ...h, user: { ...h.user, schedule: h.user.schedule && { ...h.user.schedule, maxPerDay: null } } })),
+});
+
+const ANY_HOURS: OwnHours = { enabled: true, beyond: true, weekly: ALWAYS };
+
+/** Zu jeder Uhrzeit, auch am Feiertag und direkt nach dem Termin davor. Nur was schon in den Kalendern steht, zählt weiter. */
+export function atAnyTime(et: LoadedEventType): LoadedEventType {
+  const free = withoutCustomerRules(et);
+  return {
+    ...free,
+    ignoreBuffers: true,
+    bufferBeforeMin: 0,
+    bufferAfterMin: 0,
+    slotStepMin: 5,
+    hours: ANY_HOURS,
+    hosts: free.hosts.map((h) => ({ ...h, user: { ...h.user, schedule: h.user.schedule && { ...h.user.schedule, overrides: [], holidays: null } } })),
+  };
 }
 
 type BusyRow = { startTime: Date; endTime: Date; hostIds: string[]; bufferBeforeMin: number; bufferAfterMin: number };
@@ -132,7 +168,8 @@ export async function occupancy(
   const fullForAll = fullPeriods(sameType.map((b) => b.startTime.getTime()), et, eventTimeZone(et));
   return new Map(
     hostIds.map((id) => {
-      const busy = bookings.get(id) ?? [];
+      const booked = bookings.get(id) ?? [];
+      const busy = et.ignoreBuffers ? booked.map(({ start, end }) => ({ start, end })) : booked;
       const schedule = personal.get(id);
       const own = schedule?.maxPerDay ? fullPeriods(busy.map((b) => b.start.getTime()), { maxPerDay: schedule.maxPerDay }, schedule.timeZone) : [];
       return [id, { busy, full: [...fullForAll, ...own] }];

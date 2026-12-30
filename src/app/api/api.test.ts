@@ -8,6 +8,7 @@ vi.mock("@/lib/google", () => ({
   createGoogleEvent: vi.fn(async () => ({ eventId: "ev", meetUrl: "https://meet.example/abc" })),
   cancelGoogleEvent: vi.fn(async () => {}),
 }));
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 // Die Warteschlange gilt für die ganze Datenbank, die sich gleichzeitig laufende Tests teilen
 const jobs = vi.hoisted(() => ({ runDueJobs: vi.fn(async () => 2) }));
 vi.mock("@/lib/jobs", async (orig) => ({ ...(await orig<typeof import("@/lib/jobs")>()), ...jobs }));

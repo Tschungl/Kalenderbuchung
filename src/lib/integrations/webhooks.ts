@@ -49,7 +49,7 @@ type BookingForPayload = {
   language: Language;
   hostId: string;
   eventTypeId: string;
-  attendees?: { name: string; email: string; isGuest: boolean }[];
+  attendees?: { name: string; email: string | null; phone: string | null; isGuest: boolean }[];
   intakeAnswers?: unknown;
   cancelReason: string | null;
   closedBy: ClosedBy | null;
@@ -71,7 +71,8 @@ export function bookingPayload(b: BookingForPayload) {
     /** In dieser Sprache wurde gebucht: "de" oder "en" */
     language: langTag(b.language),
     intakeAnswers: Array.isArray(b.intakeAnswers) ? b.intakeAnswers : undefined,
-    attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, isGuest: a.isGuest })),
+    /** `email` ist nur leer, wenn das Team den Termin für jemanden ohne Adresse eingetragen hat */
+    attendees: (b.attendees ?? []).map((a) => ({ name: a.name, email: a.email, phone: a.phone, isGuest: a.isGuest })),
     rescheduledFromId: b.rescheduledFromId,
     cancelReason: b.cancelReason,
     closedBy: b.closedBy,

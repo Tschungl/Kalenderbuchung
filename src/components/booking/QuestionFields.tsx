@@ -2,30 +2,13 @@
 
 import { useState } from "react";
 import { Select } from "@/components/ui/Select";
-import type { AnswerInputs, IntakeQuestion } from "@/lib/intake";
+import { fieldName } from "@/lib/answersFrom";
+import type { IntakeQuestion } from "@/lib/intake";
 import { useTexts } from "./VoiceProvider";
-
-const fieldName = (q: IntakeQuestion) => `frage_${q.id}`;
 
 /** Eigene Fragen des Gastgebers im Buchungsformular */
 export function QuestionFields({ questions }: { questions: IntakeQuestion[] }) {
   return questions.map((q) => <QuestionField key={q.id} question={q} />);
-}
-
-/** Liest die Antworten so aus dem Formular, wie die Schnittstelle sie erwartet. Leere fehlen. */
-export function answersFrom(form: FormData, questions: IntakeQuestion[]): AnswerInputs {
-  const answers: AnswerInputs = {};
-  for (const q of questions) {
-    const name = fieldName(q);
-    const text = String(form.get(name) ?? "").trim();
-    if (q.kind === "checkbox") answers[q.id] = form.has(name);
-    else if (q.kind === "multi") answers[q.id] = form.getAll(name).map(String);
-    else if (q.kind === "participant") {
-      const person = String(form.get(`${name}_name`) ?? "").trim();
-      if (text) answers[q.id] = person ? { email: text, name: person } : { email: text };
-    } else if (text) answers[q.id] = text;
-  }
-  return answers;
 }
 
 /** Bis dahin stehen Möglichkeiten einzeln zum Anklicken, darüber und bei freiwilligen Fragen kommt eine Auswahlliste */

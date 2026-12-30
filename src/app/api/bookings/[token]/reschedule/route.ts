@@ -16,6 +16,6 @@ export const POST = customerRoute("manage", async (req, { params }: { params: Pr
   if (!parsed.success) throw new CustomerError((tx) => tx.invalidTime);
   const { token } = await params;
   const booking = await db.booking.findUnique({ where: { manageToken: token }, select: { organizationId: true, hostId: true, coHostIds: true } });
-  const byTeam = !!booking && !!(await editorOf(booking));
-  return bookedResult(await rescheduleBooking(token, parsed.data.start, { byTeam }));
+  const by = (booking && (await editorOf(booking))) ?? undefined;
+  return bookedResult(await rescheduleBooking(token, parsed.data.start, { by }));
 });

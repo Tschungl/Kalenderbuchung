@@ -14,6 +14,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!customer) notFound();
   const { timeZone } = ctx.user;
   // Die Kennung am Anfang zeigt älteren Windows-Programmen, dass Umlaute als UTF-8 folgen
-  const report = `\uFEFF${await customerReport(ctx.org, customer.email, timeZone)}`;
+  const report = `\uFEFF${await customerReport(ctx.org, customer, timeZone)}`;
   return fileResponse(report, { name: `auskunft-${dayInZone(Date.now(), timeZone)}.txt`, type: "text/plain" });
 }

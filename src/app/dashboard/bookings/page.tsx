@@ -2,8 +2,10 @@ import { BookingFilter } from "@/components/dashboard/BookingFilter";
 import { BookingDays } from "@/components/dashboard/BookingRow";
 import { Icon } from "@/components/ui/Icon";
 import { WarmLink } from "@/components/ui/WarmLink";
-import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, type View } from "@/lib/bookingFilter";
+import { MAX_ROWS, PAGE, ROW_DETAILS, bookingsWhere, openRequests, readBookingFilter, readLimit, visibleBookings, type View } from "@/lib/bookingFilter";
 import { db } from "@/lib/db";
+import { formatDateTime, mailEnabled } from "@/lib/mail";
+import { storable } from "@/lib/security/input";
 import { accessOf, canManage, requireMember } from "@/lib/session";
 
 export const metadata = { title: "Buchungen" };
@@ -14,7 +16,17 @@ const NOTHING: Record<View, string> = {
   anfragen: "Keine offenen Anfragen.",
 };
 
-type Search = { host?: string; zeit?: string; suche?: string; anzahl?: string; /** Gerade wurde ein Termin übergeben */ uebergeben?: string };
+type Search = {
+  host?: string;
+  zeit?: string;
+  suche?: string;
+  anzahl?: string;
+  /** Gerade wurde ein Termin übergeben */
+  uebergeben?: string;
+  /** Kennung des Termins, der gerade eingetragen oder verschoben wurde */
+  eingetragen?: string;
+  verschoben?: string;
+};
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const ctx = await requireMember();
@@ -25,8 +37,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const { view, host, query } = filter;
   const limit = readLimit(params.anzahl);
   const manager = canManage(membership.role);
+  const changed = params.eingetragen ?? params.verschoben;
 
-  const [found, hosts, requests, withRequests] = await Promise.all([
+  const [found, hosts, requests, withRequests, done] = await Promise.all([
     db.booking.findMany({
       where: bookingsWhere(access, filter),
       include: ROW_DETAILS,
@@ -42,6 +55,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         }),
     db.booking.count({ where: openRequests(access) }),
     db.eventType.count({ where: { organizationId: org.id, archivedAt: null, requiresConfirmation: true } }),
+    changed ? db.booking.findFirst({ where: { id: storable(String(changed)), ...visibleBookings(access) }, include: ROW_DETAILS }) : null,
   ]);
   const bookings = found.slice(0, limit);
 
@@ -65,19 +79,21 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">Buchungen</h1>
-        {manager && bookings.length > 0 && (
-          <a className="btn-secondary btn-sm" href={link({}, "/dashboard/bookings/export")} download title="Alle Buchungen dieser Auswahl als CSV für Excel">
-            <Icon name="download" className="h-4 w-4" />
-            Als Tabelle laden
-          </a>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {manager && bookings.length > 0 && (
+            <a className="btn-secondary" href={link({}, "/dashboard/bookings/export")} download title="Alle Buchungen dieser Auswahl als CSV für Excel">
+              <Icon name="download" className="h-4 w-4" />
+              Als Tabelle laden
+            </a>
+          )}
+          <WarmLink href="/dashboard/bookings/neu" className="btn">
+            <Icon name="plus" className="h-4 w-4" />
+            Termin eintragen
+          </WarmLink>
+        </div>
       </div>
-      {params.uebergeben && (
-        <p role="status" className="flex items-start gap-2 rounded-xl bg-good-wash px-4 py-3 text-sm font-medium text-good">
-          <Icon name="check" className="h-5 w-5" />
-          Der Termin ist übergeben. Alle Beteiligten bekommen eine E-Mail.
-        </p>
-      )}
+      {params.uebergeben && <Done>Der Termin ist übergeben. Alle Beteiligten bekommen eine E-Mail.</Done>}
+      {done && <Done><Change booking={done} moved={!!params.verschoben} timeZone={user.timeZone} /></Done>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex rounded-xl bg-line/70 p-1">
           {tab("kommend", "Kommend")}
@@ -99,5 +115,27 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         </div>
       )}
     </div>
+  );
+}
+
+const Done = ({ children }: { children: React.ReactNode }) => (
+  <p role="status" className="flex items-start gap-2 rounded-xl bg-good-wash px-4 py-3 text-sm font-medium text-good [overflow-wrap:anywhere]">
+    <Icon name="check" className="h-5 w-5" />
+    <span className="min-w-0">{children}</span>
+  </p>
+);
+
+type Changed = { startTime: Date; eventType: { title: string }; attendees: { id: string; name: string; email: string | null; isGuest: boolean }[] };
+
+/** Zum Vorlesen am Telefon: was jetzt gilt und ob der Kunde davon Post bekommt */
+function Change({ booking, moved, timeZone }: { booking: Changed; moved: boolean; timeZone: string }) {
+  const customer = booking.attendees.find((a) => !a.isGuest) ?? booking.attendees[0];
+  if (!customer) return "Der Termin ist gespeichert.";
+  return (
+    <>
+      {booking.eventType.title} mit {customer.name} {moved ? "ist jetzt" : "steht"} am {formatDateTime(booking.startTime, timeZone)}{moved ? "" : " im Kalender"}.{" "}
+      {!customer.email ? "Ohne E-Mail-Adresse geht keine Nachricht raus." : mailEnabled() && `Die ${moved ? "neue Zeit" : "Bestätigung"} geht an ${customer.email}.`}{" "}
+      <WarmLink href={`/dashboard/kunden/${customer.id}`} className="underline underline-offset-4">Alle Termine mit {customer.name}</WarmLink>
+    </>
   );
 }

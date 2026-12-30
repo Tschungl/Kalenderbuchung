@@ -124,6 +124,7 @@ model User {
   schedule      Schedule?
   hostOf        EventTypeHost[]
   bookingsHosted Booking[]      @relation("BookingHost")
+  bookingsEntered Booking[]     @relation("BookingEnteredBy")
   zoom          ZoomConnection?
   createdAt     DateTime        @default(now())
 }
@@ -316,6 +317,9 @@ model Booking {
   host           User          @relation("BookingHost", fields: [hostId], references: [id])
   // Weitere Gastgeber, die bei einem Kollektiv-Termin dabei sind
   coHostIds      String[]      @default([])
+  // Wer aus dem Team den Termin für den Kunden eingetragen hat. Leer = der Kunde hat selbst gebucht
+  enteredById    String?
+  enteredBy      User?         @relation("BookingEnteredBy", fields: [enteredById], references: [id], onDelete: SetNull)
   startTime      DateTime
   endTime        DateTime
   status         BookingStatus @default(CONFIRMED)
@@ -392,12 +396,20 @@ model Attendee {
   bookingId String
   booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   name      String
-  email     String
+  // Fehlt nur bei Terminen, die das Team für jemanden ohne Adresse eingetragen hat. Dann gibt es keine Mails.
+  email     String?
+  // So, wie sie genannt wurde
+  phone     String?
+  // Dieselbe Nummer ohne Leerzeichen, Striche und Vorwahl des Landes, zum Suchen und Wiedererkennen (src/lib/phone.ts)
+  phoneKey  String?
   timeZone  String  @default("Europe/Berlin")
   isGuest   Boolean @default(false)
 
   @@index([bookingId])
   @@index([email])
+  @@index([phoneKey])
+  // Für die Suche nach einem Teil des Namens, der Adresse oder der Nummer
+  @@index([name(ops: raw("gin_trgm_ops")), email(ops: raw("gin_trgm_ops")), phoneKey(ops: raw("gin_trgm_ops"))], type: Gin, map: "Attendee_search_idx")
 }
 
 // ---------- Nacharbeiten ----------

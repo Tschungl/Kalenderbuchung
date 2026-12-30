@@ -196,15 +196,13 @@ export function BookingCard({ org, event, initial, rendered, confirmationText, a
           {event.durations.length > 1 && <DurationPicker durations={event.durations} value={duration} onChange={setDuration} />}
           <Suspense fallback={<PickerSkeleton />}>
             <TimePicker
-              org={org.slug}
-              event={event.slug}
+              query={{ org: org.slug, event: event.slug, move: reschedule?.token }}
               durations={event.durations}
               duration={duration}
               period={event.period}
               maxDaysAhead={event.maxDaysAhead}
               initial={initial}
               rendered={rendered}
-              move={reschedule?.token}
               reloadSignal={reloads}
               onPick={(start, timeZone) => pick({ start, timeZone, duration })}
             />

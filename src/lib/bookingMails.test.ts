@@ -20,8 +20,8 @@ const booking: MailBooking = {
     { id: "h2", name: "Henry Host", email: "henry@example.com", timeZone: "America/New_York", notifyBookings: false },
   ],
   attendees: [
-    { name: "Kim <script>alert(1)</script>", email: "kim@example.com", timeZone: "Europe/Berlin", isGuest: false },
-    { name: "gast@example.com", email: "gast@example.com", timeZone: "Asia/Tokyo", isGuest: true },
+    { name: "Kim <script>alert(1)</script>", email: "kim@example.com", phone: null, timeZone: "Europe/Berlin", isGuest: false },
+    { name: "gast@example.com", email: "gast@example.com", phone: null, timeZone: "Asia/Tokyo", isGuest: true },
   ],
 };
 const mailsFor = (event: Parameters<typeof bookingMails>[1], change: Partial<MailBooking> = {}) =>

@@ -11,7 +11,7 @@ export const deleteCustomerData = formAction(async (id: string, _formData: FormD
   const ctx = await requireManager();
   const customer = await findCustomer(accessOf(ctx), id);
   if (!customer) throw new UserError("Diese Daten sind schon gelöscht.");
-  await eraseCustomer(ctx.org.id, customer.email);
+  await eraseCustomer(ctx.org.id, customer);
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/kunden?geloescht=1");
 });
