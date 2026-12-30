@@ -7,6 +7,8 @@ import { z } from "zod";
 import { isPhone } from "@/lib/phone";
 import { MAX_OPTIONS, MAX_QUESTIONS, QUESTION_KINDS, hasOptions, type QuestionKind } from "@/lib/questionKinds";
 import { CustomerError, type ErrorText } from "@/lib/texts/errors";
+import type { Voice } from "@/lib/texts/voice";
+import { translator } from "@/lib/translation";
 
 export const IntakeQuestionSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]{1,40}$/),
@@ -30,6 +32,8 @@ export const IntakeConfigSchema = z
   .transform((config) => ({ ...config, mode: config.mode ?? (config.enabled ? "chat" : "form") }));
 
 export type IntakeQuestion = z.infer<typeof IntakeQuestionSchema>;
+/** Eine Frage, wie der Kunde sie liest. `labels` sind die Möglichkeiten in seiner Sprache, verschickt werden die aus `options`. */
+export type ShownQuestion = IntakeQuestion & { labels?: string[] };
 export type IntakeConfig = z.infer<typeof IntakeConfigSchema>;
 export type IntakeAnswer = { questionId: string; question: string; answer: string };
 export type Participant = { name?: string; email: string; questionId?: string };
@@ -58,8 +62,8 @@ export function intakePlace(config: IntakeConfig, assistantReady: boolean): "for
   return config.mode === "chat" && assistantReady ? "chat" : "form";
 }
 
-/** Prüft eine Antwort und bringt sie in die Form, in der sie gespeichert wird. Leer = nicht beantwortet. */
-export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string } | { problem: ErrorText } {
+/** Prüft eine Antwort und bringt sie in die Form, in der sie gespeichert wird. Leer = nicht beantwortet. `t` übersetzt für Meldungen. */
+export function checkAnswer(q: IntakeQuestion, input: unknown, t = (text: string) => text): { answer: string } | { problem: ErrorText } {
   if (q.kind === "checkbox") return { answer: input === true || /^(ja|yes|true)\b/i.test(String(input ?? "")) ? "Ja" : q.required ? "" : "Nein" };
   const values = (Array.isArray(input) ? input : [input ?? ""]).map((v) => String(v).trim()).filter(Boolean);
   if (!values.length) return { answer: "" };
@@ -68,7 +72,7 @@ export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string
     // Der Assistent schickt mehrere Antworten als einen Text
     const picked = q.kind === "multi" && !values.every(find) ? values.flatMap((v) => v.split(/[;,\n]/)).map((v) => v.trim()).filter(Boolean) : values;
     if (!picked.every(find) || (q.kind === "select" && picked.length > 1)) {
-      return { problem: (tx) => (q.kind === "multi" ? tx.onlyFrom : tx.onlyOneOf)(q.options) };
+      return { problem: (tx) => (q.kind === "multi" ? tx.onlyFrom : tx.onlyOneOf)(q.options.map(t)) };
     }
     const chosen = new Set(picked.map(find));
     return { answer: q.options.filter((o) => chosen.has(o)).join(", ") };
@@ -83,11 +87,11 @@ export function checkAnswer(q: IntakeQuestion, input: unknown): { answer: string
 /** Antworten aus dem Buchungsformular oder der REST-API. Bei `participant` ist es eine Person mit E-Mail. */
 export type AnswerInputs = Record<string, string | boolean | string[] | { name?: string; email: string }>;
 
-/** Prüft alle Antworten auf einmal. Passt etwas nicht, erfährt es der Kunde über einen `CustomerError`. */
-export function collectAnswers(config: IntakeConfig, input: AnswerInputs): { answers: IntakeAnswer[]; participants: Participant[] } {
+/** Prüft alle Antworten auf einmal. Passt etwas nicht, erfährt es der Kunde über einen `CustomerError`, mit den Fragen in der Fassung von `t`. */
+export function collectAnswers(config: IntakeConfig, input: AnswerInputs, t = (text: string) => text): { answers: IntakeAnswer[]; participants: Participant[] } {
   const answers: IntakeAnswer[] = [];
   const participants: Participant[] = [];
-  const wrong = (q: IntakeQuestion, problem: ErrorText) => new CustomerError((tx) => tx.aboutQuestion(q.text, problem(tx)));
+  const wrong = (q: IntakeQuestion, problem: ErrorText) => new CustomerError((tx) => tx.aboutQuestion(t(q.text), problem(tx)));
   for (const q of config.questions) {
     const value = Object.hasOwn(input, q.id) ? input[q.id] : undefined;
     if (typeof value === "object" && !Array.isArray(value)) {
@@ -96,13 +100,13 @@ export function collectAnswers(config: IntakeConfig, input: AnswerInputs): { ans
     } else if (q.kind === "participant") {
       if (value) throw wrong(q, (tx) => tx.personExpected);
     } else {
-      const checked = checkAnswer(q, value);
+      const checked = checkAnswer(q, value, t);
       if ("problem" in checked) throw wrong(q, checked.problem);
       if (checked.answer) answers.push({ questionId: q.id, question: q.text, answer: checked.answer });
     }
   }
   const missing = missingIntake(config, answers, participants);
-  if (missing.length) throw new CustomerError((tx) => tx.unanswered(missing.map((q) => q.text)));
+  if (missing.length) throw new CustomerError((tx) => tx.unanswered(missing.map((q) => t(q.text))));
   return { answers, participants };
 }
 
@@ -123,6 +127,34 @@ export function storedAnswers(config: IntakeConfig, answers: IntakeAnswer[], par
     const value = [answer, people.join(", ")].filter(Boolean).join(" · ");
     return value ? [{ questionId: q.id, question: q.text, answer: value }] : [];
   });
+}
+
+type Asking = { intake: unknown; translation?: unknown };
+
+/** Die Fragen in der Sprache des Kunden */
+export function questionsIn(et: Asking, voice: Voice): ShownQuestion[] {
+  const t = translator(et, voice);
+  return parseIntake(et.intake).questions.map((q) => ({ ...q, text: t(q.text), labels: q.options.map(t) }));
+}
+
+/** Fragen und ausgewählte Möglichkeiten in der Sprache des Kunden. Was er selbst geschrieben hat, bleibt, wie es ist. */
+export function answersIn(et: Asking, answers: IntakeAnswer[], voice: Voice): IntakeAnswer[] {
+  const t = translator(et, voice);
+  const { questions } = parseIntake(et.intake);
+  return answers.map((a) => {
+    const options = questions.find((q) => q.id === a.questionId && hasOptions(q.kind))?.options;
+    return { ...a, question: t(a.question), answer: (options && pickedFrom(options, a.answer)?.map(t).join(", ")) || a.answer };
+  });
+}
+
+/** Zerlegt eine gespeicherte Auswahl wieder. In den Möglichkeiten selbst können Kommas stehen. null = passt nicht mehr dazu */
+function pickedFrom(options: string[], answer: string): string[] | null {
+  if (options.includes(answer)) return [answer];
+  for (const [i, option] of options.entries()) {
+    const rest = answer.startsWith(`${option}, `) && pickedFrom(options.slice(i + 1), answer.slice(option.length + 2));
+    if (rest) return [option, ...rest];
+  }
+  return null;
 }
 
 /** Gespeicherte Antworten einer Buchung (Json-Feld) */

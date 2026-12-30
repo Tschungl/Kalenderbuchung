@@ -93,6 +93,7 @@ export const TYPE_FIELDS: Record<keyof ReturnType<typeof parseEventTypeForm>["da
   maxPerWeek: "Höchstzahl der Termine",
   maxGuests: "Gäste",
   intake: "Fragen",
+  translation: "Übersetzung",
   customerNote: "Hinweise zum Termin",
   redirectUrl: "Weiterleitung",
   followUp: "Nachricht nach dem Termin",

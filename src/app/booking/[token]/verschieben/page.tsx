@@ -48,7 +48,7 @@ export default async function ReschedulePage({ params }: Props) {
   const chosen = booking.hostWished ? et.hosts.find((h) => h.userId === booking.hostId) : undefined;
   return (
     <BrandedPage org={et.organization} voice={voice}>
-      <EventBookingView et={et} wished={chosen && hostKey(chosen)} reschedule={{ token, currentLabel, pending, asRequest, moved: await movedBooking(booking), timeZone }} />
+      <EventBookingView et={et} voice={voice} wished={chosen && hostKey(chosen)} reschedule={{ token, currentLabel, pending, asRequest, moved: await movedBooking(booking), timeZone }} />
     </BrandedPage>
   );
 }

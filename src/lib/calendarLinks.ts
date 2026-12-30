@@ -5,6 +5,7 @@ import { appointmentSubject } from "@/lib/subject";
 import { mailTexts } from "@/lib/texts/mail";
 import { pageTexts } from "@/lib/texts/page";
 import { voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 
 type BookedEntry = {
   id: string;
@@ -15,7 +16,7 @@ type BookedEntry = {
   meetingUrl: string | null;
   calendarUid: string | null;
   language: Language;
-  eventType: { title: string; locationValue: string | null; customerNote: string | null };
+  eventType: { title: string; locationValue: string | null; customerNote: string | null; translation?: unknown };
   enteredById?: string | null;
   organization: { name: string; companyName: string | null; salutation: string };
   attendees: { name: string; company: string | null; isGuest: boolean }[];
@@ -37,7 +38,7 @@ const entryOf = (b: BookedEntry, { maxHints = Infinity, forGuest = false }: For 
   start: b.startTime,
   end: b.endTime,
   place: b.meetingUrl ?? b.eventType.locationValue ?? "",
-  details: [shortened(b.eventType.customerNote ?? "", maxHints), forGuest ? "" : `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`].filter(Boolean).join("\n\n"),
+  details: [shortened(inLanguage(b.eventType, b.language).customerNote ?? "", maxHints), forGuest ? "" : `${mailTexts(voiceFor(b)).change}: ${appUrl()}/booking/${b.manageToken}`].filter(Boolean).join("\n\n"),
   // Dieselbe Kennung wie in der Einladung, damit kein zweiter Termin entsteht. Bei Gruppen gibt es keine Einladung, dort
   // bleibt es bei der eigenen Kennung, auch wenn der ganze Termin umzieht.
   uid: (b.groupId ? null : b.calendarUid) ?? `${b.id}@${new URL(appUrl()).hostname}`,

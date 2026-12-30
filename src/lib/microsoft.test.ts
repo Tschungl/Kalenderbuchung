@@ -121,11 +121,11 @@ describe.skipIf(!hasDb)("Outlook / Microsoft Graph", async () => {
     answer([["/token", token("invalid_client")]]); // falsch eingerichteter Server
     expect(await kind(expired)).toBe("Störung");
     for (const [status, expected] of [[401, "access"], [403, "access"], [404, "calendar"], [429, "Störung"], [503, "Störung"]] as const) {
-      // Ohne `Retry-After` wartet die App zufällig lange, zusammen manchmal über 5 Sekunden
+      // „Retry-After: 0“, sonst wartet der Test die echten Pausen zwischen den Versuchen ab
       answer([["calendarView", () => new Response("", { status, headers: { "Retry-After": "0" } })]]);
       expect(await kind(account)).toBe(expected);
     }
-  });
+  }, 15_000); // wartet bei 429 und 503 die zufällig langen Pausen vor dem nächsten Versuch ab
 
   it("listet die Kalender auf, der Hauptkalender zuerst", async () => {
     answer([

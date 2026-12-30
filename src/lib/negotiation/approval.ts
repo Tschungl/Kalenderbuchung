@@ -13,6 +13,7 @@ import { assistantTexts } from "@/lib/texts/assistant";
 import { CustomerError } from "@/lib/texts/errors";
 import { mailTexts } from "@/lib/texts/mail";
 import { langOf, voiceOf } from "@/lib/texts/voice";
+import { inLanguage } from "@/lib/translation";
 import { wishFor } from "@/lib/wish";
 import type { TranscriptEntry } from "./agent";
 import { parseRules } from "./rules";
@@ -115,13 +116,14 @@ export async function decideApproval(approvalToken: string, approve: boolean, by
   });
   await addSystemNote(neg.id, neg.transcript, several ? assistantTexts(voice).timesDeclined(starts.map(label).join("; ")) : assistantTexts(voice).timeDeclined(label(start)));
   const declined = several ? tx.timesDeclined : { ...tx.timeDeclined, subject: tx.timeDeclined.subject(label(start)) };
+  const { title } = inLanguage(et, voice);
   const mail = renderMail(
     {
       lang: langOf(voice),
       subject: declined.subject,
       title: declined.title,
       greeting: tx.hello(neg.customerName),
-      paragraphs: [several ? tx.requestedTimesDeclined(et.title, starts.map(label).join("; ")) : tx.requestedTimeDeclined(et.title, label(start))],
+      paragraphs: [several ? tx.requestedTimesDeclined(title, starts.map(label).join("; ")) : tx.requestedTimeDeclined(title, label(start))],
       action: { label: tx.timeDeclined.again, href: `${appUrl()}/verhandlung/${neg.token}` },
     },
     et.organization,
